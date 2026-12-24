@@ -39,8 +39,26 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Space-group tables: names for found groups, expansion of CIFs that list only a name | – |
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
-| Linear-algebra backend evaluation; FFT backend | – |
-| `lapw0`, `lapw1`, `lapw2`, `mixer`, SCF driver | backends |
+| `lapw0` stage 1: Coulomb potential (multipoles of the spheres, pseudo-charge, plane-wave potential, boundary-value solution in the spheres) | – |
+| `lapw0` stage 2: exchange-correlation in the spheres (Lebedev grid, least-squares fit to lattice harmonics) and on the FFT mesh, PBE and LDA first | stage 1, `wienx-fft` |
+| `lapw0` stage 3: `vsp`, `vns`, `scf0`, energy terms; spin polarisation | stage 2 |
+| `lapw1`, `lapw2`, `mixer`, SCF driver | `lapw0`, `wienx-faer` |
+| Repeat the backend comparison on real LAPW matrices and partial spectra | `lapw1` |
+| Report the three `dstart` defects to the WIEN2k authors (DECISIONS open question 3) | – |
 | Job manager, checkpoints, HDF5 results | SCF driver |
 | Check element table against IUPAC and Cordero (D-010) | – |
 | Core stress tensor in `lcore` | – |
+
+## Notes for `lapw0`
+
+Found while preparing the reference (2026-12-24); nothing of `lapw0` is written yet.
+
+- `SRC_lapw0` has 38,000 lines in 173 files; the main program alone has 2,500 lines without the MPI branches.
+  Most of the rest are functionals that the first version does not need.
+- The original runs on the `dstart` density of silicon in 5.4 s on one thread and writes `vsp`, `vns` and `scf0`.
+  Its definition file must contain unit 91 (`case.vtau`), or it stops at the very end after writing them.
+- `COUL` in `case.in0` stops after the Coulomb part without writing a potential file, so stage 1 cannot be
+  compared through files. Use a copy of the reference that prints the Coulomb potential, as was done for
+  the intermediate values of `dstart`.
+- `lapw0` and `lapw1` are built with OpenMP; compare with `OMP_NUM_THREADS=1` first. `lapw1` calls vector
+  math functions (DECISIONS D-015), `lapw0` does not.
