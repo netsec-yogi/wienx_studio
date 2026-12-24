@@ -14,6 +14,7 @@ wienx-crystal.workspace = true
 wienx-geometry.workspace = true
 wienx-math.workspace = true
 wienx-potential.workspace = true
+wienx-linear-algebra.workspace = true
 num-complex.workspace = true
 
 [dev-dependencies]

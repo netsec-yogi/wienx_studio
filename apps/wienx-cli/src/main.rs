@@ -49,7 +49,14 @@ const USAGE: &str = "usage:
                                     CASE.vtotal (these three always, whether CASE.in0 says R2V or NR2V)
                                     not available: spin polarization, other functionals, EECE/HYBR,
                                     electric fields, stress, CASE.output0
-  wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul";
+  wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul
+  wienx lapw1 CASE [-c] [-nohns]    eigenvalues and eigenvectors of every k-point, for calculations without
+                                    spin polarization; -c for structures without inversion symmetry
+                                    reads CASE.struct, CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vns, CASE.klist
+                                    writes CASE.energy, CASE.vector, CASE.scf1, CASE.nsh, CASE.output1
+                                    (without the lines on memory and timing)
+                                    not available: spin polarization, orbital potentials, meta-GGA,
+                                    iterative diagonalization, printed wave functions (WFPRI), MPI";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -95,6 +102,7 @@ fn main() -> ExitCode {
         ["dstart", case, ref options @ ..] => programs::dstart(case, options),
         ["coulomb", case, ref options @ ..] => programs::coulomb(case, options),
         ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
+        ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

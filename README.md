@@ -64,6 +64,7 @@ wienx lcore CASE [-up|-dn]       # x lcore
 wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
 wienx lapw0 CASE                                       # x lapw0 without spin polarization (LDA, PBE, PBEsol)
 wienx coulomb CASE                                     # only the Coulomb part of lapw0: writes CASE.vcoul
+wienx lapw1 CASE [-c] [-nohns]                         # x lapw1 [-c] without spin polarization: energy, vector, scf1, nsh
 ```
 
 The exit code is 0 if all is well, 1 if the result needs attention (atoms regrouped, inconsistent symmetry) and 2 for unusable input. The `x` and `init_lapw` scripts do not call these commands yet.
@@ -79,6 +80,8 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/compare_dstart.py WORKDIR` | Compares `dstart` with the original (rebuilt in WORKDIR with one variable initialised and scalar math) on real and synthetic crystals of every lattice type |
 | `validation/make_structs.py DIR` | Writes about 500 test structures covering all point groups and lattice types |
 | `validation/run_reference_case.sh` | Runs a full SCF with the original programs |
+| `validation/compare_atpar.py`, `compare_coors.py`, `compare_hs.py`, `compare_lapw1.py WORKDIR [FILTER]` | Compare `lapw1` with the original step by step: atomic part, plane-wave lists, overlap and Hamiltonian matrices, and the files of complete runs. They build an instrumented copy of the original in WORKDIR |
+| `validation/scf_with_wienx.sh FILE.struct WORKDIR lapw0,lapw1` | Runs a full SCF of the original twice, once with the named programs replaced by WienX commands, and compares every iteration |
 | `validation/scf_with_lapw0.sh FILE.struct WORKDIR` | Runs a full SCF of the original twice, once with `wienx lapw0` in place of its `lapw0`, and compares the energies of every iteration |
 
 They need `../wien2k-src` (unpacked source) and all but the first and `make_structs.py` need `../wienx/.reference` (original programs built with gfortran by `build_reference.sh`).

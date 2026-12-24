@@ -40,12 +40,12 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
 | `lapw0`: spin polarization (`clmup`/`clmdn`, `vspdn`/`vnsdn`), Wu-Cohen, `case.output0` | `lapw1`/`lapw2` to make use of it |
-| `lapw1` stage 2: `latgen`, `rotdef`, `nn` check, `coors`, `lopw` (plane-wave lists per k-point) | stage 1 (done) |
-| `lapw1` stage 3: `hamilt`, `hns`, warped potential (`rdswar`, `warpin`); compare H and S with the matrices the original writes on unit 12 | stage 2 |
-| `lapw1` stage 4: diagonalization, `case.energy`, `case.vector`, `case.output1`, `case.scf1`, `case.nsh`; `wienx lapw1` | stage 3 |
-| `lapw2`, `mixer`, SCF driver | `lapw1`, `wienx-faer` |
-| Repeat the backend comparison on real LAPW matrices and partial spectra | `lapw1` |
-| Report the `dstart` defects and D-20 (`sphbes` in `lapw0`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
+| `lapw1` speed: Cholesky factorization and reduction to standard form on `faer` kernels (measured at order 900, one thread: complex 1.5 s + 5.5 s + 2.7 s tridiagonalization against 1.0 s for the whole diagonalization of the original; real 1.5 s in all); k-points in parallel | – |
+| `lapw1`: spin polarization, `-band`, iterative diagonalization, orbital potentials, meta-GGA, `NVEC` doubling, timing lines of `case.output1` | – |
+| `lapw2` stage 1: Fermi energy and weights (`fermi`, tetrahedra); stage 2: atomic part and `alm`; stage 3: density in the spheres and partial charges; stage 4: interstitial density (`fourir`), `case.clmval`, `case.scf2` | `lapw1` (done) |
+| `mixer`, SCF driver | `lapw2` |
+| Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
+| Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
 | Job manager, checkpoints, HDF5 results | SCF driver |
 | Check element table against IUPAC and Cordero (D-010) | – |
 | Core stress tensor in `lcore` | – |

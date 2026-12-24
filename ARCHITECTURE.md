@@ -19,14 +19,16 @@ wienx-project          wienx-resource            wienx-structure          applic
  settings)                                             │
                                               wienx-crystal, wienx-geometry      WIEN2k struct files, Bravais lattices
                                                        │
-wienx-linear-algebra (contract + reference backend)    wienx-symmetry, wienx-electronic-structure,
+wienx-linear-algebra (contract, reference backend,    wienx-symmetry, wienx-electronic-structure,
+ interval eigensolver)
 wienx-faer, wienx-lapack (backends), wienx-fft         wienx-atomic, wienx-density-functional,
                                                        wienx-density, wienx-potential           engine programs
                                                        │
                                               wienx-math, wienx-core              numerics, constants, Fortran I/O
 ```
 
-`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`, `coulomb`) on the command line.
+`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`, `coulomb`, `lapw0`, `lapw1`) on the command line.
+`wienx-electronic-structure` uses `wienx-linear-algebra::interval` for the eigenproblem of `lapw1` (DECISIONS D-022).
 
 ## Rules
 

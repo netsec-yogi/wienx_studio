@@ -56,6 +56,66 @@ pub struct Input {
     pub bands: Option<i64>,
     /// The rest of the file after the k-point line.
     pub tail: Vec<String>,
+    /// Width of the column blocks in which the matrices are set up, as given with `BL` in the second line
+    /// (`BLOCKIN`): 0 if absent, 999 for the automatic choice.
+    pub block: i32,
+}
+
+/// `BLOCKIN` of the original: the three characters after `BL` or `bl` in columns 10 to 80 of the second line,
+/// before an opening bracket, limited to 16..384 (999 is kept and asks for the automatic choice).
+fn block_input(line: &str) -> i32 {
+    let mut bytes = line.as_bytes().to_vec();
+    bytes.resize(bytes.len().max(84), b' ');
+    let mut block = 0;
+    for i in 9..80 {
+        if bytes[i] == b'(' {
+            break;
+        }
+        if &bytes[i..i + 2] == b"bl" || &bytes[i..i + 2] == b"BL" {
+            let digits: String = bytes[i + 2..i + 5]
+                .iter()
+                .filter(|&&c| c != b' ')
+                .map(|&c| c as char)
+                .collect();
+            let value = if digits.is_empty() {
+                Some(0)
+            } else {
+                digits.parse::<i32>().ok()
+            };
+            if let Some(v) = value {
+                block = if v == 999 { v } else { v.clamp(16, 384) };
+            }
+        }
+    }
+    block
+}
+
+/// Width of the column blocks of `HAMILT` for a matrix of `size` basis functions (`BLOCKSIZE` of the serial
+/// program): 192 for the real and 96 for the complex version unless `case.in1` gives it.
+///
+/// With 999 the original searches the width between 128 and 256 (complex: 64 and 128) that wastes least; where
+/// its search finds none (small matrices) it leaves the width undefined, and the default is used here.
+#[must_use]
+pub fn block_size(block: i32, complex: bool, size: usize) -> usize {
+    let default = if complex { 96 } else { 192 };
+    match block {
+        0 => default,
+        999 => {
+            let (from, to) = if complex { (64, 128) } else { (128, 256) };
+            let mut excess = size * size;
+            let mut best = default;
+            for width in (from..=to).step_by(2) {
+                let side = size.div_ceil(width) * width;
+                let waste = side * side - size * size;
+                if waste < excess {
+                    best = width;
+                    excess = waste;
+                }
+            }
+            best
+        }
+        other => other as usize,
+    }
 }
 
 fn error(line: usize, message: impl Into<String>) -> Error {
@@ -222,14 +282,111 @@ pub fn read(text: &str, atoms: usize) -> Result<Input> {
         unit: unit as i32,
         emin,
         emax,
+        block: block_input(take(1)?),
         bands: integer(t.get(3)),
         tail: lines[at + 1..].iter().map(|l| (*l).to_string()).collect(),
     })
 }
 
+/// One k-point of `case.klist`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KPoint {
+    /// Name, ten characters.
+    pub name: String,
+    /// Coordinates: the integers of the file over their divisor.
+    pub k: [f64; 3],
+    /// Weight.
+    pub weight: f64,
+    /// Energy window of the line; only that of the first k-point is used, and only if its limits differ.
+    pub window: [f64; 2],
+    /// Three characters after the window (`IPGR`).
+    pub group: String,
+}
+
+/// Reads the k-points up to the line `END`.
+///
+/// The layout with ten columns per integer is tried first, as in the original, then the old one with five.
+/// Points whose name starts with ` kp ` are left out.
+///
+/// # Errors
+/// If a line has neither layout or the list does not end with `END`.
+pub fn read_klist(text: &str) -> Result<Vec<KPoint>> {
+    fn parse(line: &str, width: usize) -> Option<KPoint> {
+        let name = format!("{:<10}", line.get(..10.min(line.len())).unwrap_or(""));
+        let mut n = [0i64; 4];
+        for (i, v) in n.iter_mut().enumerate() {
+            *v = fixed_integer(line, 10 + i * width, width)?;
+        }
+        let at = 10 + 4 * width;
+        let weight = fixed_real(line, at, 5, 2)?;
+        let window = [fixed_real(line, at + 5, 5, 2)?, fixed_real(line, at + 10, 5, 2)?];
+        let group = format!(
+            "{:<3}",
+            line.get((at + 15).min(line.len())..(at + 18).min(line.len()))
+                .unwrap_or("")
+        );
+        let d = n[3] as f64;
+        Some(KPoint {
+            name,
+            k: [n[0] as f64 / d, n[1] as f64 / d, n[2] as f64 / d],
+            weight,
+            window,
+            group,
+        })
+    }
+    let mut lines = text.lines().enumerate();
+    let Some((_, first)) = lines.next() else {
+        return Err(error(1, "the list of k-points is empty"));
+    };
+    let width = if parse(first, 10).is_some() { 10 } else { 5 };
+    let mut points = Vec::new();
+    let mut line = Some((0, first));
+    while let Some((i, text)) = line {
+        if text.starts_with("END") {
+            return Ok(points);
+        }
+        let point = parse(text, width).ok_or_else(|| error(i + 1, "not a k-point line"))?;
+        if !point.name.starts_with(" kp ") {
+            points.push(point);
+        }
+        line = lines.next();
+    }
+    Err(error(
+        text.lines().count(),
+        "the list of k-points does not end with END",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_width_is_read_as_the_original_does() {
+        assert_eq!(
+            block_input(" 7.00     10   6   ELPA pxq BL 64 (R-MT*K-MAX,MAX L IN WF,V-NMT,LIB)"),
+            64
+        );
+        assert_eq!(
+            block_input("  7.00    10    4 (R-MT*K-MAX; MAX L IN WF, V-NMT, BL 32"),
+            0
+        );
+        assert_eq!(block_input("  7.00    10    4   bl  8"), 16);
+        assert_eq!(block_input("  7.00    10    4   BL999"), 999);
+        assert_eq!(block_input("  7.00    10    4   BL500"), 384);
+        assert_eq!(block_input("  7.00    10    4"), 0);
+        assert_eq!(
+            (
+                block_size(0, false, 500),
+                block_size(0, true, 500),
+                block_size(64, true, 500)
+            ),
+            (192, 96, 64)
+        );
+        // 500 functions: two blocks of 250 waste nothing.
+        assert_eq!(block_size(999, false, 500), 250);
+        assert_eq!(block_size(999, false, 35), 192);
+    }
 
     const SI: &str = "WFFIL  EF=  0.390805718888767 Old      0.390736925066300
  7.00     10   6   ELPA pxq BL 64 (R-MT*K-MAX,MAX L IN WF,V-NMT,LIB)
@@ -260,6 +417,20 @@ K-VECTORS FROM UNIT:4   -9.0       1.5    10   emin / de (emax=Ef+de) / nband
             (4, -9.0, 1.5, Some(10))
         );
         assert_eq!(local_orbital_slots(&input), 3);
+    }
+
+    #[test]
+    fn k_points_in_both_layouts() {
+        let new = "         1         0         0         0        10  1.0 -7.0  1.5      1000 k, div: ( 10 10 10)\n         2         1         1        -1        10  8.0\nEND\n";
+        let points = read_klist(new).expect("valid");
+        assert_eq!(points.len(), 2);
+        assert_eq!((points[0].weight, points[0].window), (1.0, [-7.0, 1.5]));
+        assert_eq!(points[1].k, [0.1, 0.1, -0.1]);
+        let old = "GAMMA         0    0    0    4  1.0 -7.0  1.5\n kp           1    0    0    4  1.0\nX             2    0    0    4  3.0\nEND\n";
+        let points = read_klist(old).expect("valid");
+        assert_eq!(points.len(), 2);
+        assert_eq!((points[1].k, points[1].weight), ([0.5, 0.0, 0.0], 3.0));
+        assert!(read_klist("GAMMA 0 0 0 1 1.0\n").is_err());
     }
 
     #[test]

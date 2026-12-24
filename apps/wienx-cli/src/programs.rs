@@ -605,3 +605,58 @@ pub fn dstart(case: &str, options: &[&str]) -> Result<bool> {
     }
     Ok(true)
 }
+
+/// `lapw1`: eigenvalues and eigenvectors of every k-point. `-c` selects the complex version (`lapw1c`), which
+/// reads `CASE.in1c`.
+pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_electronic_structure::lapw::run;
+    let mut flags = Flags(options.to_vec());
+    let complex = flags.switch("-c");
+    let nohns = flags.switch("-nohns");
+    flags.finish()?;
+    for (extension, what) in [
+        ("vspup", "spin polarization"),
+        ("vorbup", "orbital potentials"),
+        ("vtau", "meta-GGA potentials"),
+    ] {
+        let path = format!("{case}.{extension}");
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+            return Err(Error::Invalid(format!(
+                "{path} exists: {what} is not available in lapw1 yet"
+            )));
+        }
+    }
+    let structure = load(&format!("{case}.struct"))?;
+    let in1 = read(case, if complex { "in1c" } else { "in1" })?;
+    let vns_path = format!("{case}.vns");
+    let vns = if Path::new(&vns_path).exists() {
+        read(case, "vns")?
+    } else {
+        String::new()
+    };
+    let request = run::Request {
+        structure: &structure,
+        in1: &in1,
+        vsp: &read(case, "vsp")?,
+        vns: &vns,
+        klist: &read(case, "klist")?,
+        nohns,
+    };
+    let out = run::run(&request, complex)?;
+    write(case, "output1", &out.output)?;
+    write(case, "scf1", &out.scf)?;
+    write(case, "energy", &out.energy)?;
+    for (extension, bytes) in [("vector", &out.vector), ("nsh", &out.nsh)] {
+        let path = format!("{case}.{extension}");
+        std::fs::write(&path, bytes)?;
+    }
+    let total: usize = out.eigenvalues.iter().sum();
+    println!(
+        "lapw1: {} k-points, {} eigenvalues ({} to {} per k-point)",
+        out.k_points,
+        total,
+        out.eigenvalues.iter().min().copied().unwrap_or(0),
+        out.eigenvalues.iter().max().copied().unwrap_or(0)
+    );
+    Ok(true)
+}

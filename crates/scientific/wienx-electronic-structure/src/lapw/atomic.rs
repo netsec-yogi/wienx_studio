@@ -55,6 +55,23 @@ pub struct Term {
     pub gaunt: Complex64,
 }
 
+impl Basis {
+    /// Leaves the linearization energies as the original has them after it wrote the headers of `case.vector` and
+    /// `case.energy` (`INILPW`): there the energies of APW+lo are marked by adding 200 Ry, and the original adds
+    /// and subtracts the 200 in place, which changes their last digits (about 1e-14 Ry). The matrices are set up
+    /// with the changed values, so this must be called once before them.
+    pub fn round_apw_energies(&mut self) {
+        for atom in &mut self.atoms {
+            for (e, &lapw) in atom.energy.iter_mut().zip(&atom.lapw) {
+                if !lapw {
+                    *e += 200.0;
+                    *e -= 200.0;
+                }
+            }
+        }
+    }
+}
+
 /// Radial integrals of the non-spherical potential of one atom.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nonspherical {
@@ -105,6 +122,8 @@ pub struct AtomBasis {
     pub energy: Vec<f64>,
     /// For each `l`: true for LAPW, false for APW+lo.
     pub lapw: Vec<bool>,
+    /// For each `l` up to [`LOMAX`]: true if there is a local orbital besides the `lo` of APW+lo (`LOOR`).
+    pub local_orbital: Vec<bool>,
     /// Value of `u_l` at the sphere boundary for each `l` of the wave functions (`P`).
     pub u: Vec<f64>,
     /// Its radial derivative (`DP`).
@@ -145,6 +164,8 @@ pub struct Basis {
     pub output: String,
     /// What it prints to `case.scf1`.
     pub scf: String,
+    /// Width of the column blocks as given in `case.in1` ([`super::input::Input::block`]).
+    pub block: i32,
 }
 
 /// Large and small component of a radial function.
@@ -793,6 +814,7 @@ pub fn atomic(
         atoms.push(AtomBasis {
             energy: e,
             lapw,
+            local_orbital: loor.to_vec(),
             u: p,
             du: dp,
             udot: pe,
@@ -813,6 +835,7 @@ pub fn atomic(
         local_orbitals,
         output,
         scf,
+        block: input.block,
     })
 }
 

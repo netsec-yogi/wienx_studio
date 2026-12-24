@@ -4720,6 +4720,7 @@ dependencies = [
  "wienx-core",
  "wienx-crystal",
  "wienx-geometry",
+ "wienx-linear-algebra",
  "wienx-math",
  "wienx-potential",
 ]

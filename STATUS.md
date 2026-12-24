@@ -2,7 +2,7 @@
 
 Last update: 2026-12-24. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX cannot run a DFT calculation. The interface says so wherever a calculation would appear.
+WienX cannot run a DFT calculation on its own: `lapw2`, `mixer` and the SCF driver are missing. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -24,7 +24,7 @@ WienX cannot run a DFT calculation. The interface says so wherever a calculation
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 153 passed, 0 failed |
+| `cargo test --workspace` | 167 passed, 0 failed |
 | `npm test` (frontend unit tests) | 54 passed, 0 failed |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -99,16 +99,35 @@ tests pass, their full comparisons were not rerun since.
   (`validation/scf_with_lapw0.sh`, one thread): silicon reproduces every printed total energy, Fermi energy and
   density integral of all 11 iterations; GaAs (12 iterations) agrees within 2e-8 Ry in the total energy and
   1e-10 Ry in the Fermi energy.
-- `lapw1`, first stage of four: the atomic part (`ATPAR` of the original) in `wienx-electronic-structure::lapw`.
-  It reads `case.in1`, `case.vsp` and `case.vns` and gives the linearization energies (with the energy search and
-  the rules for energies relative to the Fermi energy), the radial functions and their energy derivatives at the
-  sphere boundary, the local orbitals (LAPW+LO, APW+lo, second-derivative `HDLO`) with their coefficients, the
-  Gaunt coefficients and the radial integrals of the non-spherical potential. `validation/compare_atpar.py`:
-  149 cases with 5.0 million numbers identical to the instrumented original, and identical lines of
-  `case.output1` and `case.scf1`; 3 more cases are refused by both with the same energy-search error; in 11
-  synthetic structures the original stops earlier because spheres overlap (that check is part of the next
-  stage). **Not migrated in this part:** meta-GGA potentials (`case.vtau`), orbital potentials (`case.vorb`),
-  the force file `case.nsh`. There is no `wienx lapw1` command yet and nothing a user can run.
+- `lapw1` for calculations without spin polarization, real and complex version: `wienx lapw1 CASE [-c] [-nohns]`
+  (`wienx-electronic-structure::lapw`). It reads `case.struct`, `case.in1` (`in1c`), `case.vsp`, `case.vns` and
+  `case.klist` and writes `case.energy`, `case.vector`, `case.scf1`, `case.nsh` and `case.output1` (without the
+  lines on memory and timing). Linearization energies with the energy search, radial functions, LAPW, APW+lo, LO
+  and second-derivative local orbitals; lattice, sphere-overlap check, plane-wave lists with the `NMATMAX` cut
+  and the plane waves of the local orbitals; overlap and Hamiltonian with the warped interstitial potential and
+  the non-spherical potential in the spheres; eigenvalues in the energy window and their eigenvectors.
+  Against WIEN2k 24.1 on real and synthetic crystals of every lattice type (one thread; details in
+  SCIENTIFIC_VALIDATION.md):
+  atomic part identical in 159 of 159 cases (5.2 million numbers); plane-wave lists identical in 179 of 179 cases
+  (94 million numbers); overlap matrices identical bit for bit in 186 of 186 cases (187 million elements, 102
+  cases complex), Hamiltonian within 1.1e-14 of its largest element (DECISIONS D-021); complete runs in 105 of
+  105 comparable cases: 144,016 eigenvalues within 8.8e-12 Ry, eigenvectors of every degenerate group
+  equivalent, `case.nsh` byte-identical, `case.scf1` equal as printed.
+  **Inside a complete SCF cycle** of the original programs with `wienx lapw1` in place of `lapw1`/`lapw1c`
+  (`validation/scf_with_wienx.sh`, one thread): silicon reproduces every printed total energy, Fermi energy,
+  band-energy sum, gap and density integral of all 10 iterations; GaAs (complex version, 12 iterations) agrees
+  within 2e-8 Ry in the total energy and has the same final Fermi energy. With `wienx lapw0` and `wienx lapw1`
+  both in place, GaAs converges in the same 14 iterations to the same printed total and Fermi energy.
+  **Not migrated:** spin polarization (`-up`/`-dn`), meta-GGA (`case.vtau`), orbital potentials (`case.vorb`),
+  iterative diagonalization, `-band`/`-p` and k-points from other units, `WFPRI`, more than `NVEC` plane waves
+  in the first box, MPI. The command refuses what it cannot do.
+  **Speed:** the eigensolver is plain Rust (DECISIONS D-022). For silicon and GaAs at default size the SCF cycle
+  takes about as long as with the original (Si 104 s against 107 s, GaAs 195 s against 176 s); at about 900 basis functions (complex) `wienx lapw1` needs about six times
+  as long as the original with OpenBLAS on one thread. Not yet parallel over k-points.
+  **Found in the original:** it reuses the Bessel functions of the atom before if the sphere radii agree to
+  1e-10, which they do for equal `RMT` even though the radii it uses differ in the last digits (defect D-21,
+  effect 1e-15, copied). In the complex version the vectors on file belong to the conjugated problem
+  (docs/NUMERICAL_ALGORITHMS.md); a case with inversion symmetry cannot show this, GaAs does.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -120,6 +139,7 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`lapw1`, second stage: lattice and rotations, the sphere-overlap check, the plane-wave list of each k-point and
-the plane waves of the local orbitals (`latgen`, `rotdef`, `nn`, `coors`, `lopw`); then the matrices. Spin
-polarization in `lapw0` can follow when `lapw1`/`lapw2` exist to use it.
+`lapw2`: Fermi energy and weights (tetrahedron method), partial charges, valence density in the spheres and
+between them (`case.clmval`, `case.scf2`), validated like `lapw1` and then run in place of the original inside
+the SCF cycle. In parallel: the Cholesky factorization and reduction of `lapw1` on `faer` kernels, k-points in
+parallel. Then `mixer` and the SCF driver.

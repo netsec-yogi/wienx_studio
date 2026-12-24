@@ -1,0 +1,19 @@
+:LMAX-WF:   10   Non-Spherical LMAX:   6
+
+          ATOMIC SPHERE DEPENDENT PARAMETERS FOR ATOM  Si        
+:e__0001: OVERALL ENERGY PARAMETER IS    0.1908
+          OVERALL BASIS SET ON ATOM IS LAPW
+:E0_0001: E( 0)=    0.1908
+             APW+lo
+:E1_0001: E( 1)=    0.1908
+             APW+lo
+
+       K=  0.000000  0.000000  0.000000   GAMMA     
+:RKM  : MATRIX SIZE    35LOs:   8  RKM= 3.64  WEIGHT= 1.00  PGR:    
+       EIGENVALUES ARE:
+:EIG00001:      -0.4877467    0.4156095    0.4156095    0.4156095    0.6052496
+:EIG00006:       0.6052496    0.6052496    0.6392627    0.9872191    1.0767008
+:EIG00011:       1.0767008    1.2670827    1.2670827    1.2670827    1.5371321
+       ********************************************************
+
+:KPT   :      NUMBER OF K-POINTS:     2

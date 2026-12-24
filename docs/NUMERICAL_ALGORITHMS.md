@@ -125,6 +125,18 @@ The crystal density is the sum of free-atom densities `4π r² ρ(r)` from `lsta
 
 **Storage.** In serial runs H and S share one square array, S in the upper triangle and H in the lower. MPI runs use two block-cyclic matrices.
 
+**Details of the plane-wave lists and matrices that a port must copy** (all confirmed by the comparisons; migrated: `wienx-electronic-structure::lapw::{lattice, waves, warp, hamiltonian}`):
+
+- The sphere radius used everywhere is not `RMT` of `case.struct` but `R0 exp(DX (N-1))` with `DX = ln(RMT/R0)/(N-1)`, which differs from it in the last digits.
+- `COORS` builds the list of plane waves in a box of `NVEC` vectors, sorts by length, and if more than `NMATMAX` remain keeps the shortest and cuts at the last change of length above 1e-5 (`:WARN` in `case.scf1`). On ties at the end of the full list the last entry is replaced. `LOPW` then picks for every local orbital of every set of equivalent atoms the first `multiplicity × (2l+1)` plane waves whose structure factors times spherical harmonics are linearly independent, and stops with "Plane waves exhausted" if the list does not contain enough.
+- `INILPW` marks the linearization energies of APW+lo by adding 200 Ry before it writes the file headers and subtracts the 200 again in place. The energies with which the matrices are built have therefore lost their last digits (about 1e-14 Ry).
+- `HAMILT` sets up the matrices in blocks of columns (192 in the real version, 96 in the complex one, or the width given with `BL` in `case.in1`). The Bessel functions of the plane-wave part are computed again only if the sphere radius differs from that of the atom before by more than 1e-10; the functions for the columns also when the block changes. Two atoms with the same `RMT` but different `R0` have radii that differ in the last digits, and the second is then treated with the Bessel functions of the first (defect D-21 below, effect about 1e-15).
+- The factor `i^l` in the local-orbital part of `HAMILT` is set to one for every atom and turned only after all `l`; it drops out of every product, but the values must be the same to get the same rounding.
+- Interstitial overlap: `3 V_sphere (x cos x - sin x) / x³` per atom with the sum of the phase factors of its equivalent positions; the warped potential is added from a table over all differences of plane-wave indices, built by star (`RDSWAR`, `WARPIN`).
+- `HNS` sorts the combinations `(l, l', L M)` as `LMSORT` does and adds each group with a rank-2k update (`DSYR2M`/`ZHER2M`, own routines built on `DGEMM`/`ZGEMM`). These sums are left to BLAS, so the Hamiltonian is reproducible only to rounding (decision D-021).
+- Complex times real is compiled as a full complex product with the real number promoted, and `-g*i` is read as `-(g*i)`: both decide the sign of zeros, which reach `case.nsh`.
+- `case.nsh` (unit 71): a header record of 120 characters; per atom its number, then for every combination with `L > 0` one record of six integers and four complex numbers (`uVu`, `dVd`, `uVd`, `dVu` times the Gaunt factor), followed by five records with the local-orbital terms if `l` or `l'` is at most `LOMAX`; a record of zeros ends the atom.
+
 ## Eigenproblem (`lapw1`)
 
 | Path | Method |
@@ -133,6 +145,10 @@ The crystal density is the sum of free-atom densities `4π r² ρ(r)` from `lsta
 | Serial, all states | LAPACK `SYEVR`/`HEEVR`, or `SYEVD`/`HEEVD` with the `divide` keyword |
 | MPI | ScaLAPACK Cholesky, then ELPA two-stage (default if compiled in) or `PDSYEVR`/`PZHEEVR` |
 | Iterative | One block-Davidson-type step from the previous eigenvectors, preconditioned by an approximate `(H - sigma S)^-1` stored in single precision |
+
+**Convention of the complex version** (confirmed with the vectors the original writes for GaAs). `HAMILT` computes the elements of row `j` and column `i >= j` of both matrices and stores S there and H mirrored below the diagonal without conjugation. `SECLR4` conjugates the whole array, factorizes the overlap from the upper triangle, and its own reduction (`ZHCGST`) uses the plain transpose of the factor as the lower one; the vectors are conjugated when they are written. A vector `z` of `case.vector` therefore satisfies `conj(H) conj(z) = e S conj(z)`, where `H` is the Hermitian matrix of the stored lower triangle and `S` that of the upper one. A structure with inversion symmetry has real matrices also in the complex version and cannot show a wrong convention.
+
+**Migrated solver** (`wienx-linear-algebra::interval`, decision D-022): Cholesky factorization, reduction to standard form, Householder tridiagonalization, eigenvalues in `(EL, EU]` by bisection, eigenvectors by inverse iteration with reorthogonalization inside clusters, back-transformation; real and complex. The window is that of `case.in1` (`emin`, and `emax` above the Fermi energy of the first line); at most `NUME` (6000) eigenvalues. Eigenvalues agree with LAPACK's to rounding; eigenvectors of degenerate eigenvalues are a different basis of the same space. It is plain Rust without blocked kernels and at about 900 basis functions takes about six times as long as the original with OpenBLAS on one thread.
 
 The iterative path has no inner convergence loop. It relies on the SCF cycle to converge. If old vectors are missing it falls back to full diagonalization.
 
@@ -229,6 +245,11 @@ Found while migrating programs. These were **reproduced by running the original*
 | `SRC_dstart/old_dstart.F`, `rhoatthesame` | Atoms count as the same if their tabulated densities agree; the meshes are not compared | None found: equal tables on different meshes would need different radii with the same step. Copied as is |
 | D-20 `SRC_lapw0/sphbes.f`, called from `lapw0.F` with `ib_max+1` | For order 1 and an argument above 0.1 the downward recurrence runs one step too far: it writes one element in front of the array and counts `-j₋₁²` in the normalisation | `lapw0` needs order `L_max+1`, so this happens for a sphere whose LM list holds only `0 0`. Measured: `j₀(1.3)` = 0.7574 instead of 0.7412, and the gfortran build aborts with `free(): invalid size`. The Rust code refuses such a list |
 | `SRC_lapw0/ykav.f`, `cart_2_kugel` | The second scaling takes the maximum of `1/max(|x|,|y|)` and `|z|` | None: only the scaling against overflow is affected. Copied as is |
+| D-21 `SRC_lapw1/hamilt.F:413`, `make_alblH.F` | Bessel functions are reused if the sphere radius differs from the previous atom's by less than 1e-10, but the radii are `R0 exp(DX (N-1))` and differ in the last digits for equal `RMT` with different `R0` | Matching coefficients of the later atom are evaluated at the earlier atom's radius: elements of H and S change by about 1e-15 (CsCl with `R0` 1e-5 and 1e-4). With several threads the state is per thread, so the last digits depend on the schedule. Copied as is |
+| `SRC_lapw1/inilpw.f:563,576` | 200 Ry is added to the energies of APW+lo for the file headers and subtracted again in place | The energies used afterwards differ from those of `ATPAR` by about 1e-14 Ry. Copied as is |
+| `SRC_lapw1/hamilt.F:811,1166` | The factor `i^l` of the local-orbital part is reset for every atom and turned once after all `l` instead of per `l` | None: it cancels in every product. Copied as is |
+| `SRC_lapw1/hns.F` | Arrays of the local-orbital part keep the values of the atom before | None found. Copied as is |
+| `SRC_lapw1/modules.F`, `BL 999` | The search for the block width can end without a result for small matrices and leaves the width undefined | Not followed up; WienX uses the default width there |
 | `SRC_dstart/recpr.f`, second sort | The last vector of the last shell is left out of the ordering by index | Order of two stars of the same length may differ from the intended one. Copied as is |
 
 Limits measured while testing:
@@ -236,6 +257,7 @@ Limits measured while testing:
 - gfortran at `-O2` vectorises loops that call `exp` and `sin` and then uses the vector versions of glibc (`_ZGVbN2v_exp`, `_ZGVbN2v_sin`), which round differently from the scalar functions. In `dstart` this changes the plane-wave coefficients in the 13th digit; `lapw1` is affected in the same way. Bit-for-bit references are therefore built with `-fno-tree-vectorize`.
 - `lapw0` sums over plane waves in OpenMP reductions with a guided schedule (`lapw0.F:1361`, `1649`). With more than one thread the last digits depend on the number of threads and on scheduling: for silicon the Coulomb potential changes by 1e-12 relative between one and two threads. On one thread it is reproducible.
 - `charge.f` marks its compensated sum with `!$omp simd reduction`. In programs built with OpenMP (`lapw0`, `lapw1`, `lapw2`, `mixer`) gfortran then adds in two interleaved lanes (a compiler with wider vectors in four or eight), in programs built without (`lstart`, `lcore`, `dstart`) one after the other. Integrals differ by one unit in the last place, which the pseudo-charge amplifies to 1e-11 in the potential. The reference for `lapw0` therefore has `charge.f` compiled without OpenMP (DECISIONS D-017).
+- `hamilt.F` of `lapw1` marks the loops for its phase factors with `!$omp simd`; gfortran then calls the vector sine and cosine of glibc, which differ from the scalar functions in the last digits. The reference for the matrix comparison is built without these directives (decision D-021). Where a second-derivative local orbital makes the overlap nearly singular, the two builds of the original differ from each other by up to 6e-10 of the largest matrix element.
 - `sphbes.f` stops the whole program for arguments near 20 (l = 12), because its recurrence is capped at 100 terms.
 - For arguments up to 0.1 it is accurate to about 2e-10, not to rounding.
 

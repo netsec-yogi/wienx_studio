@@ -142,6 +142,13 @@ def variant(d, options):
                 if l[1] in "01" and not any(x[1] == l[1] for x in extra[:-1]):
                     extra.append(f" {l[1]}{-1.5:8.2f}  {0.002:9.4f} CONT 0")
             lines = extra
+        if "helo" in options:      # a local orbital at high energy for s and p
+            extra = []
+            for l in lines:
+                extra.append(l)
+                if l[1] in "01" and not any(x[1] == l[1] for x in extra[:-1]):
+                    extra.append(f" {l[1]}{3.5:8.2f}  {0.0:9.4f} CONT 0")
+            lines = extra
         if "hdlo" in options and not any(l[1] == "2" for l in lines):
             lines += [f" 2{0.3:8.2f}  {0.0:9.4f} CONT 1", f" 2{0.3:8.2f}  {0.0:9.4f} CONT 2"]
         out.append(f"{float(t[0]):6.2f}{len(lines):5d}{int(t[2]):3d}      (GLOBAL E-PARAMETER WITH n OTHER CHOICES, global APW/LAPW)")
@@ -211,7 +218,7 @@ def main():
     low = [s for s in synthetic if s.startswith("l")]
     groups = [s for s in synthetic if s.startswith("g")]
     crystals = list(ds.CRYSTALS)
-    jobs = ["si", "gaas", *crystals, *[c + "+lo" for c in crystals], *[c + "+lapw" for c in crystals[::2]], *[c + "+hdlo" for c in crystals[1::2]],
+    jobs = ["si", "gaas", *crystals, *[c + "+lo" for c in crystals], *[c + "+helo" for c in crystals], *[c + "+lapw" for c in crystals[::2]], *[c + "+hdlo" for c in crystals[1::2]],
             *[c + "+ef+lns" for c in crystals[::3]], *[c + "+nrel+lo" for c in crystals[1::3]], "si+lo+hdlo+ef", "gaas+lapw+lo",
             *low[::3], *[s + "+lo" for s in low[1::6]], *groups[::8], *[g + "+lo+ef" for g in groups[4::16]]]
     jobs = [j for j in jobs if only in j]

@@ -103,10 +103,11 @@ pub fn atom_gaunt(l0: i32, lll: i32, lp: i32, m: i32, mm: i32, mp: i32, cubic: b
     let g = Complex64::new(gaunt([l0, ll, lp], [m, mm, mp]), 0.0);
     if cubic {
         if matches!(ll, 3 | 5 | 7 | 9) {
+            // Fortran reads `-gfac*one_imag` as -(gfac*one_imag); the signs of zeros reach `case.nsh`.
             if mm < 0 {
                 g * I
             } else {
-                -g * I
+                -(g * I)
             }
         } else {
             g
@@ -119,11 +120,14 @@ pub fn atom_gaunt(l0: i32, lll: i32, lp: i32, m: i32, mm: i32, mp: i32, cubic: b
                 sign = -I;
             }
         } else if mm % 2 == 1 && mm > 0 {
-            sign = Complex64::new(-1.0, 0.0);
+            sign = Complex64::new(-1.0, -0.0);
         }
         let p = sign * g;
         let s = 2f64.sqrt();
-        Complex64::new(p.re / s, p.im / s)
+        // Complex divided by real as compiled: the real number is promoted and the division carried out with
+        // the ratio of its parts (zero). The values are those of a division by parts; the signs of zeros, which
+        // reach `case.nsh`, are not.
+        Complex64::new((p.re + p.im * 0.0) / s, (p.im - p.re * 0.0) / s)
     } else {
         g
     }

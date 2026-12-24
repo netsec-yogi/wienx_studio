@@ -3,10 +3,14 @@
 //! Scientific code calls the [`Backend`] trait and never a library directly, so the library can
 //! be exchanged. [`Reference`] is a small, dependency-free implementation meant to be obviously
 //! correct rather than fast; it is the yardstick for optimised backends (LAPACK and others),
-//! which are not connected yet.
+//! which live in their own crates (`wienx-faer`, `wienx-lapack`).
+//!
+//! [`interval`] is a second dependency-free solver, for the eigenvalues in an energy window only and for real as
+//! well as complex matrices: the method `lapw1` of WIEN2k uses (bisection and inverse iteration).
 //!
 //! Matrices are stored column by column, as LAPACK expects.
 
+pub mod interval;
 pub mod reference;
 pub mod verify;
 
