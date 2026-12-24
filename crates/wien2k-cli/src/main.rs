@@ -20,7 +20,20 @@ const USAGE: &str = "usage:
                                     divisions, or a spacing in 1/bohr
                                     -so uses CASE.ksym if present, without adding inversion
                                     reads CASE.struct, writes CASE.klist, CASE.kgen, CASE.outputkgen
-                                    and with -hf CASE.outputkgenhf";
+                                    and with -hf CASE.outputkgenhf
+  wien2k lstart CASE [-xc PBE|LDA|WC|PBESOL] [-ecut E] [-tau] [-sigma] [-half] [-hdlo]
+                                    free atoms: starting densities and templates of the input files
+                                    core states lie below E (default -6 Ry), or have a fraction E > 0.9 of
+                                    their charge in the sphere
+                                    reads CASE.struct, CASE.inst; writes CASE.outputst, rsp*, vsp*_st, pot*,
+                                    sigma, rsigma, in0_st, in1_st, in2_ls, inc_st, inm_st, inm_restart_st,
+                                    inq_st, and with -tau tsp*
+  wien2k lcore CASE [-up|-dn] [-tau] [-vresp [-gllb|-deltagllb]]
+                                    core states in the potential of the crystal
+                                    reads CASE.struct, CASE.inc, CASE.vsp, CASE.vns (and CASE.scf2 for GLLB),
+                                    writes CASE.scfc, CASE.clmcor, CASE.rsplcore, CASE.lcorepot, CASE.corewf,
+                                    CASE.outputc, with -tau CASE.taucor, with -vresp CASE.vrespcor
+                                    -up and -dn add this suffix to all names except struct and inc";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -61,6 +74,8 @@ fn main() -> ExitCode {
         ["nn", case, ref options @ ..] => programs::nn(case, options),
         ["symmetry", case, ref options @ ..] => programs::symmetry(case, options),
         ["kgen", case, ref options @ ..] => programs::kgen(case, options),
+        ["lstart", case, ref options @ ..] => programs::lstart(case, options),
+        ["lcore", case, ref options @ ..] => programs::lcore(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

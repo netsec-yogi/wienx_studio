@@ -2,6 +2,7 @@
 #![doc = "Energies are in Rydberg and lengths in bohr unless a name says otherwise."]
 
 pub mod fortran;
+pub mod radial_file;
 
 use std::fmt;
 

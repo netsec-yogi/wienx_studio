@@ -3,7 +3,14 @@
 use crate::load;
 use std::path::Path;
 use std::str::FromStr;
+use wien2k_atomic::configuration::{self, Configuration};
+use wien2k_atomic::core_files::{self, Solved};
+use wien2k_atomic::core_states::{self, ResponseWeight};
+use wien2k_atomic::free_atom::{self, Nucleus};
+use wien2k_atomic::free_atom_files::{self, CoreCriterion, Settings};
+use wien2k_core::radial_file::{read_nonspherical, read_spherical};
 use wien2k_core::{Error, Result};
+use wien2k_density_functional::Functional;
 use wien2k_electronic_structure::kmesh::{self, Density, Reduction};
 use wien2k_electronic_structure::kmesh_files;
 use wien2k_geometry::{neighbours, nn_report};
@@ -178,4 +185,145 @@ pub fn kgen(case: &str, options: &[&str]) -> Result<bool> {
         println!("two-dimensional zone: better use TEMP than TETRA in {case}.in2");
     }
     Ok(true)
+}
+
+fn read(case: &str, extension: &str) -> Result<String> {
+    let path = format!("{case}.{extension}");
+    std::fs::read_to_string(&path).map_err(|e| Error::Invalid(format!("{path}: {e}")))
+}
+
+fn in_file<T>(case: &str, extension: &str, result: Result<T>) -> Result<T> {
+    result.map_err(|e| Error::Invalid(format!("{case}.{extension}: {e}")))
+}
+
+/// `lcore`. Returns false if an energy did not converge.
+pub fn lcore(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    let (tau, vresp) = (flags.switch("-tau"), flags.switch("-vresp"));
+    let (gllb, gap) = (flags.switch("-gllb"), flags.switch("-deltagllb"));
+    flags.finish()?;
+    if (gllb || gap) && !vresp {
+        return Err(Error::Invalid("-gllb and -deltagllb need -vresp".into()));
+    }
+    let name = |extension: &str| format!("{extension}{spin}");
+
+    let s = load(&format!("{case}.struct"))?;
+    let points: Vec<usize> = s.sites.iter().map(|s| s.mesh_points).collect();
+    let input = in_file(case, "inc", core_files::read_input(&read(case, "inc")?, s.sites.len()))?;
+    let vsp = name("vsp");
+    let (iteration, potentials) = in_file(case, &vsp, read_spherical(&read(case, &vsp)?, &points))?;
+    let vns = name("vns");
+    let nonspherical = if Path::new(&format!("{case}.{vns}")).exists() {
+        in_file(case, &vns, read_nonspherical(&read(case, &vns)?, &points))?
+    } else {
+        None
+    };
+    let weight = if gllb || gap {
+        let scf2 = name("scf2");
+        in_file(case, &scf2, core_files::read_scf2(&read(case, &scf2)?, gap))?
+    } else {
+        ResponseWeight::Energy
+    };
+    let nonrelativistic = s.mode.starts_with("NREL");
+    let mut solved = Vec::new();
+    for (i, ((site, input), rv)) in s.sites.iter().zip(&input).zip(&potentials).enumerate() {
+        let atom = core_states::solve(site, rv, input, nonrelativistic, weight)?;
+        let force = nonspherical.as_ref().and_then(|v| atom.force(&v[i]));
+        solved.push(Solved {
+            site,
+            input,
+            atom,
+            force,
+        });
+    }
+
+    let spins = if spin.is_empty() { 1 } else { 2 };
+    write(case, &name("scfc"), &core_files::scfc(&solved))?;
+    write(case, &name("clmcor"), &core_files::clmcor(&solved, iteration))?;
+    write(case, &name("rsplcore"), &core_files::rsplcore(&solved, spins))?;
+    write(case, &name("lcorepot"), &core_files::lcorepot(&solved))?;
+    write(case, &name("corewf"), &core_files::corewf(&solved))?;
+    write(case, &name("outputc"), &core_files::outputc(&s, &solved))?;
+    if vresp {
+        write(case, &name("vrespcor"), &core_files::vrespcor(&solved, iteration))?;
+    }
+    if tau {
+        write(case, &name("taucor"), &core_files::taucor(&solved, iteration))?;
+    }
+    if nonrelativistic {
+        println!("note: the core part of the stress tensor (:STR_CORE) is not calculated yet; use the original lcore for stress");
+    }
+    let mut ok = true;
+    for s in &solved {
+        for x in s.atom.shells.iter().filter(|x| !x.converged) {
+            println!("WARNING: energy of {} {} is not converged", s.site.name, x.shell);
+            ok = false;
+        }
+    }
+    Ok(ok)
+}
+
+/// `lstart`. Returns false if an atom did not become self-consistent.
+pub fn lstart(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let settings = Settings {
+        functional: flags.value("-xc")?.unwrap_or(Functional::Pbe),
+        criterion: CoreCriterion::from_number(flags.value("-ecut")?.unwrap_or(-6.0))?,
+        kinetic: flags.switch("-tau"),
+        hdlo: flags.switch("-hdlo"),
+    };
+    let (half, sigma) = (flags.switch("-half"), flags.switch("-sigma"));
+    flags.finish()?;
+
+    let s = load(&format!("{case}.struct"))?;
+    let inst = if half { "inst_half" } else { "inst" };
+    let mut text = read(case, inst)?;
+    if sigma {
+        text = Configuration::plot_open_shells(&text);
+    }
+    let atoms = in_file(case, inst, configuration::read(&text))?;
+    if atoms.len() != s.sites.len() {
+        return Err(Error::Invalid(format!(
+            "{case}.{inst} describes {} atoms but {case}.struct has {}",
+            atoms.len(),
+            s.sites.len()
+        )));
+    }
+    let mut solved = Vec::new();
+    for (site, configuration) in s.sites.iter().zip(&atoms) {
+        let nucleus = Nucleus {
+            z: site.z,
+            r0: site.r0,
+            rmt: site.rmt,
+            points: site.mesh_points,
+        };
+        let nonrelativistic = s.mode.starts_with("NREL");
+        let atom = free_atom::solve(&nucleus, configuration, settings.functional, nonrelativistic)?;
+        solved.push(free_atom_files::Solved {
+            site,
+            configuration,
+            atom,
+        });
+    }
+    let output = free_atom_files::output(&solved, &settings, &format!("{case}.{inst}"));
+    for (extension, contents) in &output.files {
+        let suffix = match *extension {
+            "rspup" | "rspdn" | "rsp" | "rsigma" | "potup" | "potdn" if half => "_half",
+            _ => "",
+        };
+        write(case, &format!("{extension}{suffix}"), contents)?;
+    }
+    print!("{}", output.summary);
+    let mut ok = true;
+    for a in solved.iter().filter(|a| !a.atom.converged) {
+        println!("WARNING: atom {} did not become self-consistent", a.site.name);
+        ok = false;
+    }
+    Ok(ok)
 }

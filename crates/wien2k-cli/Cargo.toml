@@ -18,3 +18,5 @@ wien2k-crystal.workspace = true
 wien2k-geometry.workspace = true
 wien2k-symmetry.workspace = true
 wien2k-electronic-structure.workspace = true
+wien2k-atomic.workspace = true
+wien2k-density-functional.workspace = true

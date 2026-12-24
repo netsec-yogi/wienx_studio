@@ -11,7 +11,7 @@
 | Permission from the authors | Given by Prof. Blaha, as stated by the project owner on 2026-12-24 |
 | Phase 2 | Started: workspace and comparison tools exist; linear algebra and CI are open |
 | Phase 3 | Started, see the migration record |
-| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen` done; `lstart`, `lcore`, `dstart` open |
+| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen`, `lstart` done; `lcore` done except the core stress tensor; `dstart` open |
 
 ## Permission
 
@@ -126,6 +126,9 @@ Si gave identical printed values with 1 and 4 threads.
 | `SRC_nn` | `wien2k-geometry`, `wien2k nn` | 589 structures: `outputnn` and `nnshells` identical apart from the title lines and trailing blanks; `struct_nn` has the same content (45 cases) | Migrated |
 | `SRC_symmetry` | `wien2k-symmetry`, `wien2k symmetry` | 577 of 588 structures agree. The other 11 are explained below | Migrated, defects of the original not copied |
 | `SRC_kgen` | `wien2k-electronic-structure::kmesh`, `wien2k kgen` | 4,095 meshes: `klist`, `kgen` and `outputkgenhf` identical | Migrated |
+| `SRC_lstart` | `wien2k-atomic::{configuration, dirac, free_atom, free_atom_files}`, `wien2k lstart` | 519 runs, Z = 1 to 103: all files identical, kinetic energy densities after correcting one index in the original | Migrated |
+| `SRC_lstart` functionals LDA, PBE, PBEsol, WC | `wien2k-density-functional` | Through the `lstart` runs; potentials also checked as numerical derivatives of the energy | Migrated |
+| `SRC_lcore` | `wien2k-atomic::{core_states, core_files}`, `wien2k lcore` | 517 runs: all files identical, with the same correction | Migrated except the core stress tensor (`core_corr_stress.f`) |
 | All others | | | Not started |
 
 A module counts as migrated only when it compiles and passes its validation tests.
@@ -154,3 +157,24 @@ Further differences:
 - `case.struct_nn` keeps the `MODE OF CALC=` label. The original drops it.
 - `kgen` refuses divisions that do not fit the crystal symmetry, such as 3 4 5 for a cubic `P` cell. The original returns wrong weights.
 - `kgen` cannot ask for a shift interactively. `-shift` is ignored with a message if the symmetry forbids it.
+
+### Notes on `lstart` and `lcore`
+
+`validation/compare_atoms.py` runs both programs for every element from H to Lr with five sets of options each. They cover the four functionals, relativistic and nonrelativistic calculations, spin-up, spin-down and nonmagnetic configurations, meshes of 381, 581, 640 and 781 points, energy and localization criteria for core states, `-sigma`, `-hdlo`, `-tau`, Watson spheres and Pratt mixing. `lcore` runs on the resulting potentials with an invented `l = 1` potential, potential shifts, printed wave functions, spin suffixes and the GLLB weights. Si, GaAs and two invented crystals with 4 and 6 different atoms are included.
+
+Not migrated:
+
+- **Core stress tensor.** `lcore` prints `:STR_CORE` only for nonrelativistic calculations. The Rust command prints a note instead. Use the original for stress until the stress parts of `lapw0`, `lapw1` and `lapw2` are migrated.
+- The `LDMTest` switches and the finite nucleus, which the input files cannot select.
+
+Differences from the original:
+
+- `tsp`, `tspup`, `tspdn` and `taucor`: derivatives at the five outermost points of each orbital are correct. The original divides by the wrong radius there. For Si this changes the last points of `taucor` by a few parts in a million.
+- `lcore` accepts meshes of more than 782 points. The original gives wrong energies or stops, see [NUMERICAL_ALGORITHMS.md](NUMERICAL_ALGORITHMS.md).
+- An orbital that cannot be calculated is an error and no file is written. The original `lstart` goes on with the next atom.
+- An atom that is not self-consistent after 350 steps gives a warning and exit code 1.
+- An atom with 0 core states in `case.inc` is refused. The original skips it without counting it, so all later atoms get the wrong number.
+- The table of shells shows the final decision on core or valence. With the localization criterion the original can print `T` for a p1/2, d3/2 or f5/2 shell that it then treats as valence.
+- `case.outputc` is a new, shorter report with the same energies, moments and overlaps. The empty files `sptup` and `sptdn` are not written.
+- With `-tau`, the title in `case.sigma` is the name of the configuration file. The original writes the name of the last file it opened.
+- The original uses single-precision values for several constants in `lstart`, among them the speed of light in the exponent at the nucleus. They are kept so that results stay identical.

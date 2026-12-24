@@ -11,3 +11,5 @@ workspace = true
 [dependencies]
 wien2k-core.workspace = true
 wien2k-math.workspace = true
+wien2k-crystal.workspace = true
+wien2k-density-functional.workspace = true

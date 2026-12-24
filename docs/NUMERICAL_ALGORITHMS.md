@@ -139,7 +139,7 @@ Found by reading, confirmed present in the text, effects not measured. **Ask the
 | `SRC_mixer/modules.f:55` | `FullOld=-1,D0` declares a variable `D0` instead of using `-1.D0` | Probably none |
 | `SRC_lcore/hfsd.f:49`, `insld.f:82` | COMMON arrays hold 30 orbitals, the check allows 60 | Out-of-bounds writes above 30 core orbitals |
 
-Found while migrating `nn`, `symmetry` and `kgen`. These were **reproduced by running the original**:
+Found while migrating programs. These were **reproduced by running the original**:
 
 | Location | Observation | Effect |
 |---|---|---|
@@ -149,6 +149,12 @@ Found while migrating `nn`, `symmetry` and `kgen`. These were **reproduced by ru
 | `SRC_nn/bvan.f`, pair H-O | Softness 0.29 for H seen from O, 0.28 for O seen from H | Bond-valence sums of O and H use different values. Copied as is |
 | `SRC_kgen/main.f` | No check that divisions fit the symmetry | Wrong k-point weights for unsuitable input |
 | `SRC_kgen/main.f`, `iz(3,3,48)` | No check of the number of operations | Crash for struct files with more than 48 |
+| `SRC_lcore/insld.f`, loop `DO 31 I=2,NRAD+41` | Radii are set up to point 922, but 140 points are added to the mesh | More than 782 mesh points: wrong core energies (up to 3e-4 Ry for Si in an invented potential, 881 points) or a stop (Au). The compiled limit is 881 (`NRAD`) |
+| `SRC_lcore/resld.f:139`, `SRC_lstart/resld.f:139` | `DEP(I)/DR(I)` should be `DEP(I)/DR(J)` | Kinetic energy density wrong at the five outermost points of each orbital |
+| `SRC_lstart/insld.f:139` | Misplaced quotes in a format | Crash instead of a warning for `R0` above 0.00011 |
+| `SRC_lstart/lstart.f`, end of the SCF loop | The change of the wave functions is compared with its sign | A large negative change counts as converged. The energy criterion still applies. Copied as is |
+| `SRC_lstart/vxclm2.f` | No exchange-correlation where one spin density is below 1e-10 | None at all for the hydrogen atom with a gradient functional. Copied as is |
+| `SRC_lcore/readstruct_stress.f:113` | Stops without a message if the structure has no symmetry operations | `lcore` needs the output of `symmetry` |
 
 Limits measured while testing:
 

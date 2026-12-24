@@ -31,6 +31,8 @@ name = "wien2k-atomic"
 version = "0.1.0"
 dependencies = [
  "wien2k-core",
+ "wien2k-crystal",
+ "wien2k-density-functional",
  "wien2k-math",
 ]
 
@@ -38,8 +40,10 @@ dependencies = [
 name = "wien2k-cli"
 version = "0.1.0"
 dependencies = [
+ "wien2k-atomic",
  "wien2k-core",
  "wien2k-crystal",
+ "wien2k-density-functional",
  "wien2k-electronic-structure",
  "wien2k-geometry",
  "wien2k-symmetry",
@@ -55,6 +59,13 @@ version = "0.1.0"
 dependencies = [
  "wien2k-core",
  "wien2k-math",
+]
+
+[[package]]
+name = "wien2k-density-functional"
+version = "0.1.0"
+dependencies = [
+ "wien2k-core",
 ]
 
 [[package]]
