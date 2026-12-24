@@ -8,7 +8,7 @@ WienX Studio as its interface. The permanent instructions for the project are in
 - the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
   search, hardware detection, a numerical verification run, one API for desktop and server;
 - the first engine programs, each giving the same output files as WIEN2k 24.1: `nn`, `symmetry`, `kgen`,
-  `lstart`, `lcore` (command line only).
+  `lstart`, `lcore`, `dstart` (command line only).
 
 [STATUS.md](STATUS.md) says what is done and how it was checked; [FEATURE_MATRIX.md](FEATURE_MATRIX.md) lists
 every capability with its status.
@@ -60,6 +60,7 @@ wienx symmetry CASE              # x symmetry
 wienx kgen CASE -n 1000 -shift   # x kgen
 wienx lstart CASE -xc PBE -ecut -6   # x lstart
 wienx lcore CASE [-up|-dn]       # x lcore
+wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
 ```
 
 The exit code is 0 if all is well, 1 if the result needs attention (atoms regrouped, inconsistent symmetry) and 2 for unusable input. The `x` and `init_lapw` scripts do not call these commands yet.
@@ -72,6 +73,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/check_struct_interop.sh` | Checks that the original `nn` and `symmetry` treat Rust-written struct files the same |
 | `validation/compare_nn.sh`, `compare_symmetry.py`, `compare_kgen.py` | Compare the Rust programs with the originals on every bundled structure. Add a folder to include more |
 | `validation/compare_atoms.py WORKDIR` | Compares `lstart` and `lcore` with the originals for all elements, in about 30 seconds |
+| `validation/compare_dstart.py WORKDIR` | Compares `dstart` with the original (rebuilt in WORKDIR with one variable initialised and scalar math) on real and synthetic crystals of every lattice type |
 | `validation/make_structs.py DIR` | Writes about 500 test structures covering all point groups and lattice types |
 | `validation/run_reference_case.sh` | Runs a full SCF with the original programs |
 

@@ -46,3 +46,101 @@ pub fn spherical_harmonics(v: [f64; 3], lmax: usize) -> Vec<Complex64> {
     }
     y
 }
+
+/// `YLM` of WIEN2k (`ylm.f`), operation by operation, for programs whose results must agree with
+/// the original to the last bit. Same values and ordering as [`spherical_harmonics`], which
+/// differs from this in rounding only.
+pub fn ylm(v: [f64; 3], lmax: usize) -> Vec<Complex64> {
+    let mut y = vec![Complex64::new(0.0, 0.0); (lmax + 1) * (lmax + 1)];
+    let pi = 4.0 * 1f64.atan();
+    let mut yllr = 1.0 / (4.0 * pi).sqrt();
+    y[0] = Complex64::new(yllr, 0.0);
+    if lmax == 0 {
+        return y;
+    }
+    let abmax = v[0].abs().max(v[1].abs());
+    let (cosph, sinph) = if abmax > 0.0 {
+        let (a, b) = (v[0] / abmax, v[1] / abmax);
+        let ab = (a * a + b * b).sqrt();
+        (a / ab, b / ab)
+    } else {
+        (1.0, 0.0)
+    };
+    let abcmax = abmax.max(v[2].abs());
+    let (costh, sinth) = if abcmax > 0.0 {
+        let (a, b, c) = (v[0] / abcmax, v[1] / abcmax, v[2] / abcmax);
+        let ab = a * a + b * b;
+        let abc = (ab + c * c).sqrt();
+        (c / abc, ab.sqrt() / abc)
+    } else {
+        (1.0, 0.0)
+    };
+    // One-based positions as in the original; `at` converts.
+    let at = |i: usize| i - 1;
+    let conj_times = |s: f64, z: Complex64| Complex64::new(s * z.re, s * -z.im);
+    y[at(3)] = Complex64::new(3f64.sqrt() * yllr * costh, 0.0);
+    let temp1 = -(1.5f64.sqrt()) * yllr * sinth;
+    y[at(4)] = Complex64::new(temp1 * cosph, temp1 * sinph);
+    y[at(2)] = Complex64::new(-y[at(4)].re, y[at(4)].im);
+    for l in 2..=lmax {
+        let mut index = l * l + 1;
+        let mut index2 = index + 2 * l;
+        let mut msign = 1.0 - 2.0 * (l % 2) as f64;
+        let (yl1l1r, yl1l1i) = (y[at(index - 1)].re, y[at(index - 1)].im);
+        let temp1 = -(((2 * l + 1) as f64 / (2 * l) as f64).sqrt()) * sinth;
+        yllr = temp1 * (cosph * yl1l1r - sinph * yl1l1i);
+        let ylli = temp1 * (cosph * yl1l1i + sinph * yl1l1r);
+        y[at(index2)] = Complex64::new(yllr, ylli);
+        y[at(index)] = conj_times(msign, y[at(index2)]);
+        index2 -= 1;
+        index += 1;
+        let temp2 = ((2 * l + 1) as f64).sqrt() * costh;
+        y[at(index2)] = Complex64::new(temp2 * yl1l1r, temp2 * yl1l1i);
+        y[at(index)] = conj_times(-msign, y[at(index2)]);
+        if l < 2 {
+            continue;
+        }
+        index2 -= 1;
+        index += 1;
+        let mut i4l2 = index2 + 2 - 4 * l;
+        let mut i2l = index2 - 2 * l;
+        let d4ll1c = costh * ((4 * l * l - 1) as f64).sqrt();
+        let d2l13 = -(((2 * l + 1) as f64 / (2 * l - 3) as f64).sqrt());
+        for m in (0..=l - 2).rev() {
+            let temp1 = 1.0 / (((l + m) * (l - m)) as f64).sqrt();
+            let temp2 = d4ll1c * temp1;
+            let temp3 = d2l13 * (((l + m - 1) * (l - m - 1)) as f64).sqrt() * temp1;
+            let ylmr = temp2 * y[at(i2l)].re + temp3 * y[at(i4l2)].re;
+            let ylmi = temp2 * y[at(i2l)].im + temp3 * y[at(i4l2)].im;
+            y[at(index2)] = Complex64::new(ylmr, ylmi);
+            y[at(index)] = conj_times(msign, y[at(index2)]);
+            msign = -msign;
+            index2 = index2.wrapping_sub(1);
+            index += 1;
+            i4l2 = i4l2.wrapping_sub(1);
+            i2l = i2l.wrapping_sub(1);
+        }
+    }
+    y
+}
+
+#[cfg(test)]
+mod ylm_tests {
+    use super::*;
+
+    #[test]
+    fn transcription_agrees_with_the_recursion_above() {
+        for v in [
+            [0.3, -0.7, 0.2],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            [-0.2, 0.5, -0.9],
+            [0.0, 0.0, -2.0],
+        ] {
+            let (a, b) = (ylm(v, 10), spherical_harmonics(v, 10));
+            for (x, y) in a.iter().zip(&b) {
+                assert!((x - y).norm() < 2e-13, "{v:?} {x} {y}");
+            }
+        }
+    }
+}

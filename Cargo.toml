@@ -16,6 +16,7 @@ thiserror = "2"
 toml = "0.8"
 wienx-structure = { path = "crates/scientific/wienx-structure" }
 wienx-linear-algebra = { path = "crates/numerical/wienx-linear-algebra" }
+wienx-faer = { path = "crates/numerical/wienx-faer" }
 wienx-resource = { path = "crates/runtime/wienx-resource" }
 wienx-project = { path = "crates/application/wienx-project" }
 wienx-api = { path = "crates/interfaces/wienx-api" }
@@ -28,6 +29,7 @@ wienx-symmetry = { path = "crates/scientific/wienx-symmetry" }
 wienx-electronic-structure = { path = "crates/scientific/wienx-electronic-structure" }
 wienx-density-functional = { path = "crates/scientific/wienx-density-functional" }
 wienx-atomic = { path = "crates/scientific/wienx-atomic" }
+wienx-density = { path = "crates/scientific/wienx-density" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

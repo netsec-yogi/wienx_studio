@@ -20,12 +20,13 @@ wienx-project          wienx-resource            wienx-structure          applic
                                               wienx-crystal, wienx-geometry      WIEN2k struct files, Bravais lattices
                                                        │
 wienx-linear-algebra (contract + reference backend)    wienx-symmetry, wienx-electronic-structure,
-                                                       wienx-atomic, wienx-density-functional   engine programs
+wienx-faer, wienx-lapack (backends), wienx-fft         wienx-atomic, wienx-density-functional,
+                                                       wienx-density                            engine programs
                                                        │
                                               wienx-math, wienx-core              numerics, constants, Fortran I/O
 ```
 
-`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`) on the command line.
+`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`) on the command line.
 
 ## Rules
 
@@ -39,9 +40,11 @@ wienx-linear-algebra (contract + reference backend)    wienx-symmetry, wienx-ele
    the constants of WIEN2k 24.1 (`wienx_core::constants::legacy`) so results can be compared bit for bit.
    Conversions happen in `wienx-structure::wien2k` and nowhere else.
 5. **Errors are values.** Library crates return typed errors (`thiserror`); nothing panics on bad input;
-   computational failures are never replaced by a default. `unsafe` is forbidden workspace-wide.
+   computational failures are never replaced by a default. `unsafe` is forbidden workspace-wide, with the one exception named in rule 6.
 6. **Numerical libraries sit behind `wienx_linear_algebra::Backend`.** A backend is accepted only if
-   `verify::run` passes for it.
+   `verify::run` passes for it. `wienx-faer` is the production backend; `wienx-lapack` calls the system OpenBLAS
+   for cross-checks and is the one crate that contains `unsafe` code (its FFI calls). Fourier transforms sit
+   behind `wienx_fft::Transform` in the same way.
 7. **Stored data is versioned and checked.** SQLite and project files carry a schema number; structure files
    carry a SHA-256; writes are atomic (temporary file, flush, rename).
 8. **No network by default.** The server binds loopback only and rejects requests from other web origins.

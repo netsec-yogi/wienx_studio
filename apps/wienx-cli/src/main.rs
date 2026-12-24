@@ -33,7 +33,14 @@ const USAGE: &str = "usage:
                                     reads CASE.struct, CASE.inc, CASE.vsp, CASE.vns (and CASE.scf2 for GLLB),
                                     writes CASE.scfc, CASE.clmcor, CASE.rsplcore, CASE.lcorepot, CASE.corewf,
                                     CASE.outputc, with -tau CASE.taucor, with -vresp CASE.vrespcor
-                                    -up and -dn add this suffix to all names except struct and inc";
+                                    -up and -dn add this suffix to all names except struct and inc
+  wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]
+                                    starting density of the crystal from the free-atom densities
+                                    reads CASE.struct, CASE.in0, CASE.in1[c], CASE.in2[c], CASE.rsp[up|dn]
+                                    (with -lcore CASE.rsplcore), and CASE.indstart if present;
+                                    writes CASE.clmsum (clmup, clmdn; with -super new_super.clm*; with
+                                    -lcore CASE.clmsc*), CASE.in0_std, CASE.outputd
+                                    -fft only determines the FFT mesh and writes CASE.in0_std";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -76,6 +83,7 @@ fn main() -> ExitCode {
         ["kgen", case, ref options @ ..] => programs::kgen(case, options),
         ["lstart", case, ref options @ ..] => programs::lstart(case, options),
         ["lcore", case, ref options @ ..] => programs::lcore(case, options),
+        ["dstart", case, ref options @ ..] => programs::dstart(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

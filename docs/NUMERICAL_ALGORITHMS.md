@@ -19,8 +19,15 @@ Energies are in Ry unless noted. `R` is the sphere radius.
 
 ## Starting density (`dstart`)
 
-- Spheres: neighbouring atomic densities are interpolated and projected by angular quadrature.
-- Interstitial: each atomic density gets a smooth cap inside `R` and is Fourier transformed analytically outside it. The result is rescaled for charge neutrality. There is no least-squares fit.
+The crystal density is the sum of free-atom densities `4π r² ρ(r)` from `lstart`, tabulated on the logarithmic mesh of each atom continued beyond its sphere (up to 1000 points). Values below 1e-15 are raised to that.
+
+- **Spheres.** For each atom the neighbours whose density reaches it are listed once. At every radial point the sum of their densities is evaluated on a product rule: `LUSE+1` Gauss-Legendre polar angles times `2(LUSE+1)` azimuths, `LUSE` = 7 or the largest `L` of the LM list (at most 20), carried over from atom to atom. Between mesh points the density is interpolated linearly in the mesh index. The values are projected on the real lattice harmonics of the LM list after rotation into the local axes; the mean is removed first and the sum is compensated (Kahan). For cubic sites the harmonics are combined to cubic harmonics before the projection and the coefficient is stored in the first member of each group. `CLM = ρ_LM r²`, the `L = 0` term times `√4π` (not for `-lcore`).
+- **Plane waves.** All reciprocal lattice vectors up to `GMAX` (12 unless `case.in2` gives a value above 6) are sorted by length with a single-precision key and reduced to one representative per star. Coefficients are calculated up to and including the first star beyond `2 RKMAX / min(RMT)`; the rest are written as zero. With `-lcore` all are calculated.
+- **Interstitial.** Inside its sphere each atomic density is replaced by a smooth cap `b / (1 + ε e^{a r})` that matches value and slope at `R`; `a` follows from a fixed-point iteration (tolerance 1e-5 in single precision). The cap is Fourier transformed by Simpson's rule (40 points per period, at least 100), the tail analytically, taking the density as exponential between mesh points. Atoms with the same tabulated density (to 1e-10) share one transform. Structure factors and the star multiplicity complete the coefficient.
+- **Normalisation.** The interstitial charge is the compensated sum of the coefficients times those of the step function. The plane waves are scaled so that the cell is neutral; if the integrated atomic charge differs from `Z` by more than 0.001, the integrated value is taken as nuclear charge (ions).
+- **FFT mesh.** `case.in0_std` gets the smallest mesh with factors 2, 3 and 5 not below `2 (k_max + 1)` in each direction, `k_max` being the largest component of any star member.
+- Smoothing modes 1 to 3 of `case.indstart`, the `LDM_L1/L2/L3` variants, `-half` and `-tau` are not migrated; the Rust command refuses them.
+- The result does not depend on the number of threads: radial points and plane waves are independent.
 
 ## k-points (`kgen`)
 
@@ -155,9 +162,15 @@ Found while migrating programs. These were **reproduced by running the original*
 | `SRC_lstart/lstart.f`, end of the SCF loop | The change of the wave functions is compared with its sign | A large negative change counts as converged. The energy criterion still applies. Copied as is |
 | `SRC_lstart/vxclm2.f` | No exchange-correlation where one spin density is below 1e-10 | None at all for the hydrogen atom with a gradient functional. Copied as is |
 | `SRC_lcore/readstruct_stress.f:113` | Stops without a message if the structure has no symmetry operations | `lcore` needs the output of `symmetry` |
+| D-17 `SRC_dstart/sumfac.f:36` | The third term of the cubic harmonics with `L` = 8 and 10 takes `yy(ind,i+1)` where `yy(ind,i+2)` is meant | Wrong `L` = 8, 10 projection of the starting density at cubic sites whose LM list goes that far (not the default lists, which end at 6). Copied as is |
+| D-18 `SRC_dstart/init.F`, `tau_mode` | Set to true for `-tau` but never to false | Undefined behaviour. In the gfortran build of this project it is true: `dstart` then takes the potential branch (`pot_start`) and skips the normalisation. Silicon: interstitial charge 4.019 instead of 3.986 and plane waves that differ by tens of percent, with no message. Builds where the stack happens to hold zero are not affected. The Rust code has no such branch; the reference for validation is built with the variable set to false |
+| D-19 `SRC_dstart/make_spheres.F:55` | `c_kub(7,6)=.5d0*SQRT(11.d0/16.d0)`; all 16 other programs have `11.d0/6.d0` | The `L` = 7 cubic harmonic of `dstart` is not normalised (norm² 0.714) and not invariant. Affects only LM lists of cubic sites that contain `-7 2 -7 6`. Copied as is |
+| `SRC_dstart/old_dstart.F`, `rhoatthesame` | Atoms count as the same if their tabulated densities agree; the meshes are not compared | None found: equal tables on different meshes would need different radii with the same step. Copied as is |
+| `SRC_dstart/recpr.f`, second sort | The last vector of the last shell is left out of the ordering by index | Order of two stars of the same length may differ from the intended one. Copied as is |
 
 Limits measured while testing:
 
+- gfortran at `-O2` vectorises loops that call `exp` and `sin` and then uses the vector versions of glibc (`_ZGVbN2v_exp`, `_ZGVbN2v_sin`), which round differently from the scalar functions. In `dstart` this changes the plane-wave coefficients in the 13th digit; `lapw1` is affected in the same way. Bit-for-bit references are therefore built with `-fno-tree-vectorize`.
 - `sphbes.f` stops the whole program for arguments near 20 (l = 12), because its recurrence is capped at 100 terms.
 - For arguments up to 0.1 it is accurate to about 2e-10, not to rounding.
 

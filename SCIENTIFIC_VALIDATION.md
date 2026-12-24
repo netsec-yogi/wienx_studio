@@ -43,6 +43,13 @@ Bit-for-bit comparison of output files; details and the list of inputs in
 | `kgen` | 622 | 609 identical, 13 where the original fails or there is no symmetry |
 | `lstart` | 519 | all identical |
 | `lcore` | 517 | all identical (core stress tensor not implemented) |
+| `dstart` | 110 cases (312 runs) | all density files (`clmsum`, `clmup`, `clmdn`, `clmsc`) and `in0_std` identical; reference rebuilt with `tau_mode` initialised and without vectorised math, see below |
+
+`dstart`: the stock gfortran build of the original is not a usable reference (an uninitialised variable sends it
+down the wrong branch, and vectorised `exp`/`sin` change the last digits). `validation/compare_dstart.py` therefore
+rebuilds it with `tau_mode=.false.` and `-fno-tree-vectorize`; both changes are described in
+[docs/NUMERICAL_ALGORITHMS.md](docs/NUMERICAL_ALGORITHMS.md). A regression test (`wienx-density/tests/silicon.rs`)
+compares the silicon density with a stored file from that reference.
 
 ## Levels 5 and 6
 

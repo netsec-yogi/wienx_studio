@@ -47,6 +47,30 @@ impl Matrix {
         m
     }
 
+    /// Matrix from its elements in column-major order.
+    ///
+    /// # Errors
+    /// If the number of elements is not `rows * columns`.
+    pub fn from_column_major(rows: usize, columns: usize, data: Vec<Complex64>) -> Result<Self> {
+        if data.len() != rows * columns {
+            return Err(Error::Shape(format!(
+                "{} elements for a {rows}×{columns} matrix",
+                data.len()
+            )));
+        }
+        Ok(Self { rows, columns, data })
+    }
+
+    /// Elements in column-major order.
+    pub fn as_slice(&self) -> &[Complex64] {
+        &self.data
+    }
+
+    /// The elements in column-major order, giving up the matrix.
+    pub fn into_column_major(self) -> Vec<Complex64> {
+        self.data
+    }
+
     /// Number of rows.
     pub fn rows(&self) -> usize {
         self.rows

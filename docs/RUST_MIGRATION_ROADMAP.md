@@ -11,7 +11,7 @@
 | Permission from the authors | Given by Prof. Blaha, as stated by the project owner on 2026-12-24 |
 | Phase 2 | Started: workspace and comparison tools exist; linear algebra and CI are open |
 | Phase 3 | Started, see the migration record |
-| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen`, `lstart` done; `lcore` done except the core stress tensor; `dstart` open |
+| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen`, `lstart` done; `lcore` done except the core stress tensor; `dstart` done for the standard mode |
 
 ## Permission
 
@@ -129,6 +129,7 @@ Si gave identical printed values with 1 and 4 threads.
 | `SRC_lstart` | `wienx-atomic::{configuration, dirac, free_atom, free_atom_files}`, `wien2k lstart` | 519 runs, Z = 1 to 103: all files identical, kinetic energy densities after correcting one index in the original | Migrated |
 | `SRC_lstart` functionals LDA, PBE, PBEsol, WC | `wienx-density-functional` | Through the `lstart` runs; potentials also checked as numerical derivatives of the energy | Migrated |
 | `SRC_lcore` | `wienx-atomic::{core_states, core_files}`, `wien2k lcore` | 517 runs: all files identical, with the same correction | Migrated except the core stress tensor (`core_corr_stress.f`) |
+| `SRC_dstart` | `wienx-density`, `wienx dstart` | 110 cases (312 runs): density files and `in0_std` identical to a reference with `tau_mode` initialised and scalar math | Migrated: standard mode, `-up/-dn`, `-fft`, `-super`, `-lcore`. Not migrated: smoothing modes 1-3 of `indstart`, `LDM_L*` variants, `-half`, `-tau`, MPI |
 | All others | | | Not started |
 
 A module counts as migrated only when it compiles and passes its validation tests.
@@ -178,3 +179,20 @@ Differences from the original:
 - `case.outputc` is a new, shorter report with the same energies, moments and overlaps. The empty files `sptup` and `sptdn` are not written.
 - With `-tau`, the title in `case.sigma` is the name of the configuration file. The original writes the name of the last file it opened.
 - The original uses single-precision values for several constants in `lstart`, among them the speed of light in the exponent at the nucleus. They are kept so that results stay identical.
+
+### Notes on `dstart`
+
+`validation/compare_dstart.py` runs the original and the Rust command on the same input files and compares `clmsum`, `clmup`, `clmdn` (or `clmsc` with `-lcore`) and `in0_std` byte for byte. Cases: the two reference SCF cases (Si, GaAs), eleven dense crystals (eight real ones and three invented low-symmetry ones) covering the lattice types F, B, P, H, R, CXY, CXZ, CYZ and triclinic, with and without inversion, three synthetic structures of each lattice family of `make_structs.py`, and a sample of its point-group structures. Each runs without spin and for both spins, with `RKMAX` from 3 to 8 and `GMAX` from the default to 14. Variants add LM lists up to `L` = 10 at cubic sites, another order of the angular rule, `-fft` and `-lcore`.
+
+The original could not serve as reference unchanged, for two reasons that are documented in [NUMERICAL_ALGORITHMS.md](NUMERICAL_ALGORITHMS.md):
+
+- **`tau_mode` is never initialised.** In the gfortran build it is true, and `dstart` silently computes something else: for silicon the plane-wave coefficients differ by tens of percent from those of the intended branch and the charge is not normalised. The reference is built with `tau_mode=.false.` added to `init.F`.
+- **Vector math.** gfortran calls the vector `exp` and `sin` of glibc in two loops; they differ from the scalar functions in the last bits, which changes the coefficients in the 13th digit. The reference is built with `-fno-tree-vectorize`. For silicon the Rust coefficients agree with the vectorised build to 12 digits and with the scalar build in every digit.
+
+Differences from the original, all deliberate:
+
+- No branch for `-tau`, `-half`, smoothing modes 1 to 3 or the `LDM_L*` files: the command stops with a message.
+- A struct file whose equivalent atoms are not connected by its symmetry operations is refused with a message that names the atom, as the original does in `ROTDEF`.
+- `case.outputd` is a shorter report with the same charges and labels (`:NTO`, `:NEC01`).
+- Radial points and plane waves are computed on all cores (`OMP_NUM_THREADS` limits them); the files do not depend on the number of threads. Silicon takes 0.1 s instead of 0.6 s.
+- Three defects of the original are copied so that files stay identical (D-17, D-19 and the incomplete ordering in `recpr.f`); they only matter for LM lists longer than the default.

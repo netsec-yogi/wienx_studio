@@ -327,3 +327,97 @@ pub fn lstart(case: &str, options: &[&str]) -> Result<bool> {
     }
     Ok(ok)
 }
+
+/// `dstart`.
+pub fn dstart(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    let mode = wienx_density::Mode {
+        fft_only: flags.switch("-fft"),
+        core: flags.switch("-lcore"),
+    };
+    let supercell = flags.switch("-super");
+    for unsupported in ["-half", "-tau", "-p"] {
+        if flags.switch(unsupported) {
+            return Err(Error::Invalid(format!(
+                "dstart {unsupported} is not available yet; use the original dstart for it"
+            )));
+        }
+    }
+    flags.finish()?;
+    // The original switches to other fits of the density tail if one of these files exists.
+    if let Some(file) = ["LDM_L1", "LDM_L2", "LDM_L3"].iter().find(|f| Path::new(f).exists()) {
+        return Err(Error::Invalid(format!(
+            "the file {file} selects a mode of dstart that is not available; remove it or use the original dstart"
+        )));
+    }
+
+    let s = load(&format!("{case}.struct"))?;
+    // Complex cases have in1c and in2c.
+    let either = |extension: &str| -> Result<(String, String)> {
+        let complex = format!("{extension}c");
+        let name = if Path::new(&format!("{case}.{extension}")).exists()
+            || !Path::new(&format!("{case}.{complex}")).exists()
+        {
+            extension.to_string()
+        } else {
+            complex
+        };
+        Ok((read(case, &name)?, name))
+    };
+    let in0 = read(case, "in0")?;
+    let (in1, in1_name) = either("in1")?;
+    let (in2, in2_name) = either("in2")?;
+    let rsp_name = format!("rsp{}{spin}", if mode.core { "lcore" } else { "" });
+    let rsp = read(case, &rsp_name)?;
+    let indstart = if Path::new(&format!("{case}.indstart")).exists() {
+        read(case, "indstart")?
+    } else {
+        String::new()
+    };
+    let input = wienx_density::files::input(&s, &in0, &in1, &in2, &rsp, &indstart).map_err(|e| match e {
+        Error::Parse { line, message } => Error::Invalid(format!(
+            "{case}.in0, {in1_name}, {in2_name}, {rsp_name} or indstart, line {line}: {message}"
+        )),
+        other => other,
+    })?;
+    let start = wienx_density::run(&input, mode)?;
+
+    write(case, "in0_std", &start.in0_std)?;
+    write(case, &format!("outputd{spin}"), &start.report)?;
+    println!("FFT mesh for lapw0: {} {} {}", start.fft[0], start.fft[1], start.fft[2]);
+    let Some(density) = &start.density else { return Ok(true) };
+    let extension = match (mode.core, spin) {
+        (true, _) => format!("clmsc{spin}"),
+        (false, "") => "clmsum".to_string(),
+        (false, _) => format!("clm{spin}"),
+    };
+    if supercell {
+        let path = format!(
+            "new_super.{}",
+            if spin.is_empty() {
+                "clmsum".to_string()
+            } else {
+                format!("clm{spin}")
+            }
+        );
+        std::fs::write(&path, density).map_err(Error::Io)?;
+    } else {
+        write(case, &extension, density)?;
+    }
+    for (i, q) in start.sphere_charges.iter().enumerate() {
+        println!("charge in sphere {:3}: {q:12.6}", i + 1);
+    }
+    if let Some(q) = start.interstitial_charge {
+        println!("interstitial charge: {q:12.6}");
+    }
+    if let Some(f) = start.normalisation {
+        println!("plane waves scaled by {f:.9} for a neutral cell");
+    }
+    Ok(true)
+}

@@ -16,7 +16,9 @@ pub struct Reference;
 const HERMITIAN_TOLERANCE: f64 = 1e-12;
 const MAX_SWEEPS: usize = 80;
 
-fn check_hermitian(a: &Matrix) -> Result<()> {
+/// Error unless `a` is square and Hermitian to rounding. Backends share this check so that they
+/// accept the same input.
+pub fn check_hermitian(a: &Matrix) -> Result<()> {
     if a.rows() != a.columns() {
         return Err(Error::Shape(format!(
             "a {}×{} matrix is not square",

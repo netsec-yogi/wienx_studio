@@ -1,0 +1,13 @@
+[package]
+name = "wienx-faer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Linear-algebra backend of WienX built on the pure-Rust library faer"
+
+[lints]
+workspace = true
+
+[dependencies]
+faer = { version = "0.24", default-features = false, features = ["std", "rayon", "linalg"] }
+wienx-linear-algebra.workspace = true

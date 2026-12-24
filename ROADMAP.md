@@ -7,9 +7,9 @@ evidence is in [STATUS.md](STATUS.md).
 |---|---|---|---|
 | 0 | Audit and architecture | Source inventory, dependency map, algorithm inventory, licensing assessment, feature matrix, reference build | **Done** (docs/, FEATURE_MATRIX.md) |
 | 1 | Foundation and Structure Studio (v0.1) | Builds on Linux; projects create/save/reopen; CIF import; real structures in 3D; edit positions and lattice; validation; hardware; diagnostics; numerical verification; all checks of part 20 clean; desktop package installs and launches | **Done on Ubuntu 24.04** except HDF5 and a CI service (STATUS.md); package installation itself not performed |
-| 2 | Numerical foundation | LAPACK-class backend passing `verify::run` and agreeing with the reference backend; FFT backend with round-trip and Parseval checks; quadrature and interpolation used by lapw0 | Started: contract and reference backend |
+| 2 | Numerical foundation | LAPACK-class backend passing `verify::run` and agreeing with the reference backend; FFT backend with round-trip and Parseval checks; quadrature and interpolation used by lapw0 | Backends chosen and tested (faer, rustfft; LAPACK for cross-checks; DECISIONS D-014); quadrature and interpolation come with `lapw0` |
 | 3 | Structure, symmetry, basis | Space-group tables; struct export with sphere radii (setrmt); plane-wave lists and K-vectors as in lapw1 | Started: `nn`, `symmetry`, `kgen` validated |
-| 4 | Core engine | `dstart`, `lapw0`, `lapw1`, `lapw2` each identical or within documented tolerance of WIEN2k 24.1 on Si, NaCl, Cu, Fe, GaAs, MgO | Started: `lstart`, `lcore` validated |
+| 4 | Core engine | `dstart`, `lapw0`, `lapw1`, `lapw2` each identical or within documented tolerance of WIEN2k 24.1 on Si, NaCl, Cu, Fe, GaAs, MgO | Started: `lstart`, `lcore`, `dstart` validated |
 | 5 | SCF | `mixer`; converged total energies within 1e-6 Ry of the reference on the six materials; restart from checkpoint gives the same iterations | Not started |
 | 6 | Single-node product | Calculation Studio, job manager, results and plots driven by real runs; HDF5 results | Not started |
 | 7 | Advanced physics | Spin polarisation, spin-orbit, forces and optimisation, optics, EFG; each with its own reference comparison | Not started |
@@ -19,6 +19,6 @@ evidence is in [STATUS.md](STATUS.md).
 ## Next steps, in order
 
 1. Install the package on a machine with a display and go through the interface by hand.
-2. `dstart`: starting density, the last program of the setup stage.
-3. Linear-algebra backend evaluation (OpenBLAS/LAPACK through FFI, faer), then `lapw0` with an FFT backend.
+2. `lapw0`: Coulomb potential first (compared through `case.vcoul`), then exchange-correlation in the spheres and on the FFT mesh, then the energy terms.
+3. Run the backend comparison again on real LAPW matrices once `lapw1` produces them.
 4. `lapw1`, `lapw2`, `mixer` → first SCF cycle on silicon, compared iteration by iteration with the reference.

@@ -24,10 +24,11 @@ WienX cannot run a DFT calculation. The interface says so wherever a calculation
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 81 passed, 0 failed |
+| `cargo test --workspace` | 99 passed, 0 failed |
 | `npm test` (frontend unit tests) | 54 passed, 0 failed |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
+| `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 
 `nn`, `symmetry` and `kgen` were last compared with the originals before the folders were renamed; their unit
 tests pass, their full comparisons were not rerun since.
@@ -56,6 +57,14 @@ tests pass, their full comparisons were not rerun since.
   programs.
 - The engine programs are command-line only and are not connected to the Studio.
 
+## Since v0.1
+
+- `dstart` migrated and validated: 110 cases (312 runs) give the same density files as the original
+  (`validation/compare_dstart.py`). Three defects of the original were found on the way
+  (docs/NUMERICAL_ALGORITHMS.md, D-17 to D-19).
+- Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
+  (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
+
 ## Dependencies introduced in v0.1
 
 Rust: serde, serde_json, toml, thiserror, tracing, tracing-subscriber, rusqlite (bundled SQLite), sha2, time,
@@ -64,4 +73,4 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`dstart`, then the numerical backends and `lapw0` (ROADMAP.md).
+`lapw0`, starting with the Coulomb potential (ROADMAP.md).

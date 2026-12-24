@@ -42,7 +42,7 @@ const BITWISE: &str =
     "Output files identical to WIEN2k 24.1 (gfortran build) on the inputs listed in docs/RUST_MIGRATION_ROADMAP.md.";
 
 /// The feature list. `docs/FEATURE_MATRIX.md` explains the statuses.
-pub const FEATURES: [Feature; 33] = [
+pub const FEATURES: [Feature; 34] = [
     f("app.projects", "Application", "Projects: create, rename, duplicate, archive, trash", "implemented", "gui", "SQLite index plus one folder per project."),
     f("app.hardware", "Application", "Hardware detection and live resource monitor", "implemented", "gui", "Linux /proc and /sys. GPUs are listed, not used."),
     f("app.verification", "Application", "Numerical verification run", "implemented", "gui", "Linear-algebra identities, Dirac energies of hydrogen-like ions, spherical-harmonics sum rule."),
@@ -59,12 +59,12 @@ pub const FEATURES: [Feature; 33] = [
     f("engine.kgen", "Engine", "k-mesh generation (kgen)", "validated", "cli", BITWISE),
     f("engine.lstart", "Engine", "Free-atom densities and input templates (lstart)", "validated", "cli", "Output files identical to WIEN2k 24.1 for H to Lr with LDA, PBE, WC, PBEsol; kinetic-energy densities after correcting one index error of the original."),
     f("engine.lcore", "Engine", "Core states in the crystal potential (lcore)", "validated", "cli", "Output files identical to WIEN2k 24.1 on 517 runs. Core stress tensor not implemented."),
-    f("engine.dstart", "Engine", "Starting density from atomic densities (dstart)", "planned", "none", "Next engine step."),
+    f("engine.dstart", "Engine", "Starting density from atomic densities (dstart)", "validated", "cli", "Density files identical to WIEN2k 24.1 on 110 cases (312 runs) (reference built with tau_mode initialised and scalar math). Smoothing modes 1-3, -half and -tau not implemented."),
     f("engine.lapw0", "Engine", "Potential from the density (lapw0)", "planned", "none", ""),
     f("engine.lapw1", "Engine", "LAPW/APW+lo Hamiltonian, overlap and eigenvalues (lapw1)", "planned", "none", ""),
     f("engine.lapw2", "Engine", "Valence density and Fermi energy (lapw2)", "planned", "none", ""),
     f("engine.mixer", "Engine", "Density mixing", "planned", "none", ""),
-    f("engine.scf", "Engine", "Self-consistent field cycle and total energy", "planned", "none", "Needs dstart, lapw0, lapw1, lapw2, lcore and mixer."),
+    f("engine.scf", "Engine", "Self-consistent field cycle and total energy", "planned", "none", "Needs lapw0, lapw1, lapw2 and mixer."),
     f("engine.forces", "Engine", "Forces and structure optimisation", "planned", "none", ""),
     f("engine.spin", "Engine", "Spin-polarised calculations", "planned", "none", "lstart and lcore already handle both spins."),
     f("engine.so", "Engine", "Spin-orbit coupling (lapwso)", "planned", "none", ""),
@@ -73,7 +73,8 @@ pub const FEATURES: [Feature; 33] = [
     f("engine.optic", "Engine", "Optical properties", "planned", "none", ""),
     f("engine.efg", "Engine", "Electric field gradients", "planned", "none", ""),
     f("numerics.reference", "Numerics", "Reference linear-algebra backend (pure Rust)", "implemented", "gui", "Jacobi eigensolver, Cholesky, LU. Correct but O(n³) with a large constant; for verification, not production."),
-    f("numerics.lapack", "Numerics", "LAPACK / OpenBLAS backend", "planned", "none", "Needed before lapw1."),
-    f("numerics.fft", "Numerics", "FFT backend", "planned", "none", "Needed for lapw0 and lapw2."),
+    f("numerics.faer", "Numerics", "Linear-algebra backend faer (pure Rust)", "implemented", "none", "Passes the 10 backend checks; as fast as the system OpenBLAS on the development machine. Chosen for lapw1 (DECISIONS D-014); not used by an engine program yet."),
+    f("numerics.lapack", "Numerics", "LAPACK / OpenBLAS backend", "implemented", "none", "Passes the 10 backend checks. Needs OpenBLAS on the system; kept as a cross-check, not linked into the applications."),
+    f("numerics.fft", "Numerics", "Three-dimensional FFT (rustfft, pure Rust)", "implemented", "none", "Agrees with the defining sums to 1e-13 on mixed-radix and prime meshes. Not used by an engine program yet."),
     f("runtime.mpi", "Runtime", "MPI, Slurm and GPU execution", "planned", "none", "After the single-node engine is validated."),
 ];

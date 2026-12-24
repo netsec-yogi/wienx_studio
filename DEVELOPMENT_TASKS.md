@@ -39,7 +39,6 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Space-group tables: names for found groups, expansion of CIFs that list only a name | – |
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
-| `dstart` | – |
 | Linear-algebra backend evaluation; FFT backend | – |
 | `lapw0`, `lapw1`, `lapw2`, `mixer`, SCF driver | backends |
 | Job manager, checkpoints, HDF5 results | SCF driver |
