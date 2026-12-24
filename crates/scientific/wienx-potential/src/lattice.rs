@@ -19,6 +19,46 @@ pub struct Lattice {
     pub volume: f64,
     /// True for primitive lattices with three right angles.
     pub ortho: bool,
+    /// Direct lattice vectors as columns (`AVEC`), bohr: those of the cell that the indices of the
+    /// plane waves refer to. The FFT mesh divides these three vectors.
+    pub avec: M3,
+    /// Lattice constants, bohr.
+    pub lengths: [f64; 3],
+    /// True for the hexagonal lattice type `H`.
+    pub hexagonal: bool,
+}
+
+/// `GBASS`: the vectors reciprocal to the columns of `rbas`, as columns, with `a·b = 2π`.
+fn gbass(rbas: &M3) -> M3 {
+    let pi = 4.0 * 1.0f64.atan();
+    let r = rbas;
+    let mut g = [
+        [
+            r[1][1] * r[2][2] - r[2][1] * r[1][2],
+            r[1][2] * r[2][0] - r[2][2] * r[1][0],
+            r[1][0] * r[2][1] - r[2][0] * r[1][1],
+        ],
+        [
+            r[2][1] * r[0][2] - r[0][1] * r[2][2],
+            r[2][2] * r[0][0] - r[0][2] * r[2][0],
+            r[2][0] * r[0][1] - r[0][0] * r[2][1],
+        ],
+        [
+            r[0][1] * r[1][2] - r[1][1] * r[0][2],
+            r[0][2] * r[1][0] - r[1][2] * r[0][0],
+            r[0][0] * r[1][1] - r[1][0] * r[0][1],
+        ],
+    ];
+    let mut det = 0.0;
+    for i in 0..3 {
+        det += g[i][0] * r[i][0];
+    }
+    for row in &mut g {
+        for x in row {
+            *x = *x * 2.0 * pi / det;
+        }
+    }
+    g
 }
 
 impl Lattice {
@@ -131,6 +171,9 @@ impl Lattice {
             br2,
             volume: lengths[0] * lengths[1] * lengths[2] / rvfac,
             ortho,
+            avec: gbass(if ortho { &br2 } else { &br1 }),
+            lengths,
+            hexagonal: kind == b'H',
         })
     }
 

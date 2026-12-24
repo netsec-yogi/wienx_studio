@@ -52,6 +52,14 @@ AFTER_LOOP = """      do jatom=1,nat
         write(777,'(2ES26.17E3)') potk(j)
       enddo
       close(777)"""
+MESH_DUMP = """      write(779,'(a,4i8)') 'VKXC',nkk,iff1,iff2,iff3
+      do j=1,nkk
+        write(779,'(4ES26.17E3)') vkvxc(j,1),vkexc(j,1)
+      enddo
+      close(779)"""
+ENERGY_DUMP = """      write(780,'(a)') 'ENERGY'
+      write(780,'(ES26.17E3)') ekvol1,ekinint,excint,etotal,ekin,exc2,etot_bg
+      close(780)"""
 XC_DUMP = """      write(778,'(a,3i6)') 'XC',jatom,lmmax(jatom),npt1
       do lm1=1,lmmax(jatom)
         write(778,'(a,2i6)') 'VXC',lm(1,lm1,jatom),lm(2,lm1,jatom)
@@ -77,6 +85,22 @@ def build():
         if not src[i + 2].strip().startswith("50"): raise SystemExit("lapw0.F: end of the atom loop not found")
         src[i + 3:i + 3] = AFTER_LOOP.split("\n"); src[i:i] = IN_LOOP.split("\n")
         os.chmod(p, 0o644); open(p, "w").write("\n".join(src))
+        for f in ("lapw0.o", "lapw0"):
+            if os.path.exists(f"{d}/{f}"): os.remove(f"{d}/{f}")
+    # Exchange and correlation between the spheres (compare_mesh.py): the star coefficients after xcpot3.
+    src = open(f"{d}/lapw0.F").read().split("\n")
+    if not any("write(779" in l for l in src):
+        i = next(k for k, l in enumerate(src) if "UST,FFT,POTK,imfield,bextene,switch3,delcc)" in l)
+        src[i + 1:i + 1] = MESH_DUMP.split("\n")
+        open(f"{d}/lapw0.F", "w").write("\n".join(src))
+        for f in ("lapw0.o", "lapw0"):
+            if os.path.exists(f"{d}/{f}"): os.remove(f"{d}/{f}")
+    # The energy integrals (compare_energy.py), after the call of ENERGY. Without the option KXC and without a
+    # charged cell, the original leaves ekinint, excint, ekin and exc2 undefined.
+    if not any("write(780" in l for l in src):
+        i = next(k for k, l in enumerate(src) if "ekvol1,ekinint,excint,etotal,ekin,exc2,etot_bg,switch3,iprint,delcc)" in l)
+        src[i + 1:i + 1] = ENERGY_DUMP.split("\n")
+        open(f"{d}/lapw0.F", "w").write("\n".join(src))
         for f in ("lapw0.o", "lapw0"):
             if os.path.exists(f"{d}/{f}"): os.remove(f"{d}/{f}")
     # Exchange and correlation in the spheres (compare_xc.py): a dump at the end of xcpot1.f, and its sums and

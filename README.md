@@ -8,8 +8,8 @@ WienX Studio as its interface. The permanent instructions for the project are in
 - the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
   search, hardware detection, a numerical verification run, one API for desktop and server;
 - the first engine programs, each giving the same output files as WIEN2k 24.1: `nn`, `symmetry`, `kgen`,
-  `lstart`, `lcore`, `dstart`, and the Coulomb potential of `lapw0` (command line only); exchange and
-  correlation inside the spheres is validated as a library function.
+  `lstart`, `lcore`, `dstart`, and `lapw0` for calculations without spin polarization (command line only;
+  the files of `lapw0` that depend on Fourier transforms agree to rounding instead).
 
 [STATUS.md](STATUS.md) says what is done and how it was checked; [FEATURE_MATRIX.md](FEATURE_MATRIX.md) lists
 every capability with its status.
@@ -62,7 +62,8 @@ wienx kgen CASE -n 1000 -shift   # x kgen
 wienx lstart CASE -xc PBE -ecut -6   # x lstart
 wienx lcore CASE [-up|-dn]       # x lcore
 wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
-wienx coulomb CASE                                     # Coulomb part of x lapw0: writes CASE.vcoul
+wienx lapw0 CASE                                       # x lapw0 without spin polarization (LDA, PBE, PBEsol)
+wienx coulomb CASE                                     # only the Coulomb part of lapw0: writes CASE.vcoul
 ```
 
 The exit code is 0 if all is well, 1 if the result needs attention (atoms regrouped, inconsistent symmetry) and 2 for unusable input. The `x` and `init_lapw` scripts do not call these commands yet.

@@ -59,6 +59,21 @@ pub struct Coulomb {
     pub at_surface: Vec<f64>,
     /// Mean magnitude of the last ten plane-wave coefficients (`:VKCOUL`); `None` for ten or fewer.
     pub convergence: Option<f64>,
+    /// Electrons in each sphere, less the share of a compensating background (`QEL`).
+    pub electrons: Vec<f64>,
+    /// For each atom on its radial mesh: half of the `L = 0` harmonic of the potential of the
+    /// electrons plus `√4π Z/R`, the form the energy integral uses (`VCOUL2`).
+    pub spherical_half: Vec<Vec<f64>>,
+    /// Density of the compensating background, electrons per bohr³ (`delcc`).
+    pub background_density: f64,
+    /// For each atom and harmonic, the part of the potential that continues the interstitial
+    /// potential into the sphere (`SURFIN`), at the mesh point of the nuclear radius
+    /// (`nucleus`); empty for an atom whose mesh ends inside the nucleus.
+    pub surface_at_nucleus: Vec<Vec<f64>>,
+    /// Index of the first mesh point of each atom at or beyond the nuclear radius (`nuc`).
+    pub nucleus: Vec<usize>,
+    /// `RMT·|K|` of the last star (`RK` in `case.scf0`).
+    pub rk: f64,
 }
 
 /// Lists of one atom as the original keeps them, in arrays of fixed size.
@@ -331,6 +346,7 @@ pub fn coulomb(system: &System, density: &Density, settings: Settings) -> Result
 
     // Lists of harmonics, and the multipole moments of the density in the spheres.
     let mut lists = Vec::new();
+    let mut electrons = Vec::new();
     for (atom, (lm_file, clm)) in atoms.iter().zip(density.lm.iter().zip(&density.clm)) {
         let lmmax = lm_file.len();
         if lmmax > NCOM
@@ -369,6 +385,7 @@ pub fn coulomb(system: &System, density: &Density, settings: Settings) -> Result
             let qin = integrate(&r, atom.dx, &value);
             qq[lm1] = Complex64::new(-qin, 0.0);
             if l == 0 {
+                electrons.push(qin - delcc * (pi4 / 3.0 * (atom.rmt * atom.rmt * atom.rmt)));
                 qq[0] = zdr(qq[0], sqfp) + Complex64::new(atom.z / sqfp, 0.0);
             }
         }
@@ -549,10 +566,16 @@ pub fn coulomb(system: &System, density: &Density, settings: Settings) -> Result
             absk[j] * absk[j],
         );
     }
+    let mut rk = 0.0f64;
+    for atom in atoms {
+        rk = rk.max(atom.rmt * absk[nkk - 1]);
+    }
     let convergence = (nkk > 10).then(|| potk[nkk - 10..].iter().map(|p| p.norm()).sum::<f64>() / 10.0);
 
     // The interstitial potential on each sphere, and the potential inside.
     let (mut surface, mut spheres, mut at_surface) = (Vec::new(), Vec::new(), Vec::new());
+    let mut spherical_half = Vec::new();
+    let (mut surface_at_nucleus, mut nucleus) = (Vec::new(), Vec::new());
     for (atom, (list, clm)) in atoms.iter().zip(lists.iter().zip(&density.clm)) {
         let llmm = list.lmmax;
         let jrj = atom.points;
@@ -619,6 +642,8 @@ pub fn coulomb(system: &System, density: &Density, settings: Settings) -> Result
                 cvout[lm1] = zr(cdiv(cvout[lm1], imag1), sqrt2);
             }
         }
+        let nuc = crate::efg::nuclear_point(atom.z, &r)?;
+        let mut surfaces = Vec::with_capacity(llmm);
         let mut v = Vec::with_capacity(llmm);
         for lm1 in 0..llmm {
             let (lsigned, m) = list.lm[lm1];
@@ -647,6 +672,8 @@ pub fn coulomb(system: &System, density: &Density, settings: Settings) -> Result
             let il = cpowi(IMAG, l as u32);
             let lmod = if l == 0 { 1.0 } else { 0.0 };
             let mut column = Vec::with_capacity(jrj);
+            let mut half = Vec::with_capacity(if lm1 == 0 { jrj } else { 0 });
+            let mut at_nucleus = 0.0;
             for irad in 0..jrj {
                 let vlin1 = value[irad] * rldm2[irad];
                 let vlin2 = (wldm[jrj - 1] - wldm[irad]) * rldm1[irad];
@@ -655,10 +682,24 @@ pub fn coulomb(system: &System, density: &Density, settings: Settings) -> Result
                 let surfin = zr(zr(zr(cvout[lm1], -4.0 * pi), powi(r[irad] / atom.rmt, l)) * il, voutf).re;
                 let zshift = (-2.0 * atom.z / r[irad] + 2.0 * atom.z / atom.rmt) * sqfp;
                 column.push(volint - surfin + lmod * zshift);
+                if lm1 == 0 {
+                    half.push((volint - surfin) / 2.0 + lmod * (atom.z / atom.rmt) * sqfp);
+                }
+                if irad == nuc {
+                    at_nucleus = surfin;
+                }
+            }
+            if nuc < jrj {
+                surfaces.push(at_nucleus);
+            }
+            if lm1 == 0 {
+                spherical_half.push(half);
             }
             v.push(column);
         }
         at_surface.push(v[0][jrj - 1] / sqfp);
+        surface_at_nucleus.push(surfaces);
+        nucleus.push(nuc);
         surface.push(cvout);
         spheres.push(v);
     }
@@ -679,5 +720,11 @@ pub fn coulomb(system: &System, density: &Density, settings: Settings) -> Result
         spheres,
         at_surface,
         convergence,
+        electrons,
+        spherical_half,
+        background_density: delcc,
+        surface_at_nucleus,
+        nucleus,
+        rk,
     })
 }

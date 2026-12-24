@@ -9,14 +9,21 @@
 
 pub mod coulomb;
 pub mod density;
+pub mod efg;
+pub mod energy;
 pub mod files;
 pub mod lattice;
 pub mod lebedev;
 mod lebedev_data;
+pub mod mesh;
+pub mod scf;
 pub mod special;
+pub mod step;
 pub mod system;
+pub mod total;
 pub mod xc;
 
 pub use coulomb::{coulomb, Coulomb, Settings};
 pub use density::Density;
 pub use system::System;
+pub use total::{potential, Potential, Request};

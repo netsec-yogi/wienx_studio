@@ -11,7 +11,7 @@
 | Permission from the authors | Given by Prof. Blaha, as stated by the project owner on 2026-12-24 |
 | Phase 2 | Started: workspace and comparison tools exist; linear algebra and CI are open |
 | Phase 3 | Started, see the migration record |
-| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen`, `lstart` done; `lcore` done except the core stress tensor; `dstart` done for the standard mode; Coulomb part of `lapw0` done |
+| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen`, `lstart` done; `lcore` done except the core stress tensor; `dstart` done for the standard mode; `lapw0` done without spin polarization |
 
 ## Permission
 
@@ -132,6 +132,9 @@ Si gave identical printed values with 1 and 4 threads.
 | `SRC_dstart` | `wienx-density`, `wienx dstart` | 110 cases (312 runs): density files and `in0_std` identical to a reference with `tau_mode` initialised and scalar math | Migrated: standard mode, `-up/-dn`, `-fft`, `-super`, `-lcore`. Not migrated: smoothing modes 1-3 of `indstart`, `LDM_L*` variants, `-half`, `-tau`, MPI |
 | `SRC_lapw0`, Coulomb part (`lapw0.F` up to the exchange-correlation, `multfc`, `multsu`, `ykav`, `stern`, `sphbes`, `potfac`, `coulint`, `latgen`) | `wienx-potential`, `wienx coulomb` | 114 cases: 28.3 million numbers identical, `vcoul` byte-identical; reference on one thread with `charge.f` compiled without OpenMP | Stage 1 of 3. Not migrated: exchange-correlation, potential files, energies, EFG, forces, stress, `EECE`, `HYBR` |
 | `SRC_lapw0`, exchange-correlation in the spheres (`xcpot1`, `gpointL`, `dylm`, `dfundr`, `dergl`, `suml`, `sumfac`, `srolyl`, `grans`, `cub_xc_back`, `ddotK`; `vxclm2` for LDA, PBE, PBEsol with `pbex`, `pbec`, `corlsd`, `gcor`, `xcener`, `xcpot`) | `wienx-potential::xc`, `wienx-density-functional::crystal` | 90 cases: 8.6 million numbers identical; reference on one thread without the `omp simd` directives | Stage 2a. Not migrated: spin polarization, other functionals, `EECE`/`HYBR`, Gauss-Legendre grid, `xcpot1Q`, stress |
+| `SRC_lapw0`, exchange-correlation between the spheres (`xcpot3`, `setff1`, `getff1`, `pwxad4`, `pwxad5`, mesh choice of the main program) | `wienx-potential::mesh` | 62 dense and 4 vacuum cases: star coefficients within 1e-11 (largest 8.4e-13); tolerance because of the Fourier transforms (D-019) | Migrated for LDA, PBE, PBEsol without spin polarization; `.rho_min` not supported |
+| `SRC_lapw0`, step function, potential files, energy (`rean0`, `rean3`, `rean4`, `setfft`, `setff2`, `getfft`, `energy`, the output part of the main program) | `wienx-potential::{step, energy, files, total}`, `wienx lapw0` | 62 dense and 4 vacuum cases: `vcoul`, `vsp` byte-identical, spheres of `r2v`, `vtotal`, `vns` identical as printed, plane waves within 1e-11; energies of 89 cases within 1e-11 relative (largest 8.7e-14) | Migrated without spin polarization |
+| `SRC_lapw0`, field gradient, force term, `scf0` (`efg.f` with `EIGEN3`, `BALAN`, `ELMHES`, `ELMTRA`, `HQR2`, `BALBAK`, `NORMAL`; `workf1`; `TestPrint`) | `wienx-potential::{efg, scf}`, `wienx lapw0` | `scf0` of 72 dense and 4 vacuum cases identical except a unit of the last digit in numbers summed from plane waves; 107 field gradients and 104 force lines among them | Migrated. Missing in `lapw0` as a whole: spin polarization, other functionals, `EECE`/`HYBR`, electric field (`epot*`), stress, `output0`, MPI |
 | All others | | | Not started |
 
 A module counts as migrated only when it compiles and passes its validation tests.
@@ -218,4 +221,17 @@ Differences from the original, all deliberate:
 - **`omp simd` again.** `srolyl.f` sums the harmonics and `xcpot1.f` the fit deviation under `!$omp simd reduction`. The reference has those directives removed, as for `charge.f` (DECISIONS D-017). The loop over radii is an OpenMP loop in the original and independent work in Rust; neither depends on the thread count.
 - **Lebedev tables.** `tools/make_lebedev.py` converts the tables of `gpointL.f` (20 grids from 266 to 5810 points, and the order in which `GEN_OH` lists the octahedral images) into `lebedev_data.rs`, digits unchanged.
 - **Cubic sites.** `SUMFAC`, `srolyl` and `cub_xc_back` each walk the LM list with the same case distinction; in Rust the list is turned once into a table of cubic harmonics (`cubic_members`). `lapw0` only checks `L` of an entry; an LM list whose cubic groups are incomplete reads beyond the list there and is refused here.
-- **Not a command yet.** `lapw0` writes no file for this part alone; the numbers leave through `vsp`, `vns` and the energies of the last stage.
+- The numbers of this part leave `lapw0` through `vsp`, `vns` and the energies; see the next notes.
+
+### Notes on the interstitial part, the potential files and the energy
+
+- **Two ways onto the mesh, two ways back.** `SETFF1`/`GETFF1` (density in, exchange-correlation out) map star indices through `AVEC` for orthogonal P lattices and take the coefficient of a star from its first member times the star size. `SETFFT`/`GETFFT` (total potential in, product with the step function out) use the indices directly and average over the star with conjugate phases. Both are kept as they are; for orthogonal P lattices the index maps coincide.
+- **`GETFFT` leaves a partial sum** for a star with a member at or beyond half the mesh size (it jumps to the next star in the middle of the loop). Copied.
+- **Sign convention.** The original transforms `ρ(K)` with `exp(−iK·r)`, which gives the function at `−r`; the step function is built with `exp(+iK·r_atom)` and conjugated before its transform so that both factors are mirrored the same way. A unit test documents this.
+- **One call for everything.** `wienx_potential::potential` runs the stages in the order of the main program and returns all results; the command and the examples use it.
+- **What `REAN4` overwrites.** After it, the array that held the exchange-correlation energy density holds the product of the total potential with the step function; that is what goes to `case.vns`, divided by the volume. The Rust code keeps the two apart (`MeshXc::energy`, `Potential::stepped`).
+- **`KXC` with a charged cell** reuses an array that the first call of `REAN3` has changed (it zeroes the constant term). Refused in Rust.
+- **Tolerance.** D-019. The sphere parts of all files are still required to be identical as printed, which the 62 cases confirm.
+- **The eigenvalue routine of the field gradient** is a general one for unsymmetric matrices, 700 lines in `efg.f`. It is ported with its indices (arrays with an unused first row and column), because eigenvalue order and eigenvector scaling are printed. The atomic masses that set the nuclear radius are single-precision constants assigned to double-precision variables; the Rust table keeps them as `f32`.
+- **`case.scf0`** is produced from one function that follows the order of the write statements of the main program, `xcpot1`, `xcpot3` and `workf1`. The header lines of `TestPrint` are those of the default switches.
+- **`lapw0` without spin polarization is complete** except `case.output0` (a log nobody reads back) and the options listed in the table.

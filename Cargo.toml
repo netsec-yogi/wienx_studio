@@ -17,6 +17,7 @@ toml = "0.8"
 wienx-structure = { path = "crates/scientific/wienx-structure" }
 wienx-linear-algebra = { path = "crates/numerical/wienx-linear-algebra" }
 wienx-faer = { path = "crates/numerical/wienx-faer" }
+wienx-fft = { path = "crates/numerical/wienx-fft" }
 wienx-resource = { path = "crates/runtime/wienx-resource" }
 wienx-project = { path = "crates/application/wienx-project" }
 wienx-api = { path = "crates/interfaces/wienx-api" }

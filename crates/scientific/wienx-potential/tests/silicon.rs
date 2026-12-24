@@ -2,11 +2,13 @@
 //! the same density (`validation/golden/lapw0_si.vcoul`, from the reference build described in
 //! `validation/compare_coulomb.py`, run on one thread with the option `R2V`), and exchange and
 //! correlation in the sphere must be what that build prints at the end of `xcpot1`
-//! (`validation/golden/lapw0_si.xc`, see `validation/compare_xc.py`).
+//! (`validation/golden/lapw0_si.xc`, see `validation/compare_xc.py`). Between the spheres the
+//! coefficients pass through a Fourier transform and agree to rounding (`lapw0_si.mesh`, what the
+//! build prints after `xcpot3`; `lapw0_si.vsp` and `lapw0_si.vns`, the files of the same run).
 
 use wienx_crystal::Structure;
 use wienx_density_functional::Functional;
-use wienx_potential::{coulomb, density, files, xc, System};
+use wienx_potential::{coulomb, density, energy, files, mesh, potential, scf, step, xc, Request, System};
 
 fn root(path: &str) -> String {
     let path = format!("{}/../../../validation/{path}", env!("CARGO_MANIFEST_DIR"));
@@ -101,4 +103,150 @@ fn exchange_correlation_in_the_sphere_is_that_of_the_original() {
     // Of each cubic harmonic only the first entry of the LM list carries the potential.
     assert_eq!(rho.lm[0][1..3], [(4, 0), (4, 4)]);
     assert!(x.potential[0][2].iter().all(|v| *v == 0.0) && x.potential[0][1].iter().any(|v| *v != 0.0));
+}
+
+/// Largest difference of two lists of complex numbers relative to the largest of the first.
+fn relative(theirs: &[(f64, f64)], ours: &[wienx_math::Complex64]) -> f64 {
+    assert_eq!(theirs.len(), ours.len());
+    let size = theirs.iter().map(|t| t.0.hypot(t.1)).fold(0.0, f64::max);
+    let diff = theirs
+        .iter()
+        .zip(ours)
+        .map(|(t, o)| (t.0 - o.re).hypot(t.1 - o.im))
+        .fold(0.0, f64::max);
+    diff / size
+}
+
+#[test]
+fn potential_between_the_spheres_and_energy_are_those_of_the_original() {
+    let structure: Structure = root("reference/si/si.struct").parse().expect("struct file");
+    let system = System::new(&structure).expect("structure");
+    let rho = density::read(&root("golden/dstart_si.clmsum"), &[system.atoms[0].points]).expect("density");
+    let in0 = root("reference/si/si.in0");
+    let functional = files::read_functional(&in0).expect("functional");
+    let request = files::read_mesh(&in0);
+    let mode = files::read_mode(&in0);
+    assert_eq!(mode.switch, "TOT");
+    let settings = files::settings(&in0, &root("reference/si/si.inm")).expect("settings");
+    let v = coulomb(&system, &rho, settings).expect("coulomb");
+    let x = xc::spheres(&system, &rho, functional, 13).expect("xc in the spheres");
+    let m = mesh::interstitial(&system, &rho, functional, request).expect("xc between the spheres");
+    assert_eq!((m.size, m.stencil, m.low_density_points), ([108, 108, 108], 27, 0));
+
+    // star coefficients of the potential and the energy density after xcpot3
+    let golden = root("golden/lapw0_si.mesh");
+    let numbers: Vec<f64> = golden
+        .split_whitespace()
+        .skip(5)
+        .map(|t| t.parse().expect("number"))
+        .collect();
+    let column = |c: usize| -> Vec<(f64, f64)> { numbers.chunks(4).map(|n| (n[c], n[c + 1])).collect() };
+    assert!(relative(&column(0), &m.potential) < 1e-11);
+    assert!(relative(&column(2), &m.energy) < 1e-11);
+
+    // case.vsp has no part that passes through a transform
+    assert!(
+        files::vsp(&system, 1, &v, &x) == root("golden/lapw0_si.vsp"),
+        "vsp differs from the original"
+    );
+
+    // case.vns: the spheres as printed, the plane waves to rounding
+    let total: Vec<_> = v.waves.iter().zip(&m.potential).map(|(c, x)| x + c).collect();
+    let u = step::step_function(&system, m.size).expect("step function");
+    let stepped = step::times_step(&system, &rho.vectors, &total, &u).expect("product");
+    let ours = files::vns(&system, &rho, &v, &x, &stepped);
+    let theirs = root("golden/lapw0_si.vns");
+    let split = |text: &str| -> (String, Vec<(f64, f64)>) {
+        let at = text.find("NUMBER OF PW\n").expect("plane waves") + 13;
+        let waves = text[at..]
+            .lines()
+            .map(|l| (l[18..37].trim().parse().unwrap(), l[37..56].trim().parse().unwrap()))
+            .collect();
+        (text[..at].to_string(), waves)
+    };
+    let ((head_ours, waves_ours), (head_theirs, waves_theirs)) = (split(&ours), split(&theirs));
+    assert!(head_ours == head_theirs, "vns differs in the spheres");
+    let ours: Vec<_> = waves_ours
+        .iter()
+        .map(|w| wienx_math::Complex64::new(w.0, w.1))
+        .collect();
+    assert!(relative(&waves_theirs, &ours) < 1e-11);
+
+    // :DEN  : DENSITY INTEGRAL  =          -525.74171914   (Ry) in case.scf0 of the original;
+    // with KXC instead of TOT it also prints
+    // :INTRV: RHO*V_eff INTEGRAL=          1798.26677708   (Ry)
+    // :EXC  : XC ENERGY         =           -83.42713593   (Ry)
+    let potentials = step::Potentials {
+        coulomb: &v.waves,
+        xc: &m.potential,
+        exc: &m.energy,
+    };
+    let integrals = step::integrals(&system, &rho, potentials, &u, true, false).expect("integrals");
+    let e = energy::energy(&system, &rho, &v, &x, &integrals, true);
+    assert!(
+        (e.density_integral + 525.74171914).abs() < 0.6e-8,
+        "{}",
+        e.density_integral
+    );
+    assert!((e.effective - 1798.26677708).abs() < 0.6e-8, "{}", e.effective);
+    assert!(
+        (e.exchange_correlation + 83.42713593).abs() < 0.6e-8,
+        "{}",
+        e.exchange_correlation
+    );
+    // the sphere holds most of the 14 electrons of each atom
+    assert!(v.electrons[0] > 9.0 && v.electrons[0] < 14.0);
+}
+
+#[test]
+fn scf_file_is_that_of_the_original() {
+    let structure: Structure = root("reference/si/si.struct").parse().expect("struct file");
+    let system = System::new(&structure).expect("structure");
+    let rho = density::read(&root("golden/dstart_si.clmsum"), &[system.atoms[0].points]).expect("density");
+    let in0 = root("reference/si/si.in0");
+    let request = Request {
+        settings: files::settings(&in0, &root("reference/si/si.inm")).expect("settings"),
+        functional: files::read_functional(&in0).expect("functional"),
+        luse: files::read_luse(&in0).expect("order of the angular rule"),
+        mesh: files::read_mesh(&in0),
+        energy: true,
+        components: false,
+    };
+    let p = potential(&system, &rho, &request).expect("potential");
+    // silicon sits on a cubic site: no field gradient, and no L = 1 harmonic, so no force term
+    assert!(p.gradients == [None] && p.forces.is_none());
+    let header = scf::Header {
+        title: &structure.title,
+        lattice: &structure.lattice,
+        lengths: structure.lengths,
+        angles: structure.angles,
+        mode: &structure.mode,
+        iteration: rho.iteration + 1,
+        luse: request.luse,
+        factor: request.mesh.factor,
+    };
+    let ours = scf::scf0(&header, &system, &request, &p, &rho.vectors);
+    let theirs = root("golden/lapw0_si.scf0");
+    assert_eq!(ours.lines().count(), theirs.lines().count());
+    for (a, b) in ours.lines().zip(theirs.lines()) {
+        // numbers summed from plane-wave coefficients may differ in the last printed digit
+        let rounded = [":DEN", ":VZER", "       ELS_POTENTIAL"]
+            .iter()
+            .any(|p| b.starts_with(p));
+        if !rounded {
+            assert_eq!(a, b);
+            continue;
+        }
+        let (ta, tb): (Vec<&str>, Vec<&str>) = (a.split_whitespace().collect(), b.split_whitespace().collect());
+        assert_eq!(ta.len(), tb.len(), "{a} | {b}");
+        for (x, y) in ta.iter().zip(&tb) {
+            match (x.parse::<f64>(), y.parse::<f64>()) {
+                (Ok(x), Ok(y)) => assert!(
+                    (x - y).abs() < 2.1e-5 * if b.starts_with(":DEN") { 1e-3 } else { 1.0 },
+                    "{a} | {b}"
+                ),
+                _ => assert_eq!(x, y, "{a} | {b}"),
+            }
+        }
+    }
 }

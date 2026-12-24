@@ -44,7 +44,7 @@ The crystal density is the sum of free-atom densities `4π r² ρ(r)` from `lsta
 - **Inside the spheres.** `V_LM(r) = 8π/(2L+1) · [r^{-L-1}(1-(r/R)^{2L+1}) ∫_0^r ρ r'^L + r^L ∫_r^R ρ r'^{-L-1}(1-(r'/R)^{2L+1})]` plus `(r/R)^L` times the interstitial potential on the sphere surface, expanded in the lattice harmonics, and for `L = 0` the nucleus `-2Z/r + 2Z/R`. The running integrals are trapezoidal sums with Euler-Maclaurin end corrections from a spline in the mesh index (`coulint.f`).
 - The spherical Bessel functions are those of `sphbes.f` (for arguments up to 0.1 a series cut after two corrections, good to about 2e-10); the spherical harmonics those of `YLM_3`, which forms the direction cosines with reciprocals and therefore rounds differently from `ylm.f`.
 - Mixed complex-real arithmetic is done as compiled Fortran does it: the real number becomes a complex one first. The values are the same as multiplying both parts, but zeros can get the other sign, which shows in `case.vcoul` (`-0.000000000000E+00`).
-- Not migrated: `EECE` and `HYBR` (a different Coulomb calculation), the `LDMTest` switches, electric field gradients and Hellmann-Feynman forces (they belong to the output stage).
+- Not migrated: `EECE` and `HYBR` (a different Coulomb calculation), the `LDMTest` switches.
 - The result does not depend on the number of threads. That of the original does: see the limits below.
 
 **Exchange-correlation in spheres** (migrated: `wienx-potential::xc`; LDA, PBE, PBEsol; no spin polarization yet). `xcpot1.f`.
@@ -57,11 +57,44 @@ The crystal density is the sum of free-atom densities `4π r² ρ(r)` from `lsta
 - Each radius is independent; they are computed on all cores and the result does not depend on the thread count.
 - Not migrated: spin polarization, other functionals (Wu-Cohen is next to nothing, the meta-GGAs need the kinetic energy density), `EECE`/`HYBR`, the Gauss-Legendre product grid that the test switch `NLEB` selects, the alternative routine chosen by a file `.xcpot1q`, stress.
 
-**Exchange-correlation in the interstitial.** Evaluated on an FFT grid. Gradients come from a 10-term least-squares stencil over neighbouring grid points, not from reciprocal space (`pwxad4.F:55-134`). This is unusual and must be reproduced to match the original. Points of very low density receive an averaged potential (`xcpot3.F`).
+**Exchange-correlation in the interstitial** (migrated: `wienx-potential::mesh`; LDA, PBE, PBEsol; no spin polarization yet). `xcpot3.F`.
+
+- **Mesh.** Along each axis twice the largest index of any plane wave plus one, or the size on line 3 of `case.in0` if positive, times the enhancement factor there, raised to the next product of 2, 3 and 5. The mesh divides the vectors `AVEC`: those of the cell the plane-wave indices refer to, which for centred lattices is the conventional cell.
+- **To real space.** Every member of a star gets `ρ(star)·phase/size of the star`, half of it per spin, and one unnormalised transform with `exp(−i…)` gives the density on the mesh. (With coefficients defined by `ρ(r) = Σ ρ(K) exp(+iK·r)` that is the density at `−r`; the scalars below do not notice.) Negative values are set to zero.
+- **Gradients.** At each point a quadratic `c·(1, x, y, z, x², y², z², yz, xz, xy)` is fitted by least squares to the density differences at the surrounding points: the 27 points of the 3×3×3 block, for the hexagonal lattice 21 points (the 7 nearest in the plane, in three planes). The inverse of the 10×10 normal matrix is computed once. From `c`: `∇ρ = (c₂,c₃,c₄)`, `∇²ρ = 2(c₅+c₆+c₇)`, and `∇ρ·∇|∇ρ| = g·H·g/|g|` with the Hessian of the quadratic.
+- **Functional.** As in the spheres, with gradient corrections dropped at densities up to 1e-9.
+- **Very low densities.** If any point has a spin density between 1e-9 and 2e-8, the potential at every point below 2e-8 is replaced by the mean potential of the points in that window. (A file `.rho_min` changes the two limits in the original; not supported.)
+- **Back.** The potential and the energy density are transformed with `exp(+i…)`, divided by the number of points, and the coefficient of a star is the value at its first vector times the size of the star; stars whose index reaches half the mesh size get zero.
+- **Agreement with the original is to rounding, not bit for bit** (DECISIONS D-019): FFTW and the LAPACK inverse of the original round differently from the transforms and the Cholesky inverse used here. Measured: see SCIENTIFIC_VALIDATION.md.
+
+**Step function and the files for `lapw1`** (migrated: `wienx-potential::step`, `files::vsp`, `files::vns`). `rean0.F`, `rean4.F`.
+
+- **Step function.** Its Fourier coefficients times the cell volume are known in closed form: `U(0) = Ω − Σ V_sphere` and `U(K) = 3 Σ_atoms V_sphere (q cos q − sin q)/q³ · exp(iK·r_atom)` with `q = |K|R`. They are evaluated for every vector of the FFT mesh, not only for the stars of the density.
+- **Product.** The total potential `V_C + V_xc` is put on the mesh from its star coefficients, both it and the conjugated step function are transformed with `exp(−i…)`, the real parts are multiplied, and the product is transformed back. The coefficient of a star is the average over its members with the conjugate phases; divided by the cell volume it is what `case.vns` lists. As in the original, a star with a member at or beyond half the mesh size keeps the partial sum collected before that member.
+- **Files.** `case.vsp` holds `r·V_00(r)/√4π` for each atom, `case.vns` the other harmonics as they are and the plane-wave list above. With `R2V` the original also writes `case.vcoul`, `case.r2v` (exchange-correlation) and `case.vtotal` with `r²·V_LM` and the plane-wave coefficients without the step function.
+- The sphere parts involve no transform and are identical to the original to the last printed digit; the plane-wave list agrees to rounding (D-019).
+
+**Energy integral** (migrated: `wienx-potential::energy`, `step::integrals`). `energy.F`, `rean3.F`, the end of `xcpot3.F`.
+
+- `:DEN` in `case.scf0` is, in Rydberg, `−∫ρ (V_xc − ε_xc + V_C/2) − Σ_atoms (Z/R)(Z + R·V_C(R)/2 − Q)·mult`, where `Q` is the electron charge in the sphere and `V_C(R)` the spherical average of the Coulomb potential on the sphere. `mixer` adds the eigenvalue sums to obtain the total energy.
+- **Spheres.** One radial integral per lattice harmonic with the rule of `charge.f`. For `L = 0` the Coulomb part is `VCOUL2`: half of the electronic potential plus `√4π Z/R`. On cubic sites the members of a cubic harmonic are combined with `c_kub` before the product. The loop over the two (equal) spins is kept, so each integral is added twice.
+- **Interstitial.** Half the density per spin and the potential `V_xc − ε_xc + V_C/2` are multiplied on the mesh, transformed back, and summed against the step function: `∫_I f = Σ_K f(K) U(K)`.
+- **`KXC`.** Two further integrals in the same way: `:INTRV`, `−∫ρ V_eff` (in the spheres with the full `−2Z/r`), and `:EXC`.
+- **Charged cell.** `:EBG` adds `ρ_background/2 · ∫V_C` over spheres and interstitial. The original cannot combine it with `KXC` (it then reuses an array it has overwritten); `wienx` refuses that combination.
+- Possible defect of the original, copied as is and to be reported: the sphere part of `:EBG` is divided by the multiplicity in the integrand and multiplied by it in the sum, so of each set of equivalent atoms only one sphere is counted. Only charged cells are affected.
+- Possible defect of the original, copied as is and to be reported: on cubic sites the sum over harmonics skips every entry with `M = 4`, so for `L = 9` the cubic harmonic that starts at `(9,4)` is integrated but not added. It needs harmonics up to `L = 9` in the density, which the default `LM` lists (up to `L = 6`) do not have.
+
+**Field gradient, force term and `case.scf0`** (`wienx-potential::{efg, scf}`). `efg.f`, `workf1.f`, the output part of the main program.
+
+- **Electric field gradient.** For every atom that is not on a cubic site and has more than one harmonic, the five `L = 2` components of the Coulomb potential at the nuclear radius (`2.2677e-5 A^{1/3}` bohr, the first mesh point at or beyond it; the masses `A` are single-precision constants in the original and are kept so) are scaled by `½ r⁻² √(15/4π) · 324.13909 · 0.02997925` to 10²¹ V/m² and put into the traceless tensor `V_xx = V22 − V20/√3`, `V_yy = −V22 − V20/√3`, `V_zz = 2V20/√3`, `V_xy = V22M`, `V_xz = V21`, `V_yz = V21M`. Both the total and the part that comes from the interstitial potential (`SRF`) are reported.
+- **Diagonalization.** The original uses a general (unsymmetric) eigenvalue routine: balancing with isolation of eigenvalues, elimination to Hessenberg form, QR iteration, back substitution, eigenvectors scaled to a largest component of one. It is reproduced step by step, including the branches for complex pairs, because the order of the eigenvalues and the scaling of the vectors are printed. `:EFG` is the eigenvalue of largest magnitude, `:ETA = (V_xx − V_yy)/V_zz` with the smallest magnitude as `V_xx`. `:ANG` is `acos` of the x component of the first vector divided by the norm of the x components of all three vectors. With vectors of unit length that would be the angle between the x axis and the first principal axis; the vectors are scaled to a largest component of one instead, so the printed angle is that angle only approximately. Copied as is; to be asked of the authors.
+- **Force term.** `:FHF` is `Z √(3/4π) V_1M(r₁)/r₁` at the first mesh point for the three `L = 1` harmonics, in mRy/bohr and in the local frame; printed for all atoms as soon as one atom has an `L = 1` harmonic. It is only the Hellmann-Feynman part of the force; `lapw2` and `mixer` add the rest.
+- **`:VZERO`, `:VZERY`, `:VZERX`.** Sums of the real parts of the plane-wave coefficients with two zero indices: the potential (total, Coulomb, exchange-correlation) averaged over the plane across an axis, at the origin and at half a lattice vector. Used for work functions of slabs.
+- **`case.scf0`** is written line by line as the original does, for the default test switches of `W2kinit.F`.
 
 **Functional selection.** The first line of `case.in0` holds a legacy number (5 LDA, 13 PBE, 19 PBEsol, 11 Wu-Cohen, 28 mBJ, 40 SCAN, 59 r2SCAN) or names such as `XC_PBE` or `EX_... EC_... VX_... VC_...`. Libxc names go to that library when it is compiled in.
 
-**Also computed.** Electric field gradients, Hellmann-Feynman forces and stress.
+**Also computed by the original, not migrated yet.** Stress, the density continuity test printed to `output0`, an external electric field.
 
 ## Basis and matrices (`lapw1`)
 

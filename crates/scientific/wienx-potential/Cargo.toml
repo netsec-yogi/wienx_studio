@@ -13,4 +13,5 @@ wienx-core.workspace = true
 wienx-crystal.workspace = true
 wienx-density.workspace = true
 wienx-density-functional.workspace = true
+wienx-fft.workspace = true
 wienx-math.workspace = true

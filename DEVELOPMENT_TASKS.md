@@ -39,8 +39,8 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Space-group tables: names for found groups, expansion of CIFs that list only a name | – |
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
-| `lapw0` stage 2b: exchange-correlation on the FFT mesh (`xcpot3`, `pwxad4/5`, low-density averaging); the spheres are done. FFTW cannot be matched bit for bit: agree a tolerance first | stage 2a, `wienx-fft` |
-| `lapw0` stage 3: `vsp`, `vns`, `scf0`, energy terms; spin polarisation | stage 2 |
+| Run `wienx lapw0` in place of `x lapw0` inside a complete original SCF cycle (Si, GaAs) and compare the converged energies | – |
+| `lapw0`: spin polarization (`clmup`/`clmdn`, `vspdn`/`vnsdn`), Wu-Cohen, `case.output0` | `lapw1`/`lapw2` to make use of it |
 | `lapw1`, `lapw2`, `mixer`, SCF driver | `lapw0`, `wienx-faer` |
 | Repeat the backend comparison on real LAPW matrices and partial spectra | `lapw1` |
 | Report the `dstart` defects and D-20 (`sphbes` in `lapw0`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
@@ -61,7 +61,11 @@ Found while preparing the reference (2026-12-24). Stage 1 (Coulomb) is done: `wi
   the intermediate values of `dstart`.
 - Stage 1 reference: `validation/compare_coulomb.py` builds the instrumented copy. For later stages extend its
   dump rather than making a second copy. `charge.f` must stay compiled without OpenMP there (D-017).
-- Still to do from the Coulomb part of the main program, for stage 3: electric field gradients (`efg.f`),
-  Hellmann-Feynman forces (`fhf`), the density continuity test printed to `output0`, `VCOUL2` for the energy.
+- Still to do from the Coulomb part of the main program: the density continuity test printed to `output0`.
+- All stages are done for calculations without spin polarization (mesh, step function, potential files,
+  energy, field gradients, force term, `scf0`). The reference copy now also
+  prints after `xcpot3` (unit 779) and after `ENERGY` (unit 780).
+- The original writes `case.r2v`, `case.vtotal` and `case.vcoul` only with `R2V` in `case.in0`; `wienx lapw0`
+  always writes them.
 - `lapw0` and `lapw1` are built with OpenMP; compare with `OMP_NUM_THREADS=1` first. `lapw1` calls vector
   math functions (DECISIONS D-015), `lapw0` does not.

@@ -375,6 +375,143 @@ pub fn coulomb(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
+/// `lapw0` for calculations without spin polarization.
+pub fn lapw0(case: &str, options: &[&str]) -> Result<bool> {
+    Flags(options.to_vec()).finish()?;
+    // The original takes experimental switches from these files.
+    for (file, what) in [
+        ("LDMTest", "selects test modes of lapw0"),
+        (".rho_min", "changes the limits of the low-density average"),
+        (".xcpot1q", "selects another integration in the spheres"),
+    ] {
+        if Path::new(file).exists() {
+            return Err(Error::Invalid(format!(
+                "the file {file} {what}, which is not available; remove it"
+            )));
+        }
+    }
+    for spin in ["clmup", "clmdn"] {
+        let path = format!("{case}.{spin}");
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+            return Err(Error::Invalid(format!(
+                "{path} exists: spin-polarized potentials are not available yet"
+            )));
+        }
+    }
+    let in0 = read(case, "in0")?;
+    let mode = wienx_potential::files::read_mode(&in0);
+    if !matches!(mode.switch.as_str(), "TOT" | "KXC" | "POT") {
+        return Err(Error::Invalid(format!(
+            "{case}.in0: the mode {:?} is not available (TOT, KXC and POT are)",
+            mode.switch
+        )));
+    }
+    for (set, what) in [
+        (mode.exact_exchange, "HYBR or EECE"),
+        (mode.staggered_field, "a staggered field"),
+        (mode.electric_field, "an electric field"),
+    ] {
+        if set {
+            return Err(Error::Invalid(format!("{case}.in0: {what} is not available")));
+        }
+    }
+    let functional = in_file(case, "in0", wienx_potential::files::read_functional(&in0))?;
+    let luse = in_file(case, "in0", wienx_potential::files::read_luse(&in0))?;
+    let request = wienx_potential::files::read_mesh(&in0);
+    let s = load(&format!("{case}.struct"))?;
+    let system = wienx_potential::System::new(&s)?;
+    let points: Vec<usize> = system.atoms.iter().map(|a| a.points).collect();
+    let density = wienx_potential::density::read(&read(case, "clmsum")?, &points).map_err(|e| match e {
+        Error::Parse { line, message } => Error::Invalid(format!("{case}.clmsum, line {line}: {message}")),
+        other => other,
+    })?;
+    let inm = if Path::new(&format!("{case}.inm")).exists() {
+        read(case, "inm")?
+    } else {
+        String::new()
+    };
+    let request = wienx_potential::Request {
+        settings: wienx_potential::files::settings(&in0, &inm)?,
+        functional,
+        luse,
+        mesh: request,
+        energy: mode.switch != "POT",
+        components: mode.switch == "KXC",
+    };
+    let p = wienx_potential::potential(&system, &density, &request)?;
+    let iteration = if density.iteration + 1 > 999 {
+        1
+    } else {
+        density.iteration + 1
+    };
+    {
+        use wienx_potential::files;
+        write(case, "vcoul", &files::vcoul(&system, &density, &p.coulomb))?;
+        write(
+            case,
+            "r2v",
+            &files::r2v(&system, &density, iteration, &p.spheres, &p.mesh),
+        )?;
+        write(
+            case,
+            "vtotal",
+            &files::vtotal(&system, &density, &p.coulomb, &p.spheres, &p.mesh),
+        )?;
+        write(case, "vsp", &files::vsp(&system, iteration, &p.coulomb, &p.spheres))?;
+        write(
+            case,
+            "vns",
+            &files::vns(&system, &density, &p.coulomb, &p.spheres, &p.stepped),
+        )?;
+        let header = wienx_potential::scf::Header {
+            title: &s.title,
+            lattice: &s.lattice,
+            lengths: s.lengths,
+            angles: s.angles,
+            mode: &s.mode,
+            iteration,
+            luse,
+            factor: request.mesh.factor,
+        };
+        write(
+            case,
+            "scf0",
+            &wienx_potential::scf::scf0(&header, &system, &request, &p, &density.vectors),
+        )?;
+    }
+    println!(
+        "functional {functional:?}, angular rule of {} directions",
+        p.spheres.directions.iter().max().copied().unwrap_or(0)
+    );
+    println!(
+        "mesh {} x {} x {}, {} points of low density averaged",
+        p.mesh.size[0], p.mesh.size[1], p.mesh.size[2], p.mesh.low_density_points
+    );
+    for (atom, v) in system.atoms.iter().zip(&p.coulomb.at_surface) {
+        println!("{:<10} Coulomb potential on the sphere surface {v:12.5e} Ry", atom.name);
+    }
+    for (i, sigma) in p.spheres.sigma.iter().enumerate() {
+        println!(
+            "atom {:3}: deviation of the fitted exchange-correlation potential {sigma:14.7e}",
+            i + 1
+        );
+    }
+    if p.coulomb.convergence.is_some_and(|c| c > 1e-5) {
+        println!("warning: the plane-wave series is not well converged; increase GMAX or decrease NCON");
+    }
+    if let Some(energy) = &p.energy {
+        println!("density integral {:22.8} Ry", energy.density_integral);
+        if request.components {
+            println!("rho*V_eff        {:22.8} Ry", energy.effective);
+            println!("xc energy        {:22.8} Ry", energy.exchange_correlation);
+        }
+        if p.coulomb.background_density.abs() > 1e-14 {
+            println!("background       {:20.6}", energy.background);
+        }
+    }
+    Ok(true)
+}
+
 /// `dstart`.
 pub fn dstart(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());

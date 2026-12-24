@@ -24,13 +24,16 @@ WienX cannot run a DFT calculation. The interface says so wherever a calculation
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 124 passed, 0 failed |
+| `cargo test --workspace` | 145 passed, 0 failed |
 | `npm test` (frontend unit tests) | 54 passed, 0 failed |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
 | `validation/compare_xc.py` | 90 of 90 cases identical (8.6 million numbers) |
+| `validation/compare_mesh.py` | 62 of 62 dense cases within 1e-11 (largest relative difference 8.4e-13); 4 vacuum cases within 4e-13 |
+| `validation/compare_potential.py` | 72 of 72 dense cases (4 of them on self-consistent densities) and 4 vacuum cases: `vcoul`, `vsp` byte-identical; spheres of `r2v`, `vtotal`, `vns` identical as printed, plane waves within 1e-11 (largest 9.7e-13); `scf0` identical up to a unit of the last digit in plane-wave sums, including 107 field gradients and 104 force lines |
+| `validation/compare_energy.py` | 89 of 89 dense cases within 1e-11 (largest relative difference 8.7e-14); 4 vacuum cases within 3e-14 |
 
 `nn`, `symmetry` and `kgen` were last compared with the originals before the folders were renamed; their unit
 tests pass, their full comparisons were not rerun since.
@@ -76,7 +79,23 @@ tests pass, their full comparisons were not rerun since.
   functional code in `wienx-density-functional::crystal`), for LDA, PBE and PBEsol without spin polarization.
   On 90 cases (all lattice types, long LM lists, angular rules of order 7 to 30) the potential and the energy
   density of every harmonic at every radial point and the fit deviation equal those of the original to the last
-  bit (`validation/compare_xc.py`). It is a library function so far: `lapw0` writes no file for this part alone.
+  bit (`validation/compare_xc.py`).
+- The rest of `lapw0` for calculations without spin polarization: exchange and correlation between the spheres
+  on the FFT mesh (`wienx-potential::mesh`), the step function and the product with it (`step`), the density
+  integral of the total energy with the `KXC` components and the background correction (`energy`), electric
+  field gradients with the original's own eigenvalue routine (`efg`), the Hellmann-Feynman force term and the
+  `:VZERO` lines (`scf`), and the files `case.vsp`, `case.vns`, `case.scf0`, `case.vcoul`, `case.r2v`,
+  `case.vtotal`. New command `wienx lapw0 CASE`.
+  Whatever passes through a Fourier transform agrees with the original to rounding, not bit for bit (DECISIONS
+  D-019): the original uses FFTW and LAPACK there. Measured (table above): plane-wave coefficients within 1e-12
+  of the largest one, energies within 1e-13 relative, everything in the spheres identical as printed, `vcoul`
+  and `vsp` byte-identical, `scf0` identical except for a unit in the last digit of numbers summed from plane
+  waves. The cases include the self-consistent densities of the silicon and GaAs reference runs.
+  Two more probable defects of the original were found (docs/NUMERICAL_ALGORITHMS.md: the `M = 4` harmonics of
+  `L = 9` on cubic sites in the energy, and the background energy of sets of equivalent atoms).
+  **Not migrated:** spin polarization, functionals other than LDA, PBE and PBEsol, `EECE`/`HYBR`, electric
+  fields, stress, the test switches of `LDMTest`, `case.output0`, MPI. `wienx lapw0` refuses these inputs. It has
+  not yet been run inside a complete WIEN2k SCF cycle in place of `x lapw0`.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -88,4 +107,4 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`lapw0` stage 2, second half: exchange and correlation between the spheres on the FFT mesh (DEVELOPMENT_TASKS.md).
+`lapw1` (DEVELOPMENT_TASKS.md); spin polarization in `lapw0` can follow when `lapw1`/`lapw2` exist to use it.

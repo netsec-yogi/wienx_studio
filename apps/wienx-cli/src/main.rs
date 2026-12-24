@@ -41,10 +41,15 @@ const USAGE: &str = "usage:
                                     writes CASE.clmsum (clmup, clmdn; with -super new_super.clm*; with
                                     -lcore CASE.clmsc*), CASE.in0_std, CASE.outputd
                                     -fft only determines the FFT mesh and writes CASE.in0_std
-  wienx coulomb CASE                Coulomb potential of the density (the first stage of lapw0; exchange
-                                    and correlation, and with them CASE.vsp and CASE.vns, are not available yet)
+  wienx lapw0 CASE                  potential from the density, for calculations without spin polarization:
+                                    Coulomb potential, exchange and correlation (LDA, PBE, PBEsol),
+                                    electric field gradients, the density integral of the total energy
                                     reads CASE.struct, CASE.clmsum, CASE.in0, CASE.inm
-                                    writes CASE.vcoul, as lapw0 does with the option R2V";
+                                    writes CASE.vsp, CASE.vns, CASE.scf0, and CASE.vcoul, CASE.r2v,
+                                    CASE.vtotal (these three always, whether CASE.in0 says R2V or NR2V)
+                                    not available: spin polarization, other functionals, EECE/HYBR,
+                                    electric fields, stress, CASE.output0
+  wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -89,6 +94,7 @@ fn main() -> ExitCode {
         ["lcore", case, ref options @ ..] => programs::lcore(case, options),
         ["dstart", case, ref options @ ..] => programs::dstart(case, options),
         ["coulomb", case, ref options @ ..] => programs::coulomb(case, options),
+        ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

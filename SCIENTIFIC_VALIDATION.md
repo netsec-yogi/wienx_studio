@@ -46,6 +46,9 @@ Bit-for-bit comparison of output files; details and the list of inputs in
 | `dstart` | 110 cases (312 runs) | all density files (`clmsum`, `clmup`, `clmdn`, `clmsc`) and `in0_std` identical; reference rebuilt with `tau_mode` initialised and without vectorised math, see below |
 | Coulomb potential (`lapw0`, first stage) | 114 cases | 28.3 million numbers (moments, plane-wave coefficients, surface values, potential at every radial point) identical including the sign of zeros; `case.vcoul` byte-identical. Reference on one thread, `charge.f` without OpenMP, see below |
 | Exchange-correlation in the spheres (`lapw0`, `xcpot1`) | 90 cases | 8.6 million numbers (potential and energy density of every harmonic at every radial point, number of directions, fit deviation) identical including the sign of zeros. LDA, PBE, PBEsol; no spin polarization. Reference on one thread, `omp simd` sums of `xcpot1.f` and `srolyl.f` compiled as written |
+| Exchange-correlation between the spheres (`lapw0`, `xcpot3`) | 62 dense cases, 4 with vacuum | Star coefficients of potential and energy density within 1e-11 of the largest coefficient; largest difference 8.4e-13 (dense), 3.9e-13 (vacuum). Tolerance, not identity: Fourier transforms (D-019) |
+| Files of `wienx lapw0` (`vcoul`, `r2v`, `vtotal`, `vsp`, `vns`, `scf0`) | 72 dense cases (4 on self-consistent densities), 4 with vacuum | `vcoul` and `vsp` byte-identical; in `r2v`, `vtotal`, `vns` the spheres identical as printed (13 digits), plane-wave lists within 1e-11 of the largest coefficient (largest difference 9.7e-13); `scf0` identical except a unit of the last digit in numbers summed from plane waves. The `scf0` files held 107 electric field gradients, 104 force lines and 38 low-density averages |
+| Energy integrals (`lapw0`, `energy`, `rean3`) | 89 dense cases, 4 with vacuum | `:DEN` and the interstitial integral in all cases, `:INTRV` and `:EXC` in the 32 runs with `KXC`, the background correction in 6 charged cells: within 1e-11 relative (largest difference 8.7e-14; vacuum 2.7e-14) |
 
 `dstart`: the stock gfortran build of the original is not a usable reference (an uninitialised variable sends it
 down the wrong branch, and vectorised `exp`/`sin` change the last digits). `validation/compare_dstart.py` therefore
@@ -56,6 +59,22 @@ compares the silicon density with a stored file from that reference.
 ## Levels 5 and 6
 
 Not applicable yet: nothing runs in parallel, and only one environment has been used.
+
+Exchange-correlation between the spheres, potential files and energy: `validation/compare_mesh.py`,
+`compare_potential.py` and `compare_energy.py`. The first and the last read 17-digit dumps of the instrumented
+copy (after `xcpot3` and after `ENERGY`), the second compares the files the original writes with the option
+`R2V`. Cases: the reference SCF cases, real crystals of every lattice type, synthetic low-symmetry and
+space-group structures, an atom in a box and a layer with vacuum (which exercise the low-density average);
+variants with LDA and PBEsol, meshes chosen by the program and other enhancement factors, the `KXC` components,
+cells charged with 0.3 electrons, and the self-consistent densities of the two reference SCF runs. Why a tolerance: the original transforms with FFTW and inverts the matrix of
+its gradient fit with LAPACK, so its last digits cannot be reproduced by other transforms (D-019); the
+tolerance is 1e-11 relative, the measured differences are a factor of ten or more below it. Independent of the
+original: unit tests check that the gradient fit recovers a quadratic exactly for the 27-point and the
+hexagonal 21-point stencil, that a uniform density gives the functional in the constant term only, that the
+step function is zero in a sphere and one outside and that its product with a constant returns its own
+coefficients, the energy routine against integrals written out by hand, and the eigenvalue routine of the field gradient
+against `A v = λ v` for symmetric matrices. Regression test: `tests/silicon.rs`
+against `validation/golden/lapw0_si.mesh`, `.vsp`, `.vns`, `.scf0` and the energies printed by the original.
 
 Exchange-correlation in the spheres: `validation/compare_xc.py` uses the same instrumented copy, which prints at
 the end of `xcpot1` the fitted potential and energy density (17 digits). Cases: the reference SCF cases, real
