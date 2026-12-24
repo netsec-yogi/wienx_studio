@@ -77,7 +77,10 @@ fn errors_name_the_line() {
 
 #[test]
 fn bundled_examples_round_trip() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../wien2k-src/example_struct_files");
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../wien2k-src/example_struct_files"
+    );
     let Ok(entries) = std::fs::read_dir(dir) else {
         eprintln!("SKIPPED: {dir} not found");
         return;

@@ -1,0 +1,404 @@
+//! Application services of WienX.
+//!
+//! [`App::handle`] is the single entry point: it takes a method, a path and a JSON body and
+//! returns a status and a JSON body, exactly as described in `API_CONTRACTS.md`. The desktop shell
+//! calls it through one Tauri command and the optional server through HTTP, so both behave the
+//! same and no scientific logic lives in either.
+
+mod features;
+mod verification;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Mutex;
+use wienx_project::{Settings, Store, Update};
+use wienx_resource::Monitor;
+use wienx_structure::{cif, edit, symmetry, validate, wien2k, CellParameters, Lattice, Structure};
+
+pub use features::{Feature, FEATURES};
+pub use verification::{run as run_verification, Test, Verification};
+
+/// Version of the application.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Status and body of an answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Response {
+    /// HTTP-style status code.
+    pub status: u16,
+    /// JSON body.
+    pub body: Value,
+}
+
+/// A failure with its contract code.
+#[derive(Debug)]
+struct Failure {
+    status: u16,
+    code: &'static str,
+    message: String,
+    details: Value,
+}
+
+impl Failure {
+    fn new(status: u16, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+            details: Value::Null,
+        }
+    }
+    fn bad(message: impl Into<String>) -> Self {
+        Self::new(400, "bad_request", message)
+    }
+    fn not_found(what: impl Into<String>) -> Self {
+        Self::new(404, "not_found", what)
+    }
+}
+
+impl From<wienx_project::Error> for Failure {
+    fn from(e: wienx_project::Error) -> Self {
+        use wienx_project::Error as E;
+        match &e {
+            E::NotFound(_) => Self::new(404, "not_found", e.to_string()),
+            E::Invalid(_) => Self::bad(e.to_string()),
+            E::Damaged(_) | E::Io { .. } | E::Database(_) => Self::new(500, "storage", e.to_string()),
+        }
+    }
+}
+
+impl From<wienx_structure::Error> for Failure {
+    fn from(e: wienx_structure::Error) -> Self {
+        match &e {
+            wienx_structure::Error::Unsupported(_) => Self::new(422, "unsupported", e.to_string()),
+            _ => Self::bad(e.to_string()),
+        }
+    }
+}
+
+type Outcome = Result<(u16, Value), Failure>;
+
+fn to_json<T: serde::Serialize>(value: &T) -> Result<Value, Failure> {
+    serde_json::to_value(value)
+        .map_err(|e| Failure::new(500, "internal", format!("the answer could not be encoded: {e}")))
+}
+
+fn ok<T: serde::Serialize>(value: &T) -> Outcome {
+    Ok((200, to_json(value)?))
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(body: &Value, what: &str) -> Result<T, Failure> {
+    T::deserialize(body).map_err(|e| Failure::bad(format!("the request body is not a valid {what}: {e}")))
+}
+
+#[derive(Deserialize)]
+struct NewProject {
+    name: String,
+    #[serde(default)]
+    material: String,
+    #[serde(default)]
+    description: String,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct EditRequest {
+    structure: Structure,
+    operation: edit::Operation,
+}
+
+#[derive(Deserialize)]
+struct ImportRequest {
+    format: String,
+    #[serde(default)]
+    filename: String,
+    content: String,
+}
+
+#[derive(Deserialize)]
+struct ExportRequest {
+    structure: Structure,
+    format: String,
+}
+
+#[derive(Deserialize)]
+struct SymmetryRequest {
+    structure: Structure,
+    tolerance: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct NewStructure {
+    name: String,
+    cell: CellParameters,
+}
+
+/// Largest accepted size of an imported file.
+pub const IMPORT_LIMIT: usize = 32 << 20;
+
+fn checked(structure: &Structure) -> Result<Value, Failure> {
+    Ok(json!({ "structure": to_json(structure)?, "report": to_json(&validate(structure))? }))
+}
+
+/// The application: storage, measurement state and the last verification run.
+#[derive(Debug)]
+pub struct App {
+    store: Store,
+    monitor: Monitor,
+    verification: Mutex<Option<Verification>>,
+}
+
+impl App {
+    /// Open the application on a data directory, creating it if needed.
+    ///
+    /// # Errors
+    /// If the directory or its database cannot be used.
+    pub fn open(home: &Path) -> wienx_project::Result<Self> {
+        Ok(Self {
+            store: Store::open(home)?,
+            monitor: Monitor::new(),
+            verification: Mutex::new(None),
+        })
+    }
+
+    /// Default data directory: `$WIENX_HOME`, else `$XDG_DATA_HOME/wienx`, else `~/.local/share/wienx`.
+    pub fn default_home() -> std::path::PathBuf {
+        let var = |name: &str| {
+            std::env::var_os(name)
+                .filter(|v| !v.is_empty())
+                .map(std::path::PathBuf::from)
+        };
+        var("WIENX_HOME")
+            .or_else(|| var("XDG_DATA_HOME").map(|d| d.join("wienx")))
+            .or_else(|| var("HOME").map(|h| h.join(".local/share/wienx")))
+            .unwrap_or_else(|| std::path::PathBuf::from("wienx-data"))
+    }
+
+    /// Answer one request. Never panics on bad input; every failure becomes an error body.
+    pub fn handle(&self, method: &str, path: &str, body: &Value) -> Response {
+        let segments: Vec<&str> = path
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .collect();
+        match self.route(&method.to_ascii_uppercase(), &segments, body) {
+            Ok((status, body)) => Response { status, body },
+            Err(f) => {
+                if f.status >= 500 {
+                    tracing::error!(method, path, code = f.code, "{}", f.message);
+                } else {
+                    tracing::debug!(method, path, code = f.code, "{}", f.message);
+                }
+                Response {
+                    status: f.status,
+                    body: json!({ "error": { "code": f.code, "message": f.message, "details": f.details } }),
+                }
+            }
+        }
+    }
+
+    fn route(&self, method: &str, path: &[&str], body: &Value) -> Outcome {
+        match (method, path) {
+            ("GET", ["system", "health"]) => {
+                ok(&json!({ "status": "ok", "version": VERSION, "data_dir": self.store.home().display().to_string() }))
+            }
+            ("GET", ["system", "resources"]) => self.resources(),
+            ("GET", ["system", "verification"]) => ok(&*self.last_verification()?),
+            ("POST", ["system", "verification", "run"]) => {
+                let result = verification::run();
+                tracing::info!(
+                    passed = result.tests.iter().filter(|t| t.status == "passed").count(),
+                    total = result.tests.len(),
+                    "numerical verification"
+                );
+                *self.last_verification()? = Some(result.clone());
+                ok(&result)
+            }
+            ("GET", ["features"]) => ok(&FEATURES.as_slice()),
+            ("GET", ["elements"]) => ok(&wienx_structure::elements::ELEMENTS.as_slice()),
+            ("GET", ["settings"]) => ok(&self.store.settings()?),
+            ("PUT", ["settings"]) => {
+                let settings: Settings = parse(body, "Settings object")?;
+                self.store.save_settings(&settings)?;
+                ok(&settings)
+            }
+            ("GET", ["projects"]) => ok(&self.store.list()?),
+            ("POST", ["projects"]) => {
+                let new: NewProject = parse(body, "project description")?;
+                let project = self.store.create(&new.name, &new.material, &new.description)?;
+                tracing::info!(id = %project.id, "project created");
+                Ok((201, to_json(&project)?))
+            }
+            ("GET", ["projects", id]) => ok(&self.store.get(id)?),
+            ("PATCH", ["projects", id]) => {
+                let update: Update = parse(body, "project update")?;
+                ok(&self.store.update(id, &update)?)
+            }
+            ("DELETE", ["projects", id]) => {
+                let to = self.store.delete(id)?;
+                tracing::info!(id, to = %to.display(), "project moved to trash");
+                ok(&json!({ "trashed_to": to.display().to_string() }))
+            }
+            ("POST", ["projects", id, "duplicate"]) => {
+                let named: Named = parse(body, "object with a name")?;
+                Ok((201, to_json(&self.store.duplicate(id, &named.name)?)?))
+            }
+            ("GET", ["projects", id, "structure"]) => match self.store.load_structure(id)? {
+                Some(s) => Ok((200, checked(&s)?)),
+                None => Err(Failure::not_found("the project has no structure yet")),
+            },
+            ("PUT", ["projects", id, "structure"]) => {
+                let structure: Structure = parse(body, "Structure")?;
+                let report = validate(&structure);
+                if !report.valid {
+                    return Err(Failure {
+                        status: 422,
+                        code: "invalid_structure",
+                        message: "the structure has errors and was not saved".into(),
+                        details: to_json(&report)?,
+                    });
+                }
+                let formula = report.summary.as_ref().map(|s| s.formula.clone()).unwrap_or_default();
+                self.store.save_structure(id, &structure, &formula)?;
+                tracing::info!(id, sites = structure.sites.len(), "structure saved");
+                Ok((
+                    200,
+                    json!({ "structure": to_json(&structure)?, "report": to_json(&report)? }),
+                ))
+            }
+            ("POST", ["structures", "validate"]) => ok(&validate(&parse::<Structure>(body, "Structure")?)),
+            ("POST", ["structures", "edit"]) => {
+                let request: EditRequest = parse(body, "edit request")?;
+                Ok((200, checked(&edit::apply(&request.structure, &request.operation)?)?))
+            }
+            ("POST", ["structures", "new"]) => {
+                let new: NewStructure = parse(body, "new-structure request")?;
+                let structure = Structure {
+                    name: new.name.trim().to_string(),
+                    lattice: Lattice {
+                        vectors: new.cell.vectors()?,
+                    },
+                    sites: Vec::new(),
+                };
+                Ok((200, checked(&structure)?))
+            }
+            ("POST", ["structures", "import"]) => {
+                let request: ImportRequest = parse(body, "import request")?;
+                if request.content.len() > IMPORT_LIMIT {
+                    return Err(Failure::bad(format!(
+                        "the file has {} bytes; the limit is {IMPORT_LIMIT}",
+                        request.content.len()
+                    )));
+                }
+                let mut import = match request.format.as_str() {
+                    "cif" => cif::read(&request.content)?,
+                    "wien2k-struct" => wien2k::read_struct(&request.content)?,
+                    other => {
+                        return Err(Failure::new(
+                            422,
+                            "unsupported",
+                            format!("format \"{other}\" is not supported; use \"cif\" or \"wien2k-struct\""),
+                        ))
+                    }
+                };
+                if import.structure.name.is_empty() {
+                    import.structure.name = Path::new(&request.filename)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("structure")
+                        .to_string();
+                }
+                ok(
+                    &json!({ "structure": to_json(&import.structure)?, "report": to_json(&validate(&import.structure))?, "notes": import.notes }),
+                )
+            }
+            ("POST", ["structures", "export"]) => {
+                let request: ExportRequest = parse(body, "export request")?;
+                if request.format != "cif" {
+                    return Err(Failure::new(
+                        422,
+                        "unsupported",
+                        format!("format \"{}\" is not supported for export; use \"cif\"", request.format),
+                    ));
+                }
+                let stem: String = request
+                    .structure
+                    .name
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                ok(
+                    &json!({ "filename": format!("{}.cif", if stem.is_empty() { "structure" } else { &stem }), "content": cif::write(&request.structure) }),
+                )
+            }
+            ("POST", ["structures", "symmetry"]) => {
+                let request: SymmetryRequest = parse(body, "symmetry request")?;
+                let tolerance = match request.tolerance {
+                    Some(t) => t,
+                    None => self.store.settings()?.symmetry_tolerance,
+                };
+                match symmetry::analyse(&request.structure, tolerance) {
+                    Ok(a) => ok(&a),
+                    Err(e @ symmetry::Refusal::TooLarge(_)) => Err(Failure::new(422, "unsupported", e.to_string())),
+                    Err(e @ symmetry::Refusal::Invalid) => Err(Failure::new(422, "invalid_structure", e.to_string())),
+                    Err(e) => Err(Failure::bad(e.to_string())),
+                }
+            }
+            (
+                _,
+                ["system", ..] | ["features"] | ["elements"] | ["settings"] | ["projects", ..] | ["structures", ..],
+            ) => Err(Failure::new(
+                405,
+                "bad_request",
+                format!("{method} is not available for /{}", path.join("/")),
+            )),
+            _ => Err(Failure::not_found(format!(
+                "/{} is not part of the API",
+                path.join("/")
+            ))),
+        }
+    }
+
+    fn last_verification(&self) -> Result<std::sync::MutexGuard<'_, Option<Verification>>, Failure> {
+        self.verification.lock().map_err(|_| {
+            Failure::new(
+                500,
+                "internal",
+                "the verification record is unusable after an earlier failure",
+            )
+        })
+    }
+
+    fn resources(&self) -> Outcome {
+        let disks: Vec<_> = [
+            ("projects", self.store.projects_dir()),
+            ("temporary files", std::env::temp_dir()),
+        ]
+        .iter()
+        .filter_map(|(purpose, path)| wienx_resource::disk(purpose, path))
+        .collect();
+        ok(&json!({
+            "cpu": wienx_resource::cpu(),
+            "memory": wienx_resource::memory(),
+            "numa": wienx_resource::numa(),
+            "disks": disks,
+            "gpus": wienx_resource::gpus(),
+            "libraries": wienx_resource::libraries(),
+            "usage": self.monitor.usage(),
+            "measured_at": wienx_project::now(),
+        }))
+    }
+}

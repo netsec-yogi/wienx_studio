@@ -5,7 +5,10 @@ use wienx_geometry::neighbours::{analyse, angle, Options};
 use wienx_geometry::Lattice;
 
 fn silicon() -> Structure {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../validation/reference/si/si.struct");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../validation/reference/si/si.struct"
+    );
     std::fs::read_to_string(path).unwrap().parse().unwrap()
 }
 

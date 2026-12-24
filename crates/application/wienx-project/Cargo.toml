@@ -1,0 +1,20 @@
+[package]
+name = "wienx-project"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Projects, settings and their storage for WienX"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+wienx-structure.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.10"
+time = { version = "0.3", features = ["formatting"] }
+uuid = { version = "1", features = ["v4"] }

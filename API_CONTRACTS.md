@@ -1,0 +1,133 @@
+# WienX application API contract (v1)
+
+One contract, two transports:
+
+- **Desktop (Tauri):** `invoke("api_request", { method, path, body })` returns `{ status, body }`.
+- **Server (Axum, optional, binds 127.0.0.1 by default):** `METHOD /api/v1{path}` with a JSON body.
+
+Both call the same Rust function, `wienx_api::App::handle(method, path, body)`. Paths below omit the
+`/api/v1` prefix. All field names are `snake_case`. Times are RFC 3339 UTC strings. Lengths are in
+ångström, angles in degrees, unless a field name says otherwise.
+
+Errors: status >= 400 and body
+
+```json
+{ "error": { "code": "not_found", "message": "what failed, in plain words", "details": null } }
+```
+
+Codes: `bad_request`, `not_found`, `conflict`, `invalid_structure`, `unsupported`, `storage`, `internal`.
+
+## Types
+
+```text
+Structure      { name: string,
+                 lattice: { vectors: [[f64;3];3] },        rows a, b, c in Cartesian ångström
+                 sites: [Site] }
+Site           { label: string, element: string, fractional: [f64;3] }
+CellParameters { a, b, c, alpha, beta, gamma: f64 }
+
+Issue          { severity: "error" | "warning" | "info", code: string, message: string,
+                 explanation: string, sites: [int] }        indices into Structure.sites
+Report         { valid: bool,                               false when any issue has severity "error"
+                 issues: [Issue],
+                 summary: null | {
+                   formula: string, site_count: int,
+                   species: [{ element, atomic_number: int, count: int }],
+                   cell: CellParameters, volume: f64 (Å^3), density: f64 | null (g/cm^3),
+                   min_distance: null | { value: f64, sites: [int, int] } },
+                 sites: [{ atomic_number: int | null, cartesian: [f64;3] }] }
+                 summary is null when the lattice itself is invalid.
+
+Checked        { structure: Structure, report: Report }
+
+SymmetryReport { tolerance: f64 (Å), operation_count: int, point_group_order: int,
+                 translation_count: int,                    pure lattice translations inside the cell (1 = primitive)
+                 centrosymmetric: bool,
+                 operations: [{ rotation: [[int;3];3], translation: [f64;3], xyz: string }],
+                 orbits: [[int]],                           sets of symmetry-equivalent site indices
+                 notes: [string] }
+
+Project        { id: string, name: string, material: string, description: string, path: string,
+                 created_at: string, modified_at: string, archived: bool,
+                 has_structure: bool, formula: string | null, site_count: int | null,
+                 calculation_count: int }
+
+Element        { atomic_number: int, symbol: string, name: string, mass: f64 (u),
+                 covalent_radius: f64 | null (Å) }
+
+Settings       { theme: "system" | "light" | "dark",
+                 density: "standard" | "comfortable" | "compact",
+                 execution_profile: "safe" | "balanced" | "performance" | "custom",
+                 thread_budget: int | null, memory_limit_bytes: int | null,
+                 symmetry_tolerance: f64 (Å), onboarding_done: bool }
+
+Resources      { cpu: { vendor, model, architecture: string, sockets, physical_cores, logical_cores: int,
+                        simd: [string], frequency_mhz: f64 | null },
+                 memory: { total_bytes, available_bytes, swap_total_bytes, swap_free_bytes: int,
+                           limit_bytes: int | null },       limit_bytes = cgroup limit when one applies
+                 numa: [{ id: int, cpus: string, memory_total_bytes: int | null }],
+                 disks: [{ purpose: string, path: string, total_bytes, available_bytes: int }],
+                 gpus: [{ name: string }],
+                 libraries: [{ name: string, found: bool, detail: string }],
+                 usage: { cpu_percent: f64 | null, per_core_percent: [f64], load_average: [f64;3],
+                          process_rss_bytes: int, process_threads: int },
+                 measured_at: string }
+                 usage.cpu_percent is the system-wide average since the previous call (null on the first).
+
+Verification   { backend: string, started_at: string, duration_ms: f64,
+                 tests: [{ id, name, description, quantity: string,
+                           status: "passed" | "failed", measured: f64, tolerance: f64 }] }
+
+Feature        { id, area, name: string,
+                 status: "planned" | "in_development" | "implemented" | "implemented_not_validated"
+                       | "experimental" | "validated" | "production" | "unsupported",
+                 interface: "gui" | "cli" | "none", note: string }
+```
+
+## Operations
+
+| Method | Path | Request body | Response body |
+|---|---|---|---|
+| GET | `/system/health` | – | `{ status: "ok", version: string, data_dir: string }` |
+| GET | `/system/resources` | – | `Resources` |
+| GET | `/system/verification` | – | `Verification` or `null` when not yet run in this session |
+| POST | `/system/verification/run` | – | `Verification` |
+| GET | `/features` | – | `[Feature]` |
+| GET | `/elements` | – | `[Element]` |
+| GET | `/settings` | – | `Settings` |
+| PUT | `/settings` | `Settings` | `Settings` |
+| GET | `/projects` | – | `[Project]` (archived included) |
+| POST | `/projects` | `{ name, material?, description? }` | `Project` (201) |
+| GET | `/projects/{id}` | – | `Project` |
+| PATCH | `/projects/{id}` | any of `{ name, material, description, archived }` | `Project` |
+| DELETE | `/projects/{id}` | – | `{ trashed_to: string }`; the folder is moved to the trash folder, not erased |
+| POST | `/projects/{id}/duplicate` | `{ name }` | `Project` (201) |
+| GET | `/projects/{id}/structure` | – | `Checked`, or 404 `not_found` when the project has none |
+| PUT | `/projects/{id}/structure` | `Structure` | `Checked`; 422 `invalid_structure` (details = `Report`) when it has errors |
+| POST | `/structures/validate` | `Structure` | `Report` |
+| POST | `/structures/edit` | `{ structure: Structure, operation: Operation }` | `Checked` |
+| POST | `/structures/import` | `{ format: "cif" \| "wien2k-struct", filename: string, content: string }` | `{ structure, report, notes: [string] }` |
+| POST | `/structures/export` | `{ structure: Structure, format: "cif" }` | `{ filename: string, content: string }` |
+| POST | `/structures/symmetry` | `{ structure: Structure, tolerance?: f64 }` | `SymmetryReport` |
+| POST | `/structures/new` | `{ name, cell: CellParameters }` | `Checked` (empty cell) |
+
+`Operation` is tagged by `type`:
+
+```text
+{ type: "set_cell_parameters", cell: CellParameters }             fractional coordinates are kept
+{ type: "set_lattice_vectors", vectors: [[f64;3];3], keep: "fractional" | "cartesian" }
+{ type: "add_site", element: string, label?: string, fractional: [f64;3] }
+{ type: "remove_site", index: int }
+{ type: "move_site", index: int, fractional?: [f64;3], cartesian?: [f64;3] }   exactly one of the two
+{ type: "set_element", index: int, element: string }
+{ type: "set_label", index: int, label: string }
+{ type: "rename", name: string }
+{ type: "supercell", repeat: [int;3] }
+{ type: "wrap" }                                                   bring all fractional coordinates into [0,1)
+```
+
+`/structures/edit` applies the operation and returns the new structure with its report; an operation
+that cannot be applied (index out of range, unknown element, singular lattice) gives 400 `bad_request`.
+It never refuses a structure merely because the result has validation errors: these are in the report.
+
+There are no job, calculation or result endpoints yet. They are added when the engine behind them exists.

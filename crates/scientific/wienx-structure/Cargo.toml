@@ -1,0 +1,19 @@
+[package]
+name = "wienx-structure"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Crystal structure model, validation, editing, CIF and symmetry operations for WienX"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+wienx-core.workspace = true
+wienx-crystal.workspace = true
+wienx-geometry.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

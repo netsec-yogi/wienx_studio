@@ -1,0 +1,23 @@
+[package]
+name = "wienx-api"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Application services of WienX behind one transport-neutral request function"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+wienx-atomic.workspace = true
+wienx-linear-algebra.workspace = true
+wienx-math.workspace = true
+wienx-project.workspace = true
+wienx-resource.workspace = true
+wienx-structure.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

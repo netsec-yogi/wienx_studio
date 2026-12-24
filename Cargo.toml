@@ -10,6 +10,16 @@ description = "WienX: Rust electronic-structure platform (private; see docs/EXTE
 
 [workspace.dependencies]
 num-complex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = "0.8"
+wienx-structure = { path = "crates/scientific/wienx-structure" }
+wienx-linear-algebra = { path = "crates/numerical/wienx-linear-algebra" }
+wienx-resource = { path = "crates/runtime/wienx-resource" }
+wienx-project = { path = "crates/application/wienx-project" }
+wienx-api = { path = "crates/interfaces/wienx-api" }
+tracing = "0.1"
 wienx-core = { path = "crates/core/wienx-core" }
 wienx-math = { path = "crates/core/wienx-math" }
 wienx-crystal = { path = "crates/scientific/wienx-crystal" }

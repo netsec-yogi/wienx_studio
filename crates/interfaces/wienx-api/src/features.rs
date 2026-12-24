@@ -1,0 +1,79 @@
+//! What WienX can and cannot do yet. Shown in the application so that nothing is implied.
+
+use serde::Serialize;
+
+/// One capability with its status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Feature {
+    /// Stable identifier.
+    pub id: &'static str,
+    /// Area of the product.
+    pub area: &'static str,
+    /// Name.
+    pub name: &'static str,
+    /// `planned`, `in_development`, `implemented`, `implemented_not_validated`, `experimental`,
+    /// `validated`, `production` or `unsupported`.
+    pub status: &'static str,
+    /// Where it can be used: `gui`, `cli` or `none`.
+    pub interface: &'static str,
+    /// Conditions and limits.
+    pub note: &'static str,
+}
+
+const fn f(
+    id: &'static str,
+    area: &'static str,
+    name: &'static str,
+    status: &'static str,
+    interface: &'static str,
+    note: &'static str,
+) -> Feature {
+    Feature {
+        id,
+        area,
+        name,
+        status,
+        interface,
+        note,
+    }
+}
+
+const BITWISE: &str =
+    "Output files identical to WIEN2k 24.1 (gfortran build) on the inputs listed in docs/RUST_MIGRATION_ROADMAP.md.";
+
+/// The feature list. `docs/FEATURE_MATRIX.md` explains the statuses.
+pub const FEATURES: [Feature; 33] = [
+    f("app.projects", "Application", "Projects: create, rename, duplicate, archive, trash", "implemented", "gui", "SQLite index plus one folder per project."),
+    f("app.hardware", "Application", "Hardware detection and live resource monitor", "implemented", "gui", "Linux /proc and /sys. GPUs are listed, not used."),
+    f("app.verification", "Application", "Numerical verification run", "implemented", "gui", "Linear-algebra identities, Dirac energies of hydrogen-like ions, spherical-harmonics sum rule."),
+    f("app.desktop", "Application", "Desktop window (Tauri)", "in_development", "none", "Needs the system WebKitGTK packages; until then the interface is served by wienx-server to a browser."),
+    f("app.jobs", "Application", "Job manager, checkpoints and restart", "planned", "none", "Needs the SCF engine."),
+    f("app.hdf5", "Application", "HDF5 storage of large arrays", "planned", "none", "No large arrays are produced yet."),
+    f("structure.model", "Structure", "Structure editing and validation", "implemented", "gui", "General P1 cell; lattice, sites, supercell, wrap; errors and warnings with explanations."),
+    f("structure.cif", "Structure", "CIF import and export", "implemented", "gui", "Import needs the symmetry operations listed in the file; a space-group name alone is refused. Partial occupancy is ignored with a note."),
+    f("structure.struct", "Structure", "WIEN2k struct import", "implemented", "gui", "Centring translations are applied. Sphere radii and radial meshes are not carried over."),
+    f("structure.symmetry", "Structure", "Symmetry operations from the structure", "implemented", "gui", "Direct search; group orders checked for diamond, zinc blende, hcp, fcc, quartz. No space-group name. Up to 600 sites."),
+    f("structure.spacegroup-tables", "Structure", "Space-group tables and names", "planned", "none", ""),
+    f("engine.nn", "Engine", "Neighbour distances and sphere overlap (nn)", "validated", "cli", BITWISE),
+    f("engine.symmetry", "Engine", "Space-group and site symmetry for struct files (symmetry)", "validated", "cli", BITWISE),
+    f("engine.kgen", "Engine", "k-mesh generation (kgen)", "validated", "cli", BITWISE),
+    f("engine.lstart", "Engine", "Free-atom densities and input templates (lstart)", "validated", "cli", "Output files identical to WIEN2k 24.1 for H to Lr with LDA, PBE, WC, PBEsol; kinetic-energy densities after correcting one index error of the original."),
+    f("engine.lcore", "Engine", "Core states in the crystal potential (lcore)", "validated", "cli", "Output files identical to WIEN2k 24.1 on 517 runs. Core stress tensor not implemented."),
+    f("engine.dstart", "Engine", "Starting density from atomic densities (dstart)", "planned", "none", "Next engine step."),
+    f("engine.lapw0", "Engine", "Potential from the density (lapw0)", "planned", "none", ""),
+    f("engine.lapw1", "Engine", "LAPW/APW+lo Hamiltonian, overlap and eigenvalues (lapw1)", "planned", "none", ""),
+    f("engine.lapw2", "Engine", "Valence density and Fermi energy (lapw2)", "planned", "none", ""),
+    f("engine.mixer", "Engine", "Density mixing", "planned", "none", ""),
+    f("engine.scf", "Engine", "Self-consistent field cycle and total energy", "planned", "none", "Needs dstart, lapw0, lapw1, lapw2, lcore and mixer."),
+    f("engine.forces", "Engine", "Forces and structure optimisation", "planned", "none", ""),
+    f("engine.spin", "Engine", "Spin-polarised calculations", "planned", "none", "lstart and lcore already handle both spins."),
+    f("engine.so", "Engine", "Spin-orbit coupling (lapwso)", "planned", "none", ""),
+    f("engine.bands", "Engine", "Band structure", "planned", "none", ""),
+    f("engine.dos", "Engine", "Density of states", "planned", "none", ""),
+    f("engine.optic", "Engine", "Optical properties", "planned", "none", ""),
+    f("engine.efg", "Engine", "Electric field gradients", "planned", "none", ""),
+    f("numerics.reference", "Numerics", "Reference linear-algebra backend (pure Rust)", "implemented", "gui", "Jacobi eigensolver, Cholesky, LU. Correct but O(n³) with a large constant; for verification, not production."),
+    f("numerics.lapack", "Numerics", "LAPACK / OpenBLAS backend", "planned", "none", "Needed before lapw1."),
+    f("numerics.fft", "Numerics", "FFT backend", "planned", "none", "Needed for lapw0 and lapw2."),
+    f("runtime.mpi", "Runtime", "MPI, Slurm and GPU execution", "planned", "none", "After the single-node engine is validated."),
+];

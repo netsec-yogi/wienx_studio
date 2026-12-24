@@ -1,0 +1,13 @@
+[package]
+name = "wienx-resource"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Hardware discovery and live resource measurement for WienX (Linux)"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+rustix = { version = "1", features = ["fs"] }
