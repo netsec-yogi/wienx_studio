@@ -1,26 +1,65 @@
-# WIEN2k in Rust
+# WienX
 
-Early stage. Basic mathematics, the outward radial solver, `case.struct` handling and the programs `nn`, `symmetry`, `kgen`, `lstart` and `lcore` (without its stress tensor) exist. It cannot run a calculation yet. See [docs/RUST_MIGRATION_ROADMAP.md](docs/RUST_MIGRATION_ROADMAP.md) for status.
+A Rust electronic-structure platform with the scientific scope of WIEN2k (LAPW/APW+lo) as its goal, and
+WienX Studio as its interface. The permanent instructions for the project are in [MASTER_PROMPT.md](MASTER_PROMPT.md).
 
-This code derives from WIEN2k under permission from its authors. Keep it private unless that permission says otherwise.
+**Status: v0.1 in progress.** WienX cannot run a DFT calculation yet. What exists:
+
+- the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
+  search, hardware detection, a numerical verification run, one API for desktop and server;
+- the first engine programs, each giving the same output files as WIEN2k 24.1: `nn`, `symmetry`, `kgen`,
+  `lstart`, `lcore` (command line only).
+
+[STATUS.md](STATUS.md) says what is done and how it was checked; [FEATURE_MATRIX.md](FEATURE_MATRIX.md) lists
+every capability with its status.
+
+This code derives in part from WIEN2k under permission from its authors, as stated by the project owner. Keep
+it private: no public repository, no distribution, until written permission covers that
+([DECISIONS.md](DECISIONS.md), D-002).
+
+## Run the application
+
+```
+cargo build --release
+(cd frontend && npm install && npm run build)
+target/release/wienx-desktop                             # the desktop window
+target/release/wienx-server --frontend frontend/dist     # or: a browser at http://127.0.0.1:7878
+tools/package.sh                                         # Debian package in target/release/bundle/deb
+tools/check.sh                                           # every quality gate
+```
+
+The desktop window opens no network port. The server listens on the loopback interface only. Data goes to
+`$WIENX_HOME`, by default `~/.local/share/wienx`. Building needs the packages listed in DECISIONS.md, D-013.
+
+## Layout
+
+| Folder | Content |
+|---|---|
+| `apps/` | `wienx-desktop` (Tauri window), `wienx-server` (local HTTP service), `wienx-cli` (engine programs) |
+| `crates/core`, `crates/numerical` | constants, Fortran-compatible I/O, special functions, radial meshes; linear-algebra contract |
+| `crates/scientific` | structure model, symmetry, k-meshes, atomic solvers, exchange-correlation |
+| `crates/runtime`, `crates/application`, `crates/interfaces` | hardware, project storage, the application API |
+| `frontend/` | WienX Studio (React, TypeScript) |
+| `validation/` | comparisons with the original WIEN2k programs |
+| `.reference/` | the original WIEN2k built with gfortran, for comparisons (not in git) |
 
 ## Build and test
 
 ```
 cargo test --workspace
-cargo run --bin wien2k -- struct check FILE.struct
+cargo run --bin wienx -- struct check FILE.struct
 ```
 
-## Programs
+## Engine programs
 
-Each command reads and writes the files of a case, like the program it replaces. Options are given on the command line instead of being asked for. Run `wien2k` without arguments for the full list.
+Each command reads and writes the files of a case, like the program it replaces. Options are given on the command line instead of being asked for. Run `wienx` without arguments for the full list.
 
 ```
-wien2k nn CASE                    # x nn
-wien2k symmetry CASE              # x symmetry
-wien2k kgen CASE -n 1000 -shift   # x kgen
-wien2k lstart CASE -xc PBE -ecut -6   # x lstart
-wien2k lcore CASE [-up|-dn]       # x lcore
+wienx nn CASE                    # x nn
+wienx symmetry CASE              # x symmetry
+wienx kgen CASE -n 1000 -shift   # x kgen
+wienx lstart CASE -xc PBE -ecut -6   # x lstart
+wienx lcore CASE [-up|-dn]       # x lcore
 ```
 
 The exit code is 0 if all is well, 1 if the result needs attention (atoms regrouped, inconsistent symmetry) and 2 for unusable input. The `x` and `init_lapw` scripts do not call these commands yet.
@@ -36,4 +75,4 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/make_structs.py DIR` | Writes about 500 test structures covering all point groups and lattice types |
 | `validation/run_reference_case.sh` | Runs a full SCF with the original programs |
 
-They need `../wien2k-src` (unpacked source) and all but the first and `make_structs.py` need `../wien2k-ref` (original programs built with gfortran by `build_reference.sh`).
+They need `../wien2k-src` (unpacked source) and all but the first and `make_structs.py` need `../wienx/.reference` (original programs built with gfortran by `build_reference.sh`).

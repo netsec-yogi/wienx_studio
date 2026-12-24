@@ -46,7 +46,7 @@ pub const FEATURES: [Feature; 33] = [
     f("app.projects", "Application", "Projects: create, rename, duplicate, archive, trash", "implemented", "gui", "SQLite index plus one folder per project."),
     f("app.hardware", "Application", "Hardware detection and live resource monitor", "implemented", "gui", "Linux /proc and /sys. GPUs are listed, not used."),
     f("app.verification", "Application", "Numerical verification run", "implemented", "gui", "Linear-algebra identities, Dirac energies of hydrogen-like ions, spherical-harmonics sum rule."),
-    f("app.desktop", "Application", "Desktop window (Tauri)", "in_development", "none", "Needs the system WebKitGTK packages; until then the interface is served by wienx-server to a browser."),
+    f("app.desktop", "Application", "Desktop window (Tauri)", "implemented", "gui", "Debian package for Ubuntu 24.04. Started and exercised on a virtual screen only; not yet tried on a physical display."),
     f("app.jobs", "Application", "Job manager, checkpoints and restart", "planned", "none", "Needs the SCF engine."),
     f("app.hdf5", "Application", "HDF5 storage of large arrays", "planned", "none", "No large arrays are produced yet."),
     f("structure.model", "Structure", "Structure editing and validation", "implemented", "gui", "General P1 cell; lattice, sites, supercell, wrap; errors and warnings with explanations."),

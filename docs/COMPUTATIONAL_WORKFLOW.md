@@ -75,7 +75,7 @@ The default limit is 40 iterations. With MSR1a, positions and density converge t
 
 ## 6. Reference build and runs
 
-`wien2k-ref/build_reference.sh` builds 17 packages, giving 20 programs, with gfortran. `validation/run_reference_case.sh` then runs a case from `init_lapw` to a converged SCF. Results are in the [roadmap](RUST_MIGRATION_ROADMAP.md).
+`wienx/.reference/build_reference.sh` builds 17 packages, giving 20 programs, with gfortran. `validation/run_reference_case.sh` then runs a case from `init_lapw` to a converged SCF. Results are in the [roadmap](RUST_MIGRATION_ROADMAP.md).
 
 What was needed beyond the supplied configuration:
 

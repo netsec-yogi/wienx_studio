@@ -1,0 +1,61 @@
+# WienX architecture
+
+Owner of this document: the architecture role. Shared interfaces change only here and in
+[API_CONTRACTS.md](API_CONTRACTS.md) first, then in code.
+
+## Layers and the crates that exist
+
+```
+WienX Studio (frontend/, React + TypeScript)          presentation only
+        │  one request function: method, path, JSON body → status, JSON body
+        ▼
+apps/wienx-server (HTTP, loopback)      apps/wienx-desktop (Tauri command; not built yet)
+        │                                         │
+        └──────────────► wienx-api ◄──────────────┘     interfaces: router, verification run, feature list
+                            │
+      ┌─────────────────────┼──────────────────────────┐
+wienx-project          wienx-resource            wienx-structure          application / runtime / scientific
+(SQLite, folders,      (/proc, /sys)             (model, validation, edit, CIF, symmetry search)
+ settings)                                             │
+                                              wienx-crystal, wienx-geometry      WIEN2k struct files, Bravais lattices
+                                                       │
+wienx-linear-algebra (contract + reference backend)    wienx-symmetry, wienx-electronic-structure,
+                                                       wienx-atomic, wienx-density-functional   engine programs
+                                                       │
+                                              wienx-math, wienx-core              numerics, constants, Fortran I/O
+```
+
+`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`) on the command line.
+
+## Rules
+
+1. **Dependencies point downwards only.** Scientific crates never depend on application, interface or
+   frontend code. `wienx-api` is the only crate the transports use.
+2. **The interface computes nothing scientific.** Validation, cell conversion, symmetry and every edit of a
+   structure are requests. The frontend may turn fractional into Cartesian coordinates for drawing.
+3. **One contract, two transports.** `App::handle` is the contract; the server and the desktop shell only pass
+   requests through, so they cannot drift apart.
+4. **Units are explicit.** The application layer uses ångström and degrees; the engine uses bohr, Rydberg and
+   the constants of WIEN2k 24.1 (`wienx_core::constants::legacy`) so results can be compared bit for bit.
+   Conversions happen in `wienx-structure::wien2k` and nowhere else.
+5. **Errors are values.** Library crates return typed errors (`thiserror`); nothing panics on bad input;
+   computational failures are never replaced by a default. `unsafe` is forbidden workspace-wide.
+6. **Numerical libraries sit behind `wienx_linear_algebra::Backend`.** A backend is accepted only if
+   `verify::run` passes for it.
+7. **Stored data is versioned and checked.** SQLite and project files carry a schema number; structure files
+   carry a SHA-256; writes are atomic (temporary file, flush, rename).
+8. **No network by default.** The server binds loopback only and rejects requests from other web origins.
+   Nothing is sent anywhere.
+
+## Engine programs and files
+
+The engine is being built program by program in the order of the WIEN2k SCF cycle, each reading and writing
+the original file formats so that it can be compared with, and exchanged for, the original. The design of
+that part is in [docs/SOFTWARE_ARCHITECTURE.md](docs/SOFTWARE_ARCHITECTURE.md) and
+[docs/COMPUTATIONAL_WORKFLOW.md](docs/COMPUTATIONAL_WORKFLOW.md). When the SCF cycle is complete, the
+calculation manager will drive these crates directly (no executables, no shell scripts) and store arrays in
+HDF5; the legacy formats remain as import and export.
+
+## Data directory
+
+See the module documentation of `wienx-project` for the layout of `$WIENX_HOME`.

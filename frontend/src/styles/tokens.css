@@ -1,0 +1,128 @@
+/* Design tokens. Themes are selected with data-theme on <html>, density with data-density. */
+:root {
+  --font-ui: "Inter", "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.6875rem;
+  --text-sm: 0.75rem;
+  --text-md: 0.8125rem;
+  --text-lg: 0.9375rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.375rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+
+  --header-height: 44px;
+  --statusbar-height: 26px;
+  --sidebar-width: 208px;
+  --sidebar-width-collapsed: 48px;
+  --control-height: 30px;
+  --row-height: 34px;
+  --panel-padding: var(--space-4);
+
+  --shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.28);
+}
+
+:root[data-density="comfortable"] {
+  --control-height: 34px;
+  --row-height: 40px;
+  --panel-padding: 20px;
+}
+
+:root[data-density="compact"] {
+  --control-height: 26px;
+  --row-height: 28px;
+  --panel-padding: var(--space-3);
+}
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #f3f4f6;
+  --bg-surface: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-sunken: #e9ebef;
+  --bg-hover: #e6e9ee;
+  --bg-chrome: #1f2733;
+  --fg-chrome: #e8ecf1;
+  --fg-chrome-muted: #a9b4c2;
+  --bg-chrome-hover: #2d3848;
+  --border: #d3d7de;
+  --border-strong: #a8afba;
+  --fg: #1a2029;
+  --fg-muted: #505a68;
+  --fg-faint: #5f6875;
+  --accent: #1f5fa8;
+  --accent-hover: #184d8a;
+  --accent-fg: #ffffff;
+  --accent-soft: #dce9f7;
+  --selection: #c9defa;
+  --focus: #0b62d6;
+  --success: #1c6e3d;
+  --success-soft: #dff1e5;
+  --warning: #8a5300;
+  --warning-soft: #fbeccd;
+  --error: #b3261e;
+  --error-soft: #fbe1df;
+  --info: #1f5fa8;
+  --info-soft: #dce9f7;
+  --neutral-soft: #e9ebef;
+  --running: #5a3ea8;
+  --running-soft: #e8e1f8;
+  --viewport-bg: #f7f8fa;
+  --viewport-line: #3a4452;
+  --viewport-grid: #aab2bd;
+  --chart-line: #1f5fa8;
+  --chart-line-2: #8a5300;
+  --chart-grid: #d3d7de;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #14181e;
+  --bg-surface: #1b2027;
+  --bg-raised: #222831;
+  --bg-sunken: #10141a;
+  --bg-hover: #2a313c;
+  --bg-chrome: #0f1318;
+  --fg-chrome: #dfe5ec;
+  --fg-chrome-muted: #98a3b2;
+  --bg-chrome-hover: #232a34;
+  --border: #323a46;
+  --border-strong: #515c6b;
+  --fg: #e3e8ee;
+  --fg-muted: #a8b2c0;
+  --fg-faint: #8a95a4;
+  --accent: #6aa9ec;
+  --accent-hover: #8bbdf2;
+  --accent-fg: #0c1622;
+  --accent-soft: #1d3350;
+  --selection: #26405f;
+  --focus: #8ec2ff;
+  --success: #6fcf97;
+  --success-soft: #173324;
+  --warning: #e5b25d;
+  --warning-soft: #3a2c10;
+  --error: #f08a82;
+  --error-soft: #401b18;
+  --info: #6aa9ec;
+  --info-soft: #1d3350;
+  --neutral-soft: #2a313c;
+  --running: #b39df0;
+  --running-soft: #2b2447;
+  --viewport-bg: #12161c;
+  --viewport-line: #c3ccd8;
+  --viewport-grid: #56606e;
+  --chart-line: #6aa9ec;
+  --chart-line-2: #e5b25d;
+  --chart-grid: #323a46;
+}

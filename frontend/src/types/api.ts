@@ -1,0 +1,268 @@
+// Mirrors wienx/API_CONTRACTS.md (v1). Field names are snake_case exactly as the
+// backend sends them. Lengths in ångström, angles in degrees, times RFC 3339 UTC.
+
+export type Vec3 = [number, number, number];
+export type Mat3 = [Vec3, Vec3, Vec3];
+
+export interface Lattice {
+  /** Rows a, b, c in Cartesian ångström. */
+  vectors: Mat3;
+}
+
+export interface Site {
+  label: string;
+  element: string;
+  fractional: Vec3;
+}
+
+export interface Structure {
+  name: string;
+  lattice: Lattice;
+  sites: Site[];
+}
+
+export interface CellParameters {
+  a: number;
+  b: number;
+  c: number;
+  alpha: number;
+  beta: number;
+  gamma: number;
+}
+
+export type Severity = "error" | "warning" | "info";
+
+export interface Issue {
+  severity: Severity;
+  code: string;
+  message: string;
+  explanation: string;
+  /** Indices into Structure.sites. */
+  sites: number[];
+}
+
+export interface SpeciesCount {
+  element: string;
+  atomic_number: number;
+  count: number;
+}
+
+export interface ReportSummary {
+  formula: string;
+  site_count: number;
+  species: SpeciesCount[];
+  cell: CellParameters;
+  /** Å^3 */
+  volume: number;
+  /** g/cm^3 */
+  density: number | null;
+  min_distance: null | { value: number; sites: [number, number] };
+}
+
+export interface ReportSite {
+  atomic_number: number | null;
+  cartesian: Vec3;
+}
+
+export interface Report {
+  valid: boolean;
+  issues: Issue[];
+  /** null when the lattice itself is invalid. */
+  summary: ReportSummary | null;
+  sites: ReportSite[];
+}
+
+export interface Checked {
+  structure: Structure;
+  report: Report;
+}
+
+export interface SymmetryOperation {
+  rotation: [[number, number, number], [number, number, number], [number, number, number]];
+  translation: Vec3;
+  xyz: string;
+}
+
+export interface SymmetryReport {
+  /** Å */
+  tolerance: number;
+  operation_count: number;
+  point_group_order: number;
+  /** Pure lattice translations inside the cell (1 = primitive). */
+  translation_count: number;
+  centrosymmetric: boolean;
+  operations: SymmetryOperation[];
+  /** Sets of symmetry-equivalent site indices. */
+  orbits: number[][];
+  notes: string[];
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  material: string;
+  description: string;
+  path: string;
+  created_at: string;
+  modified_at: string;
+  archived: boolean;
+  has_structure: boolean;
+  formula: string | null;
+  site_count: number | null;
+  calculation_count: number;
+}
+
+export interface Element {
+  atomic_number: number;
+  symbol: string;
+  name: string;
+  /** u */
+  mass: number;
+  /** Å */
+  covalent_radius: number | null;
+}
+
+export type ThemeSetting = "system" | "light" | "dark";
+export type DensitySetting = "standard" | "comfortable" | "compact";
+export type ExecutionProfile = "safe" | "balanced" | "performance" | "custom";
+
+export interface Settings {
+  theme: ThemeSetting;
+  density: DensitySetting;
+  execution_profile: ExecutionProfile;
+  thread_budget: number | null;
+  memory_limit_bytes: number | null;
+  /** Å */
+  symmetry_tolerance: number;
+  onboarding_done: boolean;
+}
+
+export interface Resources {
+  cpu: {
+    vendor: string;
+    model: string;
+    architecture: string;
+    sockets: number;
+    physical_cores: number;
+    logical_cores: number;
+    simd: string[];
+    frequency_mhz: number | null;
+  };
+  memory: {
+    total_bytes: number;
+    available_bytes: number;
+    swap_total_bytes: number;
+    swap_free_bytes: number;
+    /** cgroup limit when one applies */
+    limit_bytes: number | null;
+  };
+  numa: { id: number; cpus: string; memory_total_bytes: number | null }[];
+  disks: { purpose: string; path: string; total_bytes: number; available_bytes: number }[];
+  gpus: { name: string }[];
+  libraries: { name: string; found: boolean; detail: string }[];
+  usage: {
+    /** System-wide average since the previous call; null on the first. */
+    cpu_percent: number | null;
+    per_core_percent: number[];
+    load_average: Vec3;
+    process_rss_bytes: number;
+    process_threads: number;
+  };
+  measured_at: string;
+}
+
+export interface VerificationTest {
+  id: string;
+  name: string;
+  description: string;
+  quantity: string;
+  status: "passed" | "failed";
+  measured: number;
+  tolerance: number;
+}
+
+export interface Verification {
+  backend: string;
+  started_at: string;
+  duration_ms: number;
+  tests: VerificationTest[];
+}
+
+export type FeatureStatus =
+  | "planned"
+  | "in_development"
+  | "implemented"
+  | "implemented_not_validated"
+  | "experimental"
+  | "validated"
+  | "production"
+  | "unsupported";
+
+export interface Feature {
+  id: string;
+  area: string;
+  name: string;
+  status: FeatureStatus;
+  interface: "gui" | "cli" | "none";
+  note: string;
+}
+
+export interface Health {
+  status: "ok";
+  version: string;
+  data_dir: string;
+}
+
+export interface ProjectCreate {
+  name: string;
+  material?: string;
+  description?: string;
+}
+
+export interface ProjectPatch {
+  name?: string;
+  material?: string;
+  description?: string;
+  archived?: boolean;
+}
+
+export type ImportFormat = "cif" | "wien2k-struct";
+
+export interface ImportRequest {
+  format: ImportFormat;
+  filename: string;
+  content: string;
+}
+
+export interface ImportResult {
+  structure: Structure;
+  report: Report;
+  notes: string[];
+}
+
+export interface ExportResult {
+  filename: string;
+  content: string;
+}
+
+export type Operation =
+  | { type: "set_cell_parameters"; cell: CellParameters }
+  | { type: "set_lattice_vectors"; vectors: Mat3; keep: "fractional" | "cartesian" }
+  | { type: "add_site"; element: string; label?: string; fractional: Vec3 }
+  | { type: "remove_site"; index: number }
+  | { type: "move_site"; index: number; fractional: Vec3 }
+  | { type: "move_site"; index: number; cartesian: Vec3 }
+  | { type: "set_element"; index: number; element: string }
+  | { type: "set_label"; index: number; label: string }
+  | { type: "rename"; name: string }
+  | { type: "supercell"; repeat: [number, number, number] }
+  | { type: "wrap" };
+
+export type ErrorCode =
+  | "bad_request"
+  | "not_found"
+  | "conflict"
+  | "invalid_structure"
+  | "unsupported"
+  | "storage"
+  | "internal";

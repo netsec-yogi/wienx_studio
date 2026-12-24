@@ -1,0 +1,67 @@
+# Status
+
+Last update: 2026-12-24. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
+
+WienX cannot run a DFT calculation. The interface says so wherever a calculation would appear.
+
+## What works, and the evidence
+
+| Deliverable (MASTER_PROMPT.md, part 19) | State | Evidence |
+|---|---|---|
+| Builds on Linux | yes, Ubuntu 24.04 | `tools/check.sh`: fmt, check, clippy with warnings as errors, all clean |
+| Installs and launches | package built; launch tested; **installation not performed** | `tools/package.sh` gives `WienX Studio_0.1.0_amd64.deb` (5.4 MiB, depends on `libwebkit2gtk-4.1-0`, `libgtk-3-0`). The binary unpacked from the package was started on a virtual screen (Xvfb): the interface loaded and made 9 successful requests through the Tauri command. `dpkg -i` needs administrator rights and was not run. |
+| Create, save, reopen projects | yes | store tests (reopen, update, duplicate, trash, checksum, newer schema refused); end-to-end step 2, 5, 7 |
+| Import CIF files | yes, when the file lists its symmetry operations | quartz test (9 atoms, Si–O 1.61 Å, 2.65 g/cm³); end-to-end step 3 |
+| Display actual atomic structures | yes | end-to-end step 3 checks that the 3D view is drawn; screenshots were inspected |
+| Edit atomic positions and lattice parameters | yes | edit tests; contract tests; end-to-end step 6 (add, undo, redo) |
+| Validate structures | yes | validation tests: 12 kinds of finding, each with an explanation |
+| Detect system resources | yes | resource tests; end-to-end step 10 |
+| Display diagnostics | yes | Validation and System Monitor pages; JSON-lines log in `$WIENX_HOME/logs` |
+| Run numerical verification tests | yes | 12 tests, all pass; a deliberately wrong backend fails 5 (SCIENTIFIC_VALIDATION.md) |
+| No fake results | yes | Calculation Studio, Job Manager, Visualization and Results show the feature list and no numbers; end-to-end step 9 |
+
+## Test counts (run on 2026-12-24)
+
+| Suite | Result |
+|---|---|
+| `cargo test --workspace` | 81 passed, 0 failed |
+| `npm test` (frontend unit tests) | 54 passed, 0 failed |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
+| `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
+
+`nn`, `symmetry` and `kgen` were last compared with the originals before the folders were renamed; their unit
+tests pass, their full comparisons were not rerun since.
+
+## Not done in v0.1
+
+- **HDF5 abstraction** (sprint task 10): postponed, DECISIONS D-008.
+- **CI service** (task 23): the repository is local and private; `tools/check.sh` is the gate.
+- **Debian and Rocky Linux**: nothing was built or tried there.
+- **Physical display**: the window was only run under Xvfb, where it needs about 30 s to appear (software
+  rendering). Behaviour and start-up time on a real screen are unknown.
+- **AppImage / RPM, signing, updates**: not built; distribution terms are open (D-002).
+
+## Known problems and limits
+
+- CIFs that give only a space-group name are refused (no space-group tables yet).
+- The symmetry search reports operations, not a space-group name; it is limited to 600 sites and can miss
+  symmetries of strongly skewed cells (it says so in its notes).
+- The 3D view rebuilds the scene on every selection and draws one mesh per atom; nothing larger than a few
+  hundred atoms was tried. It has no keyboard rotation.
+- Accessibility: labels, focus handling and non-colour status are implemented; no screen-reader or contrast
+  audit was done.
+- The desktop entry of the package has no menu category.
+- Element masses and covalent radii are from memory (D-010).
+- No structure export to WIEN2k struct yet, so a structure made in the Studio cannot be handed to the engine
+  programs.
+- The engine programs are command-line only and are not connected to the Studio.
+
+## Dependencies introduced in v0.1
+
+Rust: serde, serde_json, toml, thiserror, tracing, tracing-subscriber, rusqlite (bundled SQLite), sha2, time,
+uuid, rustix, axum, tokio, tower-http, tauri, tauri-build. Frontend: react, react-dom, three, lucide-react;
+development tools vite, typescript, vitest, eslint. Test only: playwright-core.
+
+## Next milestone
+
+`dstart`, then the numerical backends and `lapw0` (ROADMAP.md).

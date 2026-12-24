@@ -1,0 +1,187 @@
+// End-to-end test of WienX Studio: a real wienx-server on a fresh data folder, the built interface,
+// a headless Chromium. Every step asserts on what the page shows or on what the backend stored.
+//
+// usage: WIENX_E2E_BROWSER=/path/to/chromium-or-headless_shell node run.mjs
+//        (build first: cargo build --release -p wienx-server; npm run build in frontend/)
+import { chromium } from "playwright-core";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "../..");
+const port = 7897;
+const base = `http://127.0.0.1:${port}`;
+const home = mkdtempSync(join(tmpdir(), "wienx-e2e-"));
+const executablePath = process.env.WIENX_E2E_BROWSER;
+assert.ok(executablePath && existsSync(executablePath), "set WIENX_E2E_BROWSER to a Chromium executable");
+
+const server = spawn(join(root, "target/release/wienx-server"), ["--bind", `127.0.0.1:${port}`, "--frontend", join(root, "frontend/dist")], {
+  env: { ...process.env, WIENX_HOME: home },
+  stdio: "ignore",
+});
+const api = async (method, path, body) => {
+  const r = await fetch(`${base}/api/v1${path}`, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, body: await r.json() };
+};
+let browser;
+let failed = false;
+const steps = [];
+const step = async (name, run) => {
+  await run();
+  steps.push(name);
+  console.log(`ok   ${name}`);
+};
+
+try {
+  for (let i = 0; ; i++) {
+    try {
+      if ((await api("GET", "/system/health")).status === 200) break;
+    } catch {
+      assert.ok(i < 50, "the server did not start");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  browser = await chromium.launch({ executablePath, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const dialog = page.getByRole("dialog");
+
+  await step("first run shows the introduction; skipping it is remembered", async () => {
+    await page.goto(`${base}/#/dashboard`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal((await api("GET", "/settings")).body.onboarding_done, true);
+    await page.getByRole("heading", { name: "No projects yet" }).waitFor();
+  });
+
+  await step("a project is created from the Projects page", async () => {
+    await page.goto(`${base}/#/projects`);
+    await page.getByRole("button", { name: /Create project|New project/ }).first().click();
+    await dialog.getByLabel("Name").fill("Quartz");
+    await dialog.getByLabel("Material or system").fill("SiO2");
+    await dialog.getByRole("button", { name: "Create project" }).click();
+    await page.getByRole("heading", { level: 1, name: "Quartz" }).waitFor();
+    const projects = (await api("GET", "/projects")).body;
+    assert.deepEqual(projects.map((p) => [p.name, p.material, p.has_structure]), [["Quartz", "SiO2", false]]);
+  });
+
+  await step("a CIF is imported through the review dialog and drawn", async () => {
+    await page.goto(`${base}/#/structure`);
+    await page.getByRole("button", { name: "Import", exact: true }).first().click();
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "quartz.cif"));
+    await dialog.getByText(/6 symmetry operations listed in the file were applied/).waitFor();
+    await dialog.getByRole("button", { name: "Accept structure" }).click();
+    const strip = (await page.getByLabel("Structure summary").innerText()).replace(/\s+/g, " ");
+    assert.match(strip, /Si3 O6/);
+    assert.match(strip, /Sites 9/);
+    assert.match(strip, /2\.6[45]\d* g\/cm³/);
+    assert.equal(await page.locator(".tree__site").count(), 9);
+    // Something other than the background is drawn in the 3D view.
+    const canvas = page.locator(".viewport__frame canvas");
+    await canvas.waitFor();
+    await page.waitForTimeout(800);
+    const shot = (await canvas.screenshot()).toString("base64");
+    const colours = await page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const copy = document.createElement("canvas");
+      copy.width = image.width;
+      copy.height = image.height;
+      const ctx = copy.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const data = ctx.getImageData(0, 0, copy.width, copy.height).data;
+      const seen = new Set();
+      for (let i = 0; i < data.length; i += 4 * 97) seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+      return seen.size;
+    }, shot);
+    assert.ok(colours > 20, `the 3D view shows only ${colours} colours`);
+  });
+
+  await step("the symmetry search finds the six operations of the file", async () => {
+    await page.getByRole("button", { name: "Analyse symmetry" }).click();
+    await page.getByText("Detected automatically").waitFor();
+    await page.getByText("Operations (6)").waitFor();
+  });
+
+  await step("the structure is saved to the project and survives a reload", async () => {
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.waitForTimeout(800);
+    const project = (await api("GET", "/projects")).body[0];
+    assert.deepEqual([project.formula, project.site_count], ["Si3 O6", 9]);
+    assert.ok(existsSync(join(project.path, "structure/structure.json")) && existsSync(join(project.path, "structure/structure.cif")));
+    await page.reload();
+    await page.getByLabel("Structure summary").waitFor();
+    assert.equal(await page.locator(".tree__site").count(), 9);
+  });
+
+  await step("an edit can be undone and redone", async () => {
+    const form = page.locator("details.fold", { hasText: "Add atom" }).first();
+    await form.getByLabel("Element").selectOption("O");
+    await form.getByLabel("u (fractional)").fill("0.9");
+    await form.getByLabel("v (fractional)").fill("0.9");
+    await form.getByLabel("w (fractional)").fill("0.9");
+    await form.getByRole("button", { name: "Add atom" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".tree__site").length === 10);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".tree__site").length === 9);
+    await page.getByRole("button", { name: "Redo" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".tree__site").length === 10);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".tree__site").length === 9);
+  });
+
+  await step("projects are renamed, duplicated, archived and moved to the trash", async () => {
+    await page.goto(`${base}/#/projects`);
+    await page.getByRole("button", { name: "Rename Quartz" }).click();
+    await dialog.getByLabel("Name").fill("Alpha quartz");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Duplicate Alpha quartz" }).waitFor();
+    await page.getByRole("button", { name: "Duplicate Alpha quartz" }).click();
+    await dialog.getByLabel("Name of the copy").fill("Copy of quartz");
+    await dialog.locator("button[type=submit]").click();
+    await page.getByRole("button", { name: "Archive Copy of quartz" }).click();
+    await page.waitForTimeout(500);
+    let projects = (await api("GET", "/projects")).body;
+    assert.deepEqual(projects.map((p) => [p.name, p.archived, p.site_count]).sort(), [["Alpha quartz", false, 9], ["Copy of quartz", true, 9]]);
+    await page.getByRole("button", { name: "Delete Alpha quartz" }).click();
+    await dialog.getByRole("button", { name: "Move to trash" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.waitForTimeout(300);
+    projects = (await api("GET", "/projects")).body;
+    assert.deepEqual(projects.map((p) => p.name), ["Copy of quartz"]);
+  });
+
+  await step("the numerical verification runs and every test passes", async () => {
+    await page.goto(`${base}/#/validation`);
+    await page.getByRole("button", { name: "Run numerical verification" }).click();
+    await page.getByText("12 passed, 0 failed, 12 in total").waitFor();
+  });
+
+  await step("pages without an engine say so and show no figures", async () => {
+    await page.goto(`${base}/#/jobs`);
+    await page.getByText(/not available|No calculation engine|not implemented/i).first().waitFor();
+  });
+
+  await step("the system monitor shows this machine", async () => {
+    await page.goto(`${base}/#/system`);
+    const cpu = (await api("GET", "/system/resources")).body.cpu;
+    await page.getByText(cpu.model).first().waitFor();
+  });
+
+  assert.deepEqual(errors, [], "uncaught errors in the page");
+  console.log(`\n${steps.length} steps passed`);
+} catch (e) {
+  failed = true;
+  console.error(`FAILED after ${steps.length} steps:`, e);
+} finally {
+  await browser?.close();
+  server.kill();
+  rmSync(home, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);

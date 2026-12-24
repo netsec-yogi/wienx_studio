@@ -145,7 +145,7 @@ Precompiled files are mixed into the source, among them `SRC_lapw0/lapw0_mpi`, `
 
 ## Regenerating
 
-From `wien2k-rs/`:
+From `wienx/`:
 
 ```
 python3 -I tools/analyze_source.py ../wien2k-src docs/source_inventory.json

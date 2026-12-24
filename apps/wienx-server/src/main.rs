@@ -14,16 +14,19 @@ use serde_json::{json, Value};
 use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 use wienx_api::App;
 
-const USAGE: &str = "usage: wienx-server [--bind 127.0.0.1:7878] [--data DIR] [--frontend DIR]
+const USAGE: &str = "usage: wienx-server [--bind 127.0.0.1:7878] [--data DIR] [--frontend DIR] [--dev-origin URL]
 
   --bind ADDR      address to listen on; must be a loopback address (default 127.0.0.1:7878)
   --data DIR       data directory (default $WIENX_HOME or ~/.local/share/wienx)
-  --frontend DIR   folder with the built interface (frontend/dist); without it only the API is served";
+  --frontend DIR   folder with the built interface (frontend/dist); without it only the API is served
+  --dev-origin URL also accept requests from this web origin, for the interface's development
+                   server (npm run dev); must be on localhost, for example http://localhost:5173";
 
 struct Options {
     bind: SocketAddr,
     data: PathBuf,
     frontend: Option<PathBuf>,
+    dev_origin: Option<String>,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -31,6 +34,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         bind: SocketAddr::from(([127, 0, 0, 1], 7878)),
         data: App::default_home(),
         frontend: None,
+        dev_origin: None,
     };
     let mut i = 0;
     while i < args.len() {
@@ -39,6 +43,18 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--bind" => o.bind = value?.parse().map_err(|e| format!("--bind: {e}"))?,
             "--data" => o.data = PathBuf::from(value?),
             "--frontend" => o.frontend = Some(PathBuf::from(value?)),
+            "--dev-origin" => {
+                let origin = value?.trim_end_matches('/').to_string();
+                let local = ["http://localhost:", "http://127.0.0.1:", "http://[::1]:"]
+                    .iter()
+                    .any(|p| origin.strip_prefix(p).is_some_and(|port| port.parse::<u16>().is_ok()));
+                if !local {
+                    return Err(format!(
+                        "--dev-origin {origin}: only http origins on localhost with a port are accepted"
+                    ));
+                }
+                o.dev_origin = Some(origin);
+            }
             other => return Err(format!("unknown argument {other}")),
         }
         i += 2;
@@ -62,17 +78,28 @@ fn options(args: &[String]) -> Result<Options, String> {
 
 /// A browser page from another site must not be able to drive the API: requests that carry an
 /// `Origin` are accepted only if that origin is this server on a loopback name.
-fn origin_allowed(headers: &HeaderMap, port: u16) -> bool {
+fn origin_allowed(headers: &HeaderMap, port: u16, dev_origin: Option<&str>) -> bool {
     match headers.get(header::ORIGIN).map(|v| v.to_str().unwrap_or("")) {
         None => true,
-        Some(origin) => ["127.0.0.1", "localhost", "[::1]"]
-            .iter()
-            .any(|host| origin == format!("http://{host}:{port}")),
+        Some(origin) => {
+            dev_origin == Some(origin)
+                || ["127.0.0.1", "localhost", "[::1]"]
+                    .iter()
+                    .any(|host| origin == format!("http://{host}:{port}"))
+        }
     }
 }
 
+/// What a request handler needs.
+#[derive(Clone)]
+struct Shared {
+    app: Arc<App>,
+    port: u16,
+    dev_origin: Option<Arc<str>>,
+}
+
 async fn api(
-    State((app, port)): State<(Arc<App>, u16)>,
+    State(shared): State<Shared>,
     method: Method,
     Path(path): Path<String>,
     headers: HeaderMap,
@@ -85,7 +112,8 @@ async fn api(
         )
             .into_response()
     };
-    if !origin_allowed(&headers, port) {
+    let app = shared.app;
+    if !origin_allowed(&headers, shared.port, shared.dev_origin.as_deref()) {
         return error(
             StatusCode::FORBIDDEN,
             "requests from other web origins are not accepted",
@@ -181,7 +209,11 @@ async fn main() -> ExitCode {
     let mut router = Router::new()
         .route("/api/v1/{*path}", any(api))
         .layer(DefaultBodyLimit::max(wienx_api::IMPORT_LIMIT + (8 << 20)))
-        .with_state((app, port));
+        .with_state(Shared {
+            app,
+            port,
+            dev_origin: o.dev_origin.as_deref().map(Arc::from),
+        });
     if let Some(dir) = &o.frontend {
         router = router.fallback_service(tower_http::services::ServeDir::new(dir));
     }
@@ -212,6 +244,15 @@ mod tests {
         assert!(options(&args("--frontend /nonexistent")).is_err());
         assert!(options(&args("--bind")).is_err());
         assert!(options(&args("--verbose yes")).is_err());
+        assert_eq!(
+            options(&args("--dev-origin http://localhost:5173/"))
+                .unwrap()
+                .dev_origin
+                .as_deref(),
+            Some("http://localhost:5173")
+        );
+        assert!(options(&args("--dev-origin https://example.org")).is_err());
+        assert!(options(&args("--dev-origin http://localhost.example.org:80")).is_err());
     }
 
     #[test]
@@ -221,11 +262,20 @@ mod tests {
             h.insert(header::ORIGIN, origin.parse().unwrap());
             h
         };
-        assert!(origin_allowed(&HeaderMap::new(), 7878));
-        assert!(origin_allowed(&with("http://127.0.0.1:7878"), 7878));
-        assert!(origin_allowed(&with("http://localhost:7878"), 7878));
-        assert!(!origin_allowed(&with("http://localhost:5173"), 7878));
-        assert!(!origin_allowed(&with("https://example.org"), 7878));
-        assert!(!origin_allowed(&with("null"), 7878));
+        assert!(origin_allowed(&HeaderMap::new(), 7878, None));
+        assert!(origin_allowed(&with("http://127.0.0.1:7878"), 7878, None));
+        assert!(origin_allowed(&with("http://localhost:7878"), 7878, None));
+        assert!(!origin_allowed(&with("http://localhost:5173"), 7878, None));
+        assert!(origin_allowed(
+            &with("http://localhost:5173"),
+            7878,
+            Some("http://localhost:5173")
+        ));
+        assert!(!origin_allowed(
+            &with("https://example.org"),
+            7878,
+            Some("http://localhost:5173")
+        ));
+        assert!(!origin_allowed(&with("null"), 7878, None));
     }
 }

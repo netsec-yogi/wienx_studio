@@ -1,0 +1,8 @@
+{
+  "name": "wienx-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end test of WienX Studio against a real wienx-server in a headless browser",
+  "scripts": { "test": "node run.mjs" },
+  "devDependencies": { "playwright-core": "1.49.1" }
+}

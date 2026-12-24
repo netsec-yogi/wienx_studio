@@ -1,0 +1,23 @@
+[package]
+name = "wienx-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "WienX Studio: scientific workspace for electronic-structure calculations"
+
+# Not the workspace lints: the Tauri macros expand to code that would trip `unsafe_code = "forbid"`.
+# This crate itself contains no unsafe code.
+[lints.rust]
+missing_docs = "warn"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# custom-protocol: always serve the interface embedded in the binary; there is no development server.
+tauri = { version = "2", features = ["custom-protocol"] }
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+wienx-api.workspace = true
