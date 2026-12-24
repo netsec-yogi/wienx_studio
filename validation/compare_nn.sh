@@ -2,11 +2,11 @@
 # Compare `wien2k nn` with the original nn on every distinct struct file of the source tree.
 # usage: compare_nn.sh [EXTRA_STRUCT_DIR]     outputnn and nnshells must match except for spacing at line ends
 root=$(cd "$(dirname "$0")/../.." && pwd); export root; tmp=${KEEP:-$(mktemp -d)}; export tmp; [ -n "$KEEP" ] || trap 'rm -rf "$tmp"' EXIT
-cargo build -q --release --manifest-path "$root/wien2k-rs/Cargo.toml" || exit 1
-one() { W=$root/wien2k-rs/target/release/wien2k; n=$(md5sum < "$1" | cut -c1-6)-$(basename "$1" .struct); mkdir -p $tmp/$n/{orig,rust}; cd $tmp/$n
-  "$root/wien2k-rs/validation/clean_struct.sh" "$1" > orig/c.struct; cp orig/c.struct rust; cd orig; t0=$(date +%s%N)
+cargo build -q --release --manifest-path "$root/wienx/Cargo.toml" || exit 1
+one() { W=$root/wienx/target/release/wienx; n=$(md5sum < "$1" | cut -c1-6)-$(basename "$1" .struct); mkdir -p $tmp/$n/{orig,rust}; cd $tmp/$n
+  "$root/wienx/validation/clean_struct.sh" "$1" > orig/c.struct; cp orig/c.struct rust; cd orig; t0=$(date +%s%N)
   printf "66,'c.outputnn','unknown','formatted',0\n67,'c.nnshells','unknown','formatted',0\n88,'c.bva','unknown','formatted',0\n20,'c.struct','old','formatted',0\n21,'c.struct_nn','unknown','formatted',0\n" > nn.def
-  echo 2 | timeout 55 "$root/wien2k-ref/wienroot/nn" nn.def > log 2>&1; a=$?; t1=$(date +%s%N); cd ../rust; timeout 40 $W nn c > log 2>&1; b=$?; cd ..; echo "$(((t1-t0)/1000000)) $((($(date +%s%N)-t1)/1000000))" > time_ms
+  echo 2 | timeout 55 "$root/wienx/.reference/wienroot/nn" nn.def > log 2>&1; a=$?; t1=$(date +%s%N); cd ../rust; timeout 40 $W nn c > log 2>&1; b=$?; cd ..; echo "$(((t1-t0)/1000000)) $((($(date +%s%N)-t1)/1000000))" > time_ms
   [ $a = 124 ] && { echo "timeout $n: original did not finish"; return; }
   if [ $b = 2 ]; then echo "refused $n (original exit $a): $(head -c 120 rust/log)"; return; fi
   for f in outputnn nnshells; do for k in orig rust; do sed 's/ *$//' $k/c.$f > $k.$f; done; done

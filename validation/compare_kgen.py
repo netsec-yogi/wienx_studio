@@ -7,7 +7,7 @@ by number of points (with and without shift), by divisions, by spacing, full zon
 import collections, hashlib, pathlib, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 here = pathlib.Path(__file__).resolve().parent; root = here.parent.parent
-rust = here.parent / "target/release/wien2k"; wien = root / "wien2k-ref/wienroot"
+rust = here.parent / "target/release/wienx"; wien = root / "wienx/.reference/wienroot"
 subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", here.parent / "Cargo.toml"], check=True, stderr=subprocess.DEVNULL)
 SYM = "66,'c.outputs','unknown','formatted',0\n17,'c.in2_sy','unknown','formatted',0\n20,'c.struct','old','formatted',0\n21,'c.struct_st','unknown','formatted',0\n"
 KGEN = "8,'c.klist','unknown','formatted',0\n15,'c.kgen','unknown','formatted',0\n66,'c.outputkgen','unknown','formatted',0\n"

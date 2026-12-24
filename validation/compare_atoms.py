@@ -11,7 +11,7 @@ import math, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(os.path.dirname(here))
-ref = f"{root}/wien2k-ref"; new = f"{root}/wien2k-rs/target/release/wien2k"
+ref = f"{root}/wienx/.reference"; new = f"{root}/wienx/target/release/wienx"
 work = os.path.abspath(sys.argv[1]); os.makedirs(work, exist_ok=True)
 env = dict(os.environ, WIENROOT=f"{ref}/wienroot", PATH=f"{ref}/wienroot:" + os.environ["PATH"], SCRATCH="./", EDITOR="cat")
 

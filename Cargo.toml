@@ -1,23 +1,23 @@
 [workspace]
 resolver = "2"
-members = ["crates/*"]
+members = ["crates/*/*", "apps/*"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Rust migration of WIEN2k (private; see docs/EXTERNAL_DEPENDENCIES.md for licence conditions)"
+description = "WienX: Rust electronic-structure platform (private; see docs/EXTERNAL_DEPENDENCIES.md for licence conditions)"
 
 [workspace.dependencies]
 num-complex = "0.4"
-wien2k-core = { path = "crates/wien2k-core" }
-wien2k-math = { path = "crates/wien2k-math" }
-wien2k-crystal = { path = "crates/wien2k-crystal" }
-wien2k-geometry = { path = "crates/wien2k-geometry" }
-wien2k-symmetry = { path = "crates/wien2k-symmetry" }
-wien2k-electronic-structure = { path = "crates/wien2k-electronic-structure" }
-wien2k-density-functional = { path = "crates/wien2k-density-functional" }
-wien2k-atomic = { path = "crates/wien2k-atomic" }
+wienx-core = { path = "crates/core/wienx-core" }
+wienx-math = { path = "crates/core/wienx-math" }
+wienx-crystal = { path = "crates/scientific/wienx-crystal" }
+wienx-geometry = { path = "crates/scientific/wienx-geometry" }
+wienx-symmetry = { path = "crates/scientific/wienx-symmetry" }
+wienx-electronic-structure = { path = "crates/scientific/wienx-electronic-structure" }
+wienx-density-functional = { path = "crates/scientific/wienx-density-functional" }
+wienx-atomic = { path = "crates/scientific/wienx-atomic" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -27,77 +27,77 @@ dependencies = [
 ]
 
 [[package]]
-name = "wien2k-atomic"
+name = "wienx-atomic"
 version = "0.1.0"
 dependencies = [
- "wien2k-core",
- "wien2k-crystal",
- "wien2k-density-functional",
- "wien2k-math",
+ "wienx-core",
+ "wienx-crystal",
+ "wienx-density-functional",
+ "wienx-math",
 ]
 
 [[package]]
-name = "wien2k-cli"
+name = "wienx-cli"
 version = "0.1.0"
 dependencies = [
- "wien2k-atomic",
- "wien2k-core",
- "wien2k-crystal",
- "wien2k-density-functional",
- "wien2k-electronic-structure",
- "wien2k-geometry",
- "wien2k-symmetry",
+ "wienx-atomic",
+ "wienx-core",
+ "wienx-crystal",
+ "wienx-density-functional",
+ "wienx-electronic-structure",
+ "wienx-geometry",
+ "wienx-symmetry",
 ]
 
 [[package]]
-name = "wien2k-core"
+name = "wienx-core"
 version = "0.1.0"
 
 [[package]]
-name = "wien2k-crystal"
+name = "wienx-crystal"
 version = "0.1.0"
 dependencies = [
- "wien2k-core",
- "wien2k-math",
+ "wienx-core",
+ "wienx-math",
 ]
 
 [[package]]
-name = "wien2k-density-functional"
+name = "wienx-density-functional"
 version = "0.1.0"
 dependencies = [
- "wien2k-core",
+ "wienx-core",
 ]
 
 [[package]]
-name = "wien2k-electronic-structure"
+name = "wienx-electronic-structure"
 version = "0.1.0"
 dependencies = [
- "wien2k-core",
- "wien2k-crystal",
- "wien2k-geometry",
+ "wienx-core",
+ "wienx-crystal",
+ "wienx-geometry",
 ]
 
 [[package]]
-name = "wien2k-geometry"
+name = "wienx-geometry"
 version = "0.1.0"
 dependencies = [
- "wien2k-core",
- "wien2k-crystal",
+ "wienx-core",
+ "wienx-crystal",
 ]
 
 [[package]]
-name = "wien2k-math"
+name = "wienx-math"
 version = "0.1.0"
 dependencies = [
  "num-complex",
 ]
 
 [[package]]
-name = "wien2k-symmetry"
+name = "wienx-symmetry"
 version = "0.1.0"
 dependencies = [
- "wien2k-core",
- "wien2k-crystal",
- "wien2k-geometry",
- "wien2k-math",
+ "wienx-core",
+ "wienx-crystal",
+ "wienx-geometry",
+ "wienx-math",
 ]

@@ -1,0 +1,13 @@
+[package]
+name = "wienx-geometry"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wienx-core.workspace = true
+wienx-crystal.workspace = true

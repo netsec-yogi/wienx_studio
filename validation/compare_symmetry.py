@@ -8,7 +8,7 @@ ISPLIT, positions, GMAX, and the key messages in case.outputs."""
 import collections, hashlib, pathlib, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 here = pathlib.Path(__file__).resolve().parent; root = here.parent.parent
-rust = here.parent / "target/release/wien2k"; orig = root / "wien2k-ref/wienroot/symmetry"
+rust = here.parent / "target/release/wienx"; orig = root / "wienx/.reference/wienroot/symmetry"
 subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", here.parent / "Cargo.toml"], check=True, stderr=subprocess.DEVNULL)
 DEF = "66,'c.outputs','unknown','formatted',0\n17,'c.in2_sy','unknown','formatted',0\n20,'c.struct','old','formatted',0\n21,'c.struct_st','unknown','formatted',0\n"
 # Differences explained in docs/RUST_MIGRATION_ROADMAP.md

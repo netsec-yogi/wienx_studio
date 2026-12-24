@@ -117,18 +117,18 @@ Si gave identical printed values with 1 and 4 threads.
 
 | Original routine | Rust | Validation against the original | State |
 |---|---|---|---|
-| `ylm.f` | `wien2k-math::harmonics` | l up to 10, 6 directions, within 5e-15 | Migrated |
-| `gaunt.f`, `t3j.f`, `t3j0.f` | `wien2k-math::coupling` | 5,905 coefficients, within 1e-14 | Migrated |
-| `sphbes.f`, `dvbes1.f` | `wien2k-math::bessel` | Within 6e-14 for x > 0.1; 2e-10 below, where the original truncates its series | Migrated, deliberately more accurate |
-| `charge.f` | `wien2k-math::mesh` | 1 to 781 points, within 1e-14. Simpson option not included | Migrated |
-| `outwinb.f` | `wien2k-atomic::scalar_relativistic` | 24 cases, Z = 1, 14, 79, within 2e-12. `LDMTest` options not included | Migrated |
-| `readstruct.f`, `strwri.f` | `wien2k-crystal` | Original `nn` and `symmetry` give the same results for all 24 bundled structures after a Rust rewrite | Migrated |
-| `SRC_nn` | `wien2k-geometry`, `wien2k nn` | 589 structures: `outputnn` and `nnshells` identical apart from the title lines and trailing blanks; `struct_nn` has the same content (45 cases) | Migrated |
-| `SRC_symmetry` | `wien2k-symmetry`, `wien2k symmetry` | 577 of 588 structures agree. The other 11 are explained below | Migrated, defects of the original not copied |
-| `SRC_kgen` | `wien2k-electronic-structure::kmesh`, `wien2k kgen` | 4,095 meshes: `klist`, `kgen` and `outputkgenhf` identical | Migrated |
-| `SRC_lstart` | `wien2k-atomic::{configuration, dirac, free_atom, free_atom_files}`, `wien2k lstart` | 519 runs, Z = 1 to 103: all files identical, kinetic energy densities after correcting one index in the original | Migrated |
-| `SRC_lstart` functionals LDA, PBE, PBEsol, WC | `wien2k-density-functional` | Through the `lstart` runs; potentials also checked as numerical derivatives of the energy | Migrated |
-| `SRC_lcore` | `wien2k-atomic::{core_states, core_files}`, `wien2k lcore` | 517 runs: all files identical, with the same correction | Migrated except the core stress tensor (`core_corr_stress.f`) |
+| `ylm.f` | `wienx-math::harmonics` | l up to 10, 6 directions, within 5e-15 | Migrated |
+| `gaunt.f`, `t3j.f`, `t3j0.f` | `wienx-math::coupling` | 5,905 coefficients, within 1e-14 | Migrated |
+| `sphbes.f`, `dvbes1.f` | `wienx-math::bessel` | Within 6e-14 for x > 0.1; 2e-10 below, where the original truncates its series | Migrated, deliberately more accurate |
+| `charge.f` | `wienx-math::mesh` | 1 to 781 points, within 1e-14. Simpson option not included | Migrated |
+| `outwinb.f` | `wienx-atomic::scalar_relativistic` | 24 cases, Z = 1, 14, 79, within 2e-12. `LDMTest` options not included | Migrated |
+| `readstruct.f`, `strwri.f` | `wienx-crystal` | Original `nn` and `symmetry` give the same results for all 24 bundled structures after a Rust rewrite | Migrated |
+| `SRC_nn` | `wienx-geometry`, `wien2k nn` | 589 structures: `outputnn` and `nnshells` identical apart from the title lines and trailing blanks; `struct_nn` has the same content (45 cases) | Migrated |
+| `SRC_symmetry` | `wienx-symmetry`, `wien2k symmetry` | 577 of 588 structures agree. The other 11 are explained below | Migrated, defects of the original not copied |
+| `SRC_kgen` | `wienx-electronic-structure::kmesh`, `wien2k kgen` | 4,095 meshes: `klist`, `kgen` and `outputkgenhf` identical | Migrated |
+| `SRC_lstart` | `wienx-atomic::{configuration, dirac, free_atom, free_atom_files}`, `wien2k lstart` | 519 runs, Z = 1 to 103: all files identical, kinetic energy densities after correcting one index in the original | Migrated |
+| `SRC_lstart` functionals LDA, PBE, PBEsol, WC | `wienx-density-functional` | Through the `lstart` runs; potentials also checked as numerical derivatives of the energy | Migrated |
+| `SRC_lcore` | `wienx-atomic::{core_states, core_files}`, `wien2k lcore` | 517 runs: all files identical, with the same correction | Migrated except the core stress tensor (`core_corr_stress.f`) |
 | All others | | | Not started |
 
 A module counts as migrated only when it compiles and passes its validation tests.
