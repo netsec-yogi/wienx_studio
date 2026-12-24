@@ -1,0 +1,8888 @@
+{
+ "animxsf": [
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.xsf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "lcore": [
+  {
+   "unit": 5,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputc$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.clmcor$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vns$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfc$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 29,
+   "file": "$file.corewf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 67,
+   "file": "$file.lcorepot$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 83,
+   "file": "$file.rsplcore$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 35,
+   "file": "$file.gllb",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 37,
+   "file": "$file.scf2$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 36,
+   "file": "$file.gllb",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 37,
+   "file": "$file.scf2$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 28,
+   "file": "$file.vrespcor$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 82,
+   "file": "$file.taucor$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "dstart": [
+  {
+   "unit": 5,
+   "file": "$file.indstart",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputd$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.in0_std",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.in0",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.in2$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.in1$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.test",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.inpd",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 81,
+   "file": "$file.pot${ending1}",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 82,
+   "file": "$file.pot${ending1}_half",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "$file.r2v_half${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 81,
+   "file": "$file.tsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "$file.tausum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "$file.tau$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 81,
+   "file": "$file.rsp$lcore$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "new_super.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmsc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "new_super.clm$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmsc$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "$file.clm$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 4,
+   "file": "$file.fftstop",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "kgen": [
+  {
+   "unit": 8,
+   "file": "$file.klist",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.kgen",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 66,
+   "file": "$file.outputkgen",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.outputkgenhf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 22,
+   "file": "$file.fbz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 20,
+   "file": "$file.ksym",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "lapw0": [
+  {
+   "unit": 3,
+   "file": "$file.rhopw",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 4,
+   "file": "$file.inm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.in0$grr2$eece$vsp0",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.output0$grr2",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.vorbup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.clmsum",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.vtotal$grr2",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.vcoul$grr2",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.r2v$grr2",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.clm$endup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.clm$enddn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.mbjmix",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.r2v2",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.vsp${grr2}${vspkind}$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.vsp${grr2}${vspkind}dn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vns$grr2$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vns${grr2}dn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scf0$grr2${vspkind}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 28,
+   "file": "$file.vrespsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 29,
+   "file": "$file.vresp$endvup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.vresp$endvdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 38,
+   "file": "$file.tausum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 39,
+   "file": "$file.tau$endvup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 40,
+   "file": "$file.tau$endvdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.eeceup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.eecedn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 62,
+   "file": "$file.grr",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 63,
+   "file": "$WIENROOT/SRC_lapw0/xc_funcs.h",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 64,
+   "file": "$file.r2v_nonloc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 88,
+   "file": "$file.vlapl$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 89,
+   "file": "$file.vlapldn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 91,
+   "file": "$file.vtau$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 92,
+   "file": "$file.vtaudn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 93,
+   "file": "$file.clmcor$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 94,
+   "file": "$file.clmcordn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 95,
+   "file": "$file.taucor$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 96,
+   "file": "$file.taucordn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 61,
+   "file": "$file.in0abp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 60,
+   "file": "$file.inhf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 61,
+   "file": "$file.in0xy",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 65,
+   "file": "$file.in0abp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 65,
+   "file": "$file.innlvdw",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 66,
+   "file": "$file.r2v_nlvdw",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 65,
+   "file": "$file.innlvdw",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 68,
+   "file": "$file.lmbj",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 69,
+   "file": "$file.r2v_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 22,
+   "file": ".$cee",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "nlvdw": [
+  {
+   "unit": 5,
+   "file": "$file.innlvdw",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputnlvdw",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.in2$cmplx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.r2v_nlvdw",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.r2v_grr",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfnlvdw",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 40,
+   "file": "$WIENROOT/SRC_nlvdw/vdW_kernel_table",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 41,
+   "file": "$WIENROOT/SRC_nlvdw/rVV10_kernel_table",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.r2v_nonloc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "lapw1": [
+  {
+   "unit": 4,
+   "file": "$file.klist$sc${band1}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.in1$cmplx$sc",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.output1$sc$updn$nmat_string",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$updn$nmat_string",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.energy$sc$updn$nmat_string",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.vtau$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.vspmgga$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vns$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scf1$sc$updn$nmat_string",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 55,
+   "file": "$file.vec",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 71,
+   "file": "$file.nsh$sc$updn$nmat_string",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.vorb$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 72,
+   "file": "$file.nmat_only",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 98,
+   "file": "${scratch}$file.vector$sc$updn.old",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 200,
+   "file": "${scratch}$file.storeHinv$sc$updn$nmat_string",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 200,
+   "file": "${scratch}$file.storeHinv$sc$updn$nmat_string",
+   "status": "replace",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": true
+  },
+  {
+   "unit": 201,
+   "file": "${scratch}$file.storeHinv$sc$updn$nmat_string",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": true
+  },
+  {
+   "unit": 200,
+   "file": "${scratch}$file.storeHinv$sc$updn$nmat_string",
+   "status": "replace",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": true
+  },
+  {
+   "unit": 97,
+   "file": "${scratch}$file.nohns",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 9000,
+   "conditional": true
+  },
+  {
+   "unit": 12,
+   "file": "${scratch}$file.ham",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 3,
+   "file": "$file.qvec",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "lapw2": [
+  {
+   "unit": 2,
+   "file": "$file.nsh$sc$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 3,
+   "file": "$file.in1$cmplx1$sc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 4,
+   "file": "$file.inso",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.in2$cmplx$sc$eece",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.output2$sc$hf$updn$eece",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.vorb$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.clm$ending$updn$eece",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$hf$so$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.recprlist",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.kgen$sc$ending3",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.qtl$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.weightaver$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vns$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scf2$sc$hf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 922,
+   "file": "$file.rotlm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.radwf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 26,
+   "file": "$file.weight$sc$hf$updn$ending4",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 27,
+   "file": "$file.weight$sc$hf$dnup$ending4",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 29,
+   "file": "$file.energy$sc$hf$sodum$ending4",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.energy$sc$hf$so$updn$ending4",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.qdmft$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 34,
+   "file": "$file.oubwin$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 231,
+   "file": "$file.dmftsym",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.norm$sc$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 25,
+   "file": "$file.indm$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 22,
+   "file": "$file.dmat$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 28,
+   "file": "$file.vresp$ending$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 82,
+   "file": "$file.tau$ending$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 31,
+   "file": "${scratch}$file.help$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 24,
+   "file": "$file.almblm$hf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 24,
+   "file": "$file.almblm$hf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 35,
+   "file": "$file.gllb",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 36,
+   "file": "$file.gllb",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "lapwso": [
+  {
+   "unit": 4,
+   "file": "$file.in1$cmplx$sc",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inso",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputso",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.scfso",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${scratch}$file.vector$sc$hf$dnup1",
+   "status": "old",
+   "form": "unformatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector${sc}${hf}up",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$dnup1",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vspup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.vns$dnup1",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.vnsup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 41,
+   "file": "${scratch}$file.vector${sc}${hf}sodn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 42,
+   "file": "${scratch}$file.vector${sc}${hf}so$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 44,
+   "file": "$file.vect1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 45,
+   "file": "$file.normsodn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 46,
+   "file": "$file.normsoup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.energy${sc}${hf}sodn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 52,
+   "file": "$file.energy${sc}${hf}so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 53,
+   "file": "$file.energy${hf}dum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 54,
+   "file": "$file.energy${sc}${hf}$dnup1",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 55,
+   "file": "$file.energy${sc}${hf}up",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.vorbdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 12,
+   "file": "$file.vorbup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 13,
+   "file": "$file.vorbud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 14,
+   "file": "$file.lapwsohf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "lapwdm": [
+  {
+   "unit": 4,
+   "file": "$file.inso",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.indm$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputdm$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.dmat$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.dmat$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${scratch}$file.vector$sc$hf$so$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$hf$so$dnup",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vsp$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfdm$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 26,
+   "file": "$file.weight$hf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.energy$sc$hf$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.energy$sc$hf$so$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.dmatud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "dmftproj": [],
+ "read_vorb_files": [],
+ "orb": [
+  {
+   "unit": 5,
+   "file": "$file.inorb",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputorb$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.dmat$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.dmat$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.br1orb$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.br2orb$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.dmatud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.vorbud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.vorbud_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.energyup$pip",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vspup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scforbud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.vorb$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.vorb${updn}_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.energy$updn$pip",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scforb$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.eece$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "hf": [
+  {
+   "unit": 4,
+   "file": "$file.inhf",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.in0",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputhf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.clmsum",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.clm$ending1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.in1$cmplx1$ending3",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$updn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.vector${sc}hf$so${updn}_old",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "${scratchnmrhf}$file.vector${sc}hf$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.klist_ibz_all",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.r2v_grr$ending2",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.klist_fbz",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.klist_ibz",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.outputkgenhf",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.energy${sc}hf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.clmcor$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfhf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.corewf$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 24,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 25,
+   "file": "$file.vsp${updn}_old",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 26,
+   "file": "$file.weighthf$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 37,
+   "file": "$file.complex",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 38,
+   "file": "$file.inso",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 39,
+   "file": "$file.weighthfnoso$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 40,
+   "file": "$file.klist_rfbz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 41,
+   "file": "$file.klist_ribz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 42,
+   "file": "$file.energy${sc}hf${updn}_rbz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 43,
+   "file": "$file.weighthf${updn}_rbz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 44,
+   "file": "$file.klist_fbz_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 45,
+   "file": "$file.klist_ibz_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 46,
+   "file": "$file.outputkgenhf_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 47,
+   "file": "$file.klist_rfbz_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 48,
+   "file": "$file.klist_ribz_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 49,
+   "file": "$file.klist_band",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 50,
+   "file": "$file.diaghf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 51,
+   "file": "$file.nonself",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 52,
+   "file": "$file.para",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 53,
+   "file": "$file.qvec",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 54,
+   "file": "$file.gw$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 55,
+   "file": "$file.r2v_nonloc${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 55,
+   "file": "$file.r2v_nonlocvv${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 56,
+   "file": "$file.r2v_nonlocvc${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 57,
+   "file": "$file.r2v_nonloccc${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 58,
+   "file": "$file.r2v_nonloc${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 58,
+   "file": "$file.r2v_nonlocvv${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 59,
+   "file": "$file.r2v_nonlocvc${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 60,
+   "file": "$file.r2v_nonloccc${ending2}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 61,
+   "file": "$file.r2v${ending2}",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 62,
+   "file": "$file.modehf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 63,
+   "file": "$file.modehf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 64,
+   "file": "$file.modehf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "averx": [
+  {
+   "unit": 5,
+   "file": "$file.inaverx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputaverx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.scfaverx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${scratch}$file.vectordn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vectorup",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.weightaversoup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vspdn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vspup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 26,
+   "file": "$file.weightaverdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 27,
+   "file": "$file.weightaverup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 41,
+   "file": "${scratch}$file.vectorsodn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 42,
+   "file": "${scratch}$file.vectorsoup",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 43,
+   "file": "${scratch}$file.vectordum",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 44,
+   "file": "$file.vect1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  }
+ ],
+ "optimize": [
+  {
+   "unit": 20,
+   "file": "${file}_initial.struct",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "optimize.opt",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "optimize.job",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "eosfit": [
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 55,
+   "file": "$file.vol",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 66,
+   "file": "$file.outputeos",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.eosfit",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.eosfitb",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.eosfitv",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.eosfitp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "eosfit6": [
+  {
+   "unit": 10,
+   "file": "$file.ene",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.latparam",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.enefit",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 66,
+   "file": "$file.outputeos6",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "optic": [
+  {
+   "unit": 4,
+   "file": "${scratch}$file.mommat2$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inop",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputop$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 3,
+   "file": "${scratch}$file.symmat$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "${scratch}$file.symma1$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "${scratch}$file.symma2$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${scratch}$file.mat_diag$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$hf$so$updn",
+   "status": "OLD",
+   "form": "UNFORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "${scratch}$file.vector$sc$hf$so$dnup",
+   "status": "UNKNOWN",
+   "form": "UNFORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vsp$dnup",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 28,
+   "file": "$file.inso",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 24,
+   "file": "${scratch}$file.mme$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 25,
+   "file": "$file.symop",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.inc",
+   "status": "UNKNOWN",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 35,
+   "file": "$file.corewf$updn",
+   "status": "UNKNOWN",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 36,
+   "file": "$file.corewf$dnup",
+   "status": "UNKNOWN",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 40,
+   "file": "$file.pmat$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "nlo_core": [
+  {
+   "unit": 3,
+   "file": "$file.mme$updn",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 4,
+   "file": "$file.klist",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.kgen",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.weight$hf$updn",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.meta$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.innlo_core",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 25,
+   "file": "$file.symop",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "nlo_tet": [
+  {
+   "unit": 4,
+   "file": "$file.klist",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.kgen",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.innlo_tet",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.nlo$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.meta$updn",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "joint": [
+  {
+   "unit": 3,
+   "file": "${scratch}$file.symmat$updn",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 4,
+   "file": "$file.weight$hf$updn",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.injoint",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputjoint$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.joint$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.sigma_intra2$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${scratch}$file.mat_diag$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.intra2$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.kgen",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "${scratch}$file.symma1$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 24,
+   "file": "${scratch}$file.symma2$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 33,
+   "file": "$file.joint1$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 34,
+   "file": "$file.joint2$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 35,
+   "file": "$file.joint1$dnup",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 36,
+   "file": "$file.joint2$dnup",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 40,
+   "file": "$file.xmcd",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 41,
+   "file": "$file.rawxmcd",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 98,
+   "file": "$file.raw1",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 99,
+   "file": "$file.raw2",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 63,
+   "file": "$file.broad1",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 64,
+   "file": "$file.broad2",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "kram": [
+  {
+   "unit": 5,
+   "file": "$file.inkram",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.joint$updn",
+   "status": "OLD",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.intra$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.epsilon$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.sigmak$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.absorp$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.eloss$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.refraction$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.reflectivity$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 77,
+   "file": "$file.sumrules$updn",
+   "status": "UNKNOWN",
+   "form": "FORMATTED",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "sumpara": [
+  {
+   "unit": 6,
+   "file": "$file.outputsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.scfdm$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.clmval$updn$eece",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scf2${sc}$hf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf2p",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.dmatup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.dmatdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.dmatud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.dmat$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "sumpara_vresp": [
+  {
+   "unit": 6,
+   "file": "$file.outputsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.scfdm_vresp$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.vrespval$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scf2${sc}$hf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf2p",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "sumpara_tau": [
+  {
+   "unit": 6,
+   "file": "$file.outputsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.scfdm_tau$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.tauval$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scf2${sc}$hf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf2p",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "sumhfpara": [
+  {
+   "unit": 6,
+   "file": "$file.outputhfsum$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.klist_ibz",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "${scratchnmrhf}$file.vectorhf$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.energyhf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.klist_ribz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 12,
+   "file": "$file.energyhf${updn}_rbz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 13,
+   "file": "$file.klist_band",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 14,
+   "file": "$file.qvec",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 15,
+   "file": "$file.gw$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 16,
+   "file": "$file.r2v_nonlocvv${ending}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 17,
+   "file": "$file.r2v_nonlocvc${ending}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 18,
+   "file": "$file.r2v_nonloccc${ending}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 19,
+   "file": "$file.r2v_nonloc${ending}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "lstart": [
+  {
+   "unit": 3,
+   "file": "$file.outputst",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.vsp_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.vspdn_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.sigma",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 4,
+   "file": "$file.inq_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.in0_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.in1_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.inc_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.in2_ls",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.inm_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.inm_restart_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.hdlo",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 81,
+   "file": "$file.rspup_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 82,
+   "file": "$file.rspdn_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 83,
+   "file": "$file.rsp_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 94,
+   "file": "$file.rsigma_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.sptup_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.sptdn_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 41,
+   "file": "$file.potup_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 42,
+   "file": "$file.potdn_half",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inst_half",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 81,
+   "file": "$file.rspup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 82,
+   "file": "$file.rspdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 83,
+   "file": "$file.rsp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 94,
+   "file": "$file.rsigma",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.sptup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.sptdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 41,
+   "file": "$file.potup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 42,
+   "file": "$file.potdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inst_sigma",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 5,
+   "file": "$file.inst",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 84,
+   "file": "$file.tspup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 85,
+   "file": "$file.tspdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 86,
+   "file": "$file.tsp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "mini": [
+  {
+   "unit": 5,
+   "file": "$file.inM",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputM",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.clmhist",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.finM",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.tmpM",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.tmpM1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.scf_mini",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 24,
+   "file": "$file.scf_mini1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 25,
+   "file": "$file.constraint",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmsum_inter",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inM",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputM",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.clmup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.clmdn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.clmhist",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.finM",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.tmpM",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.tmpM1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.scf_mini",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 24,
+   "file": "$file.scf_mini1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.clmsum_inter",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmup_inter",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 52,
+   "file": "$file.clmdn_inter",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "mixer_tau": [
+  {
+   "unit": 5,
+   "file": "$file.inm_tau",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputm_tau",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.tausum_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.tauval",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.tausc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.taucor",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfm_tau",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.taubroyd1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.taubroyd2",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.tausum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inm_tau",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputm_tau",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.tauup_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.taudn_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.tauvalup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.tauscup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.taucorup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfm_tau",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.taubroyd1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.taubroyd2",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.tauvaldn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 48,
+   "file": "$file.tauscdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 49,
+   "file": "$file.taucordn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.tauup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 52,
+   "file": "$file.taudn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.tausum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "mixer_vresp": [
+  {
+   "unit": 5,
+   "file": "$file.inm_vresp",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputm_vresp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.vrespsum_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.vrespval",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vrespsc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vrespcor",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfm_vresp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.vrespbroyd1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.vrespbroyd2",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.vrespsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inm_vresp",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputm_vresp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.vrespup_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.vrespdn_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.vrespvalup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vrespscup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vrespcorup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfm_vresp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.vrespbroyd1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.vrespbroyd2",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.vrespvaldn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 48,
+   "file": "$file.vrespscdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 49,
+   "file": "$file.vrespcordn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.vrespup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 52,
+   "file": "$file.vrespdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.vrespsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "mixer": [
+  {
+   "unit": 5,
+   "file": "$file.inm",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.clmsum_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.clmval",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.clmsc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.clmcor",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.broyd1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.broyd2",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inm",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.clmup_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.clmdn_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.clmvalup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.clmscup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.clmcorup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.broyd1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.broyd2",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.clmvaldn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 48,
+   "file": "$file.clmscdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 49,
+   "file": "$file.clmcordn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 52,
+   "file": "$file.clmdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 71,
+   "file": "$file.dmatup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 72,
+   "file": "$file.dmatdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 73,
+   "file": "$file.dmatud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 74,
+   "file": "$file.dmatup_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 75,
+   "file": "$file.dmatdn_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 76,
+   "file": "$file.dmatud_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 71,
+   "file": "$file.vorbup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 72,
+   "file": "$file.vorbdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 73,
+   "file": "$file.vorbud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 74,
+   "file": "$file.vorbup_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 75,
+   "file": "$file.vorbdn_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 76,
+   "file": "$file.vorbud_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 80,
+   "file": ".EDISP",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 81,
+   "file": "dftd3_gradient",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 82,
+   "file": ".EDISP",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 83,
+   "file": "dftd4_gradient",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "mixer_New": [
+  {
+   "unit": 5,
+   "file": "$file.inm",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.clmsum_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.clmval",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.clmsc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.clmcor",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.broyd1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.broyd2",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inm",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.clmup_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.clmdn_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.clmvalup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.clmscup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.clmcorup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.broyd1",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.broyd2",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 164896,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.clmvaldn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 48,
+   "file": "$file.clmscdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 49,
+   "file": "$file.clmcordn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.clmup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 52,
+   "file": "$file.clmdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 71,
+   "file": "$file.dmatup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 72,
+   "file": "$file.dmatdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 73,
+   "file": "$file.dmatud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 74,
+   "file": "$file.dmatup_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 75,
+   "file": "$file.dmatdn_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 76,
+   "file": "$file.dmatud_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 71,
+   "file": "$file.vorbup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 72,
+   "file": "$file.vorbdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 73,
+   "file": "$file.vorbud",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 74,
+   "file": "$file.vorbup_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 75,
+   "file": "$file.vorbdn_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 76,
+   "file": "$file.vorbud_old",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  },
+  {
+   "unit": 80,
+   "file": ".EDISP",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 81,
+   "file": "dftd3_gradient",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 82,
+   "file": ".EDISP",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 83,
+   "file": "dftd4_gradient",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "nn": [
+  {
+   "unit": 66,
+   "file": "$file.outputnn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 67,
+   "file": "$file.nnshells",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 88,
+   "file": "$file.bva",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct_nn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.addnn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "dipan": [
+  {
+   "unit": 5,
+   "file": "$file.indipan",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputdipan",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 66,
+   "file": "$file.nn_dipan",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "tetra": [
+  {
+   "unit": 5,
+   "file": "$file.int",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputt$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 3,
+   "file": "$file.kgen",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 2,
+   "file": "$file.klist",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.dos1$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 57,
+   "file": "$file.dos1ev$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.rxes$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 9,
+   "file": "$file.rxes$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 108,
+   "file": "$file.energy$hf$so$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 109,
+   "file": "$file.scf2$hf$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 4,
+   "file": "$file.qtl$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "3ddens": [
+  {
+   "unit": 5,
+   "file": "$file.in3d",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "${file}$sub.xsf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.${clmtype}$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.${clmtype}$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "dummyfile",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "lapw5": [
+  {
+   "unit": 5,
+   "file": "$file.in5$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.output5",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.${clmtype}$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.tmp",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.${clmtype}$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.sigma",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.rho_onedim",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.rho",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "filtvec": [
+  {
+   "unit": 5,
+   "file": "$file.inf$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$hf$updn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.vectorf$hf$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "lapw7": [
+  {
+   "unit": 5,
+   "file": "$file.in7$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.output7$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.grid",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${vecloc}$file.vector$sel$hf$so$updn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.abc$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.psink",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.rho",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "lapw3": [
+  {
+   "unit": 66,
+   "file": "$file.output3",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 4,
+   "file": "$file.in2$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.$clmtype$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.tmp3",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "symmetry": [
+  {
+   "unit": 66,
+   "file": "$file.outputs",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.in2_sy",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "symmetso": [
+  {
+   "unit": 5,
+   "file": "$file.inso",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outsymso",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 25,
+   "file": "$file.vspdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 45,
+   "file": "$file.vspdn_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 26,
+   "file": "$file.vspup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 46,
+   "file": "$file.vspup_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 27,
+   "file": "$file.vnsdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.vnsdn_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 28,
+   "file": "$file.vnsup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 48,
+   "file": "$file.vnsup_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct_interm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.ksym",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 24,
+   "file": "$file.temp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 29,
+   "file": "$file.in1$cmplx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 49,
+   "file": "$file.in1${cmplx}_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.inc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.inc_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.inorb",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.inorb_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.vorbdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 52,
+   "file": "$file.vorbdn_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 33,
+   "file": "$file.vorbup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 53,
+   "file": "$file.vorbup_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 34,
+   "file": "$file.in2$cmplx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 54,
+   "file": "$file.in2${cmplx}_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 35,
+   "file": "$file.clmsum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 55,
+   "file": "$file.clmsum_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 36,
+   "file": "$file.clmup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 56,
+   "file": "$file.clmup_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 37,
+   "file": "$file.clmdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 57,
+   "file": "$file.clmdn_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 38,
+   "file": "$file.indm${cmplx}",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 58,
+   "file": "$file.indm${cmplx}_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 42,
+   "file": "$file.dmatup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 62,
+   "file": "$file.dmatup_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 43,
+   "file": "$file.dmatdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 63,
+   "file": "$file.dmatdn_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 39,
+   "file": "$file.r2v",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 59,
+   "file": "$file.r2v_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 40,
+   "file": "$file.r2vdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.r2vdn_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 71,
+   "file": "$file.tausum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 91,
+   "file": "$file.tausum_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 72,
+   "file": "$file.tauup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 92,
+   "file": "$file.tauup_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 73,
+   "file": "$file.taudn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 93,
+   "file": "$file.taudn_so",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "spaghetti": [
+  {
+   "unit": 5,
+   "file": "$file.insp",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputsp$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.qtl$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.qtlmstar$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.spaghetti${updn}_ene",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.spaghetti${updn}_ps",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.irrep$hf$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 40,
+   "file": "$file.bands${updn}.agr",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.output$typ$updnso",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 8,
+   "file": "$file.energy$hf$so$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "xspec": [
+  {
+   "unit": 5,
+   "file": "$file.inxs",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.int",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.corewfx$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.qtl$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.dos1ev$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 46,
+   "file": "$file.xspec$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.txspec$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 53,
+   "file": "$file.m1$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 54,
+   "file": "$file.m2$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "initxspec": [
+  {
+   "unit": 5,
+   "file": "$file.inxs",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.int",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.qtl$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "txspec": [
+  {
+   "unit": 5,
+   "file": "$file.inxs",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.corewfx$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfc$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.qtl$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.dos1ev$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.txspec$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 53,
+   "file": "$file.m1$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 54,
+   "file": "$file.m2$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "lorentz": [
+  {
+   "unit": 5,
+   "file": "$file.inxs",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 46,
+   "file": "$file.xspec$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.txspec$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "telnes2": [
+  {
+   "unit": 3,
+   "file": "$file.kgen",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.innes",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputelnes$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.inb",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.corewavef$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.final$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.qtl$number$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.rotij",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 46,
+   "file": "$file.ortho$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.elnes$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 48,
+   "file": "$file.ctr$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 49,
+   "file": "$file.sdlm$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.matrix$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 56,
+   "file": "$file.cdos$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 57,
+   "file": "$file.dos$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 58,
+   "file": "$file.xdos$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 59,
+   "file": "$file.sp2$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.angular$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "telnes3": [
+  {
+   "unit": 3,
+   "file": "$file.kgen",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.innes",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputelnes$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.inc",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.inb",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.corewavef$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.final$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vtotal",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.qtl$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.rotij",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 46,
+   "file": "$file.ortho$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.elnes$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 48,
+   "file": "$file.ctr$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 49,
+   "file": "$file.sdlm$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.matrix$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 56,
+   "file": "$file.cdos$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 57,
+   "file": "$file.dos$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 58,
+   "file": "$file.xdos$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 59,
+   "file": "$file.sp2$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.angular$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 69,
+   "file": "$file.eelstable",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "broadening": [
+  {
+   "unit": 5,
+   "file": "$file.inb",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputbroadening$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 46,
+   "file": "$file.broadspec$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 47,
+   "file": "$file.xspec$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 47,
+   "file": "$file.pes1$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 48,
+   "file": "$file.pes1b$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 47,
+   "file": "$file.elnes$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "hex2rhomb": [],
+ "rhomb_in5": [],
+ "clmcopy": [
+  {
+   "unit": 5,
+   "file": "$file.inclmcopy",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputclmcopy",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.dmatup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.dmatdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scf2$sc$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.scf2$sc$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.vresp$ending$updn$eece",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 18,
+   "file": "$file.vresp$ending$dnup$eece",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 17,
+   "file": "$file.tau$ending$updn$eece",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 18,
+   "file": "$file.tau$ending$dnup$eece",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 17,
+   "file": "$file.clm$ending$updn$eece",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  },
+  {
+   "unit": 18,
+   "file": "$file.clm$ending$dnup$eece",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "struct_afm_check": [
+  {
+   "unit": 5,
+   "file": "$file.inclmcopy",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputstruct_afm_check",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct_afm_check",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "clminter": [
+  {
+   "unit": 6,
+   "file": "$file.outputclminter",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.clm$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.clm${updn}_new",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct_new",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "conv2prim": [
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "${file}_prim.struct",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "struct2poscar": [
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.poscar",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.xyz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "energyrbz": [
+  {
+   "unit": 10,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.klist_ibz",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.klist_ribz",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.energy${hf}${so}${updn}",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.energy${hf}${so}${updn}_rbz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.energy${hf}dum_rbz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "dftd3": [],
+ "dftd4": [],
+ "fleur2wien": [
+  {
+   "unit": 5,
+   "file": "$file.in2$cmplx",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputfleur2wien",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.lattice_harmonics",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.potential",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.r2v",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.r2vdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "create_rho": [
+  {
+   "unit": 10,
+   "file": "$file.ivx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.rho",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.rho_VX_TAU",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.rho_VX_TAUTF",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.rho_VX_TAUW",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 40,
+   "file": "$file.rho_onedim",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 41,
+   "file": "$file.rho_onedim_VX_TAU",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 42,
+   "file": "$file.rho_onedim_VX_TAUTF",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 43,
+   "file": "$file.rho_onedim_VX_TAUW",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.xsf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 61,
+   "file": "$file.xsf_VX_TAU",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 62,
+   "file": "$file.xsf_VX_TAUTF",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 63,
+   "file": "$file.xsf_VX_TAUW",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "afminput": [
+  {
+   "unit": 14,
+   "file": "$file.outputafminput",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.inclmcopy_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.clmup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.clmdn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct_supergroup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "pes": [
+  {
+   "unit": 2,
+   "file": "$WIENROOT/SRC_pes/Crosssections/",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 4,
+   "file": "$WIENROOT/SRC_pes/Crosssections/cross.txt",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "pes.template",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 24,
+   "file": "valence.reconfig",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.outputpes$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.dos1ev$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.outputst",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.int",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.pes1$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.xpscross",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "rendos": [
+  {
+   "unit": 32,
+   "file": "$file.ctotal$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.dos1ev$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.outputst",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.int",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "irrep": [
+  {
+   "unit": 5,
+   "file": "$file.irrep$hf$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputir$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${scratch}$file.vector$hf$so$dnup",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$hf$so$updn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "xyz2struct": [],
+ "supercell": [],
+ "plane": [],
+ "qtl": [
+  {
+   "unit": 4,
+   "file": "$file.inso",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.inq",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputq$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.scf2$hf$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${scratch}$file.vector$hf$so$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$hf$so$dnup",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.dmat$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "$file.qtl$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 19,
+   "file": "$file.vsp$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.scfq$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.rotlm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 26,
+   "file": "$file.weight$hf$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": false
+  },
+  {
+   "unit": 29,
+   "file": "${scratch}$file.tmp$updn",
+   "status": "SCRATCH",
+   "form": "unformatted",
+   "recl": 9000,
+   "conditional": false
+  },
+  {
+   "unit": 30,
+   "file": "$file.qtltext$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.qtlatom$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 59,
+   "file": "$file.energy$hf$so$dnup",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.energy$hf$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.in1c",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": -1,
+   "conditional": true
+  }
+ ],
+ "struct2mol": [
+  {
+   "unit": 2,
+   "file": "$file.$molf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "struct2cif": [
+  {
+   "unit": 6,
+   "file": "$file.output2cif",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.cif",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.in0",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.in1$cmplx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.in2$cmplx",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.klist",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "struct2xyz": [
+  {
+   "unit": 6,
+   "file": "$file.output2xyz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.xyz",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "orbstr": [
+  {
+   "unit": 6,
+   "file": "$file.outputorbstr",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.inso",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct_orbstr",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "aim": [
+  {
+   "unit": 5,
+   "file": "$file.inaim",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputaim",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.clmsum",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.surf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.crit",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 77,
+   "file": "$file.aim_surface_errors",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.clmdn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": true
+  }
+ ],
+ "sgroup": [],
+ "nlo_KK": [],
+ "kzsurf": [
+  {
+   "unit": 6,
+   "file": "$file.outputkzsurf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.vector$updn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "pairhess": [
+  {
+   "unit": 5,
+   "file": "$file.inM",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputpair",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.inpair",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.inM_st",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.hess",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "eigenhess": [
+  {
+   "unit": 5,
+   "file": "$file.inM",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputeigenhess",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": ".min_hess",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": ".minpair",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.hess",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.ineigenhess",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "patchsymm": [
+  {
+   "unit": 6,
+   "file": "$file.outputpatch",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.struct_patchsymm",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "clmcreate": [
+  {
+   "unit": 6,
+   "file": "$file.outputcreate",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "$file.clmsum",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.clmsum_new",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.increate",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "clmaddsub": [
+  {
+   "unit": 11,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "old.clm$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "old_super.clm$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "new_super.clm$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.clm$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "extend_potential": [
+  {
+   "unit": 6,
+   "file": "$file.output_ext_pot",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.vtotal",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp_ext_pot",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 49,
+   "file": "$file.vsp",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "arrows": [
+  {
+   "unit": 6,
+   "file": "$file.outputarrows",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "${file}_initial.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "${file}_final.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "${file}_initial.xsf",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "${file}_delta.xsf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputarrows",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${file}_initial.scf",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "${file}_initial.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "${file}_initial.forces",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 16,
+   "file": "${file}_initial.xsf",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 17,
+   "file": "${file}_forces.xsf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "cif2struct": [],
+ "afmsim": [
+  {
+   "unit": 5,
+   "file": "$file.inafmsim",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.xsf",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "${file}_afmsim.xsf",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "RMTCheck": [
+  {
+   "unit": 6,
+   "file": "$file.outputRMT",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.${RMV}$RSS",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputRMT$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "$file.${RMV}$RSS$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "join_vectorfiles": [
+  {
+   "unit": 4,
+   "file": "$file.klist$band1",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.in1$cmplx1",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.energy$hf$so$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.energy$hf$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.energy${hf}dum",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 61,
+   "file": "$file.energy${hf}dum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$hf$so$updn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.vector$sc$hf$so$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "joinvec": [
+  {
+   "unit": 4,
+   "file": "$file.klist$band1",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 5,
+   "file": "$file.in1$cmplx1",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.energy$hf$so$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.energy$hf$so$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 60,
+   "file": "$file.energy${hf}dum",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 61,
+   "file": "$file.energy${hf}dum",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$hf$so$updn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.vector$sc$hf$so$updn",
+   "status": "unknown",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "w2w": [
+  {
+   "unit": 5,
+   "file": "$file.inwf$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputwf$w90updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.amn$w90updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.mmn$w90updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$hf$soupdn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.nnkp",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.eig$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 50,
+   "file": "$file.energy$sc$hf$soupdn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "wplot": [
+  {
+   "unit": 5,
+   "file": "$inwplot",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputwplot$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 7,
+   "file": "$file.grid$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "${scratch}$file.vector$sc$hf$so$updn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 18,
+   "file": "$file.vsp$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.psink$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.psiarg$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 31,
+   "file": "$file.inwf$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 32,
+   "file": "$file.chk$soupdn",
+   "status": "old",
+   "form": "unformatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 33,
+   "file": "$file.wfrot$soupdn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "find_bands": [
+  {
+   "unit": 5,
+   "file": "$file.infind",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputfind$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.output$typ$updnso",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "findbands": [
+  {
+   "unit": 5,
+   "file": "$file.infind",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 6,
+   "file": "$file.outputfind$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 51,
+   "file": "$file.output$typ$updnso",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "combine_spinfiles": [
+  {
+   "unit": 11,
+   "file": "$file.mmnup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.mmndn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.mmn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.amnup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.amndn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.amn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "w2waddsp": [
+  {
+   "unit": 11,
+   "file": "$file.mmnup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.mmndn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.mmn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 21,
+   "file": "$file.amnup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 22,
+   "file": "$file.amndn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 23,
+   "file": "$file.amn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "wannier90": [],
+ "shift_energy": [
+  {
+   "unit": 11,
+   "file": "$file.eig$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "shifteig": [
+  {
+   "unit": 11,
+   "file": "$file.eig$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "convert_Hamiltonian": [
+  {
+   "unit": 4,
+   "file": "$file.klist$band1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${file}_hr.dat$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.hk$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "convert_hamiltonian": [
+  {
+   "unit": 4,
+   "file": "$file.klist$band1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${file}_hr.dat$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.hk$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "convham": [
+  {
+   "unit": 4,
+   "file": "$file.klist$band1",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 8,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 9,
+   "file": "${file}_hr.dat$updn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 10,
+   "file": "$file.hk$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "mstarqtl": [
+  {
+   "unit": 16,
+   "file": "$file.qtlmstar$updn",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 20,
+   "file": "$file.struct",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "minv_c.dat",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ],
+ "mstar": [],
+ "renormalize_dmat": [
+  {
+   "unit": 10,
+   "file": "$file.indm$cmplx1",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 11,
+   "file": "$file.outputst",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 12,
+   "file": "$file.dmatup",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 13,
+   "file": "$file.dmatdn",
+   "status": "old",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 14,
+   "file": "$file.dmatup_ren",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  },
+  {
+   "unit": 15,
+   "file": "$file.dmatdn_ren",
+   "status": "unknown",
+   "form": "formatted",
+   "recl": 0,
+   "conditional": false
+  }
+ ]
+}

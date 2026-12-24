@@ -1,0 +1,14 @@
+WFFIL  EF=  0.339360004635100 Old      0.339359962305300
+ 7.00     10   6   ELPA pxq BL 64 (R-MT*K-MAX,MAX L IN WF,V-NMT,LIB)
+  0.30    4  0      (GLOBAL E-PARAMETER WITH n OTHER CHOICES, global APW/LAPW)
+ 2    0.30     0.0000 CONT 1
+ 2   -1.09     0.0010 CONT 1
+ 0    0.30     0.0000 CONT 1
+ 1    0.30     0.0000 CONT 1
+  0.30    5  0      (GLOBAL E-PARAMETER WITH n OTHER CHOICES, global APW/LAPW)
+ 2    0.30     0.0000 CONT 1
+ 2   -2.65     0.0010 CONT 1
+ 0    0.30     0.0000 CONT 1
+ 0   -0.82     0.0010 CONT 1
+ 1    0.30     0.0000 CONT 1
+K-VECTORS FROM UNIT:4   -9.0       1.5    30   emin / de (emax=Ef+de) / nband

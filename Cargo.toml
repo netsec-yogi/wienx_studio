@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Rust migration of WIEN2k (private; see docs/EXTERNAL_DEPENDENCIES.md for licence conditions)"
+
+[workspace.dependencies]
+num-complex = "0.4"
+wien2k-core = { path = "crates/wien2k-core" }
+wien2k-math = { path = "crates/wien2k-math" }
+wien2k-crystal = { path = "crates/wien2k-crystal" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
