@@ -12,3 +12,9 @@ workspace = true
 wienx-core.workspace = true
 wienx-crystal.workspace = true
 wienx-geometry.workspace = true
+wienx-math.workspace = true
+wienx-potential.workspace = true
+num-complex.workspace = true
+
+[dev-dependencies]
+wienx-crystal.workspace = true

@@ -100,6 +100,17 @@ The crystal density is the sum of free-atom densities `4π r² ρ(r)` from `lsta
 
 **Radial functions.** Scalar-relativistic equation for large and small components, integrated outward with an implicit Adams-Moulton method (`outwinb.f`). The energy derivative is a central difference with step 2e-3 Ha, then orthogonalized to `u`.
 
+**Details of the atomic part that a port must copy** (all confirmed by the comparison):
+
+- The first three mesh points come from the power series `r^s`, the fourth from a three-step and the others from a four-step Adams-Moulton formula. `u` is normalised with the weights 1 and `1/c²` for large and small component (non-relativistic: `c = 1e10` in the equation and a weight of 1e-22).
+- The search for a linearization energy (`select`) steps away from the starting energy in both directions until value and slope at the boundary have changed sign, then refines each energy in up to 20 passes with halved steps down to 1e-8 Ha. Its inner loops run over a real variable: the number of passes is fixed first and the energy advanced by repeated addition, which decides the last digits of the result. The upper limit of the search is 0.5 Ha, or half the Fermi energy plus 0.25 (0.5 for `l > 1`) if the Fermi energy exceeds the single-precision constant 0.8.
+- An energy of 0.30 in `case.in1` stands for an energy relative to the Fermi energy of the first line: 0.2 Ry below it, or above it for the second line of the same `l`; five rules are applied in sequence, each to the result of the one before.
+- If `|u(R)| < 1e-4` the energy of that `l` is lowered once by the single-precision constant 0.01.
+- The node counts printed with each function are those of the last three integrations, also where only one of them is new (local orbitals).
+- A second-derivative local orbital uses the five energies `E`, `E ± 4e-3`, `E ± 8e-3` Ha with the weights -30, 16, -1 over 12 h².
+- Harmonics of the potential with `l > 2 LNSMAX` are dropped; for cubic sites the remaining functions are combined into cubic harmonics in place, each line of `cbcomb` using the value the line before has just stored.
+- The sign of `m` of a harmonic is not stored with the Gaunt coefficient: every pair `(m, m')` with `m - m' = ±M` gets its own entry.
+
 **Matching at the sphere boundary.**
 
 | Type | Condition |
@@ -213,7 +224,7 @@ Found while migrating programs. These were **reproduced by running the original*
 | `SRC_lstart/vxclm2.f` | No exchange-correlation where one spin density is below 1e-10 | None at all for the hydrogen atom with a gradient functional. Copied as is |
 | `SRC_lcore/readstruct_stress.f:113` | Stops without a message if the structure has no symmetry operations | `lcore` needs the output of `symmetry` |
 | D-17 `SRC_dstart/sumfac.f:36` | The third term of the cubic harmonics with `L` = 8 and 10 takes `yy(ind,i+1)` where `yy(ind,i+2)` is meant | Wrong `L` = 8, 10 projection of the starting density at cubic sites whose LM list goes that far (not the default lists, which end at 6). Copied as is |
-| D-18 `SRC_dstart/init.F`, `tau_mode` | Set to true for `-tau` but never to false | Undefined behaviour. In the gfortran build of this project it is true: `dstart` then takes the potential branch (`pot_start`) and skips the normalisation. Silicon: interstitial charge 4.019 instead of 3.986 and plane waves that differ by tens of percent, with no message. Builds where the stack happens to hold zero are not affected. The Rust code has no such branch; the reference for validation is built with the variable set to false |
+| D-18 `SRC_dstart/init.F`, `tau_mode` | Set to true for `-tau` but never to false | Undefined behaviour. In the gfortran build of this project it is true: `dstart` then takes the potential branch (`pot_start`) and skips the normalisation. Silicon: interstitial charge 4.019 instead of 3.986 and plane waves that differ by tens of percent, with no message. Builds where the stack happens to hold zero are not affected. The value is not even stable from run to run: repeated runs of the reference `dstart` on the same silicon input give one of two densities (plane wave 000: 0.03619 or 0.02161), so two initialisations with the original cannot be compared with each other. The Rust code has no such branch; the reference for validation is built with the variable set to false |
 | D-19 `SRC_dstart/make_spheres.F:55` | `c_kub(7,6)=.5d0*SQRT(11.d0/16.d0)`; all 16 other programs have `11.d0/6.d0` | The `L` = 7 cubic harmonic of `dstart` is not normalised (norm² 0.714) and not invariant. Affects only LM lists of cubic sites that contain `-7 2 -7 6`. Copied as is |
 | `SRC_dstart/old_dstart.F`, `rhoatthesame` | Atoms count as the same if their tabulated densities agree; the meshes are not compared | None found: equal tables on different meshes would need different radii with the same step. Copied as is |
 | D-20 `SRC_lapw0/sphbes.f`, called from `lapw0.F` with `ib_max+1` | For order 1 and an argument above 0.1 the downward recurrence runs one step too far: it writes one element in front of the array and counts `-j₋₁²` in the normalisation | `lapw0` needs order `L_max+1`, so this happens for a sphere whose LM list holds only `0 0`. Measured: `j₀(1.3)` = 0.7574 instead of 0.7412, and the gfortran build aborts with `free(): invalid size`. The Rust code refuses such a list |

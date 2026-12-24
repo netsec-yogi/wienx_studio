@@ -24,7 +24,7 @@ WienX cannot run a DFT calculation. The interface says so wherever a calculation
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 145 passed, 0 failed |
+| `cargo test --workspace` | 153 passed, 0 failed |
 | `npm test` (frontend unit tests) | 54 passed, 0 failed |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -94,8 +94,21 @@ tests pass, their full comparisons were not rerun since.
   Two more probable defects of the original were found (docs/NUMERICAL_ALGORITHMS.md: the `M = 4` harmonics of
   `L = 9` on cubic sites in the energy, and the background energy of sets of equivalent atoms).
   **Not migrated:** spin polarization, functionals other than LDA, PBE and PBEsol, `EECE`/`HYBR`, electric
-  fields, stress, the test switches of `LDMTest`, `case.output0`, MPI. `wienx lapw0` refuses these inputs. It has
-  not yet been run inside a complete WIEN2k SCF cycle in place of `x lapw0`.
+  fields, stress, the test switches of `LDMTest`, `case.output0`, MPI. `wienx lapw0` refuses these inputs.
+  **Inside a complete SCF cycle** of the original programs, with `wienx lapw0` in place of the original `lapw0`
+  (`validation/scf_with_lapw0.sh`, one thread): silicon reproduces every printed total energy, Fermi energy and
+  density integral of all 11 iterations; GaAs (12 iterations) agrees within 2e-8 Ry in the total energy and
+  1e-10 Ry in the Fermi energy.
+- `lapw1`, first stage of four: the atomic part (`ATPAR` of the original) in `wienx-electronic-structure::lapw`.
+  It reads `case.in1`, `case.vsp` and `case.vns` and gives the linearization energies (with the energy search and
+  the rules for energies relative to the Fermi energy), the radial functions and their energy derivatives at the
+  sphere boundary, the local orbitals (LAPW+LO, APW+lo, second-derivative `HDLO`) with their coefficients, the
+  Gaunt coefficients and the radial integrals of the non-spherical potential. `validation/compare_atpar.py`:
+  149 cases with 5.0 million numbers identical to the instrumented original, and identical lines of
+  `case.output1` and `case.scf1`; 3 more cases are refused by both with the same energy-search error; in 11
+  synthetic structures the original stops earlier because spheres overlap (that check is part of the next
+  stage). **Not migrated in this part:** meta-GGA potentials (`case.vtau`), orbital potentials (`case.vorb`),
+  the force file `case.nsh`. There is no `wienx lapw1` command yet and nothing a user can run.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -107,4 +120,6 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`lapw1` (DEVELOPMENT_TASKS.md); spin polarization in `lapw0` can follow when `lapw1`/`lapw2` exist to use it.
+`lapw1`, second stage: lattice and rotations, the sphere-overlap check, the plane-wave list of each k-point and
+the plane waves of the local orbitals (`latgen`, `rotdef`, `nn`, `coors`, `lopw`); then the matrices. Spin
+polarization in `lapw0` can follow when `lapw1`/`lapw2` exist to use it.

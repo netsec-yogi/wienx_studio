@@ -1,0 +1,275 @@
+//! The input file `case.in1`.
+
+use super::LOMAX;
+use wienx_core::fortran::read_real;
+use wienx_core::{Error, Result};
+
+/// One line with a linearization energy for one angular momentum.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// Angular momentum.
+    pub l: usize,
+    /// Energy in Ry; 0.30 stands for an energy relative to the Fermi energy.
+    pub energy: f64,
+    /// Step of the energy search in Ry; no search if it is not positive.
+    pub step: f64,
+    /// `CONT` or `STOP`: what to do if the search finds no energy.
+    pub search: String,
+    /// 0 for LAPW, 1 for APW+lo, 2 for a local orbital with the second energy derivative.
+    pub kind: i32,
+}
+
+/// The energies of one atom.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Atom {
+    /// Energy for all angular momenta that have no line of their own, Ry.
+    pub energy: f64,
+    /// Global basis: 0 for LAPW, 1 for APW. `None` if the file does not give it; the original then also leaves
+    /// the energy as written, without the replacement of 0.30.
+    pub kind: Option<i32>,
+    /// The lines, in the order of the file.
+    pub lines: Vec<Line>,
+}
+
+/// Contents of `case.in1`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Input {
+    /// `WFFIL`, `WFPRI`, `ENFIL` or `SUPWF`.
+    pub mode: String,
+    /// Fermi energy of the previous iteration (`EF=`), 0.5 if the file does not give it.
+    pub fermi: f64,
+    /// Plane-wave cutoff times the smallest sphere radius.
+    pub rkmax: f64,
+    /// Largest angular momentum of the wave functions inside the spheres, as written (0 for the default).
+    pub lmax: i32,
+    /// Largest angular momentum in the non-spherical matrix elements.
+    pub lnsmax: i32,
+    /// Atoms.
+    pub atoms: Vec<Atom>,
+    /// Unit the k-points are read from.
+    pub unit: i32,
+    /// Lower limit of the eigenvalues, Ry.
+    pub emin: f64,
+    /// Upper limit of the eigenvalues relative to the Fermi energy, Ry.
+    pub emax: f64,
+    /// Number of eigenvalues for the iterative diagonalization, if given.
+    pub bands: Option<i64>,
+    /// The rest of the file after the k-point line.
+    pub tail: Vec<String>,
+}
+
+fn error(line: usize, message: impl Into<String>) -> Error {
+    Error::Parse {
+        line,
+        message: message.into(),
+    }
+}
+
+/// The items of a list-directed record up to a slash.
+fn items(text: &str) -> Vec<&str> {
+    let text = text.split('/').next().unwrap_or("");
+    text.split([' ', ',', '\t']).filter(|t| !t.is_empty()).collect()
+}
+
+fn integer(token: Option<&&str>) -> Option<i64> {
+    token.and_then(|t| t.parse().ok())
+}
+
+fn real(token: Option<&&str>) -> Option<f64> {
+    let t = token?;
+    if !t.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '+' | '-' | '.')) {
+        return None;
+    }
+    read_real(t)
+}
+
+/// A field read with `Fw.d`: without a decimal point the last `d` digits are decimals.
+fn fixed_real(line: &str, from: usize, width: usize, decimals: i32) -> Option<f64> {
+    let field = line
+        .get(from.min(line.len())..(from + width).min(line.len()))
+        .unwrap_or("");
+    if field.trim().is_empty() {
+        return Some(0.0);
+    }
+    let v = read_real(field)?;
+    Some(if field.contains('.') {
+        v
+    } else {
+        v / 10f64.powi(decimals)
+    })
+}
+
+fn fixed_integer(line: &str, from: usize, width: usize) -> Option<i64> {
+    let field = line
+        .get(from.min(line.len())..(from + width).min(line.len()))
+        .unwrap_or("");
+    let t: String = field.chars().filter(|c| *c != ' ').collect();
+    if t.is_empty() {
+        Some(0)
+    } else {
+        t.parse().ok()
+    }
+}
+
+/// Largest number of radial functions of one angular momentum that an atom has besides the first (`find_nloat`):
+/// one more than the longest run of lines with the same `l`, at least 3.
+pub fn local_orbital_slots(input: &Input) -> usize {
+    let mut longest = 0;
+    for atom in &input.atoms {
+        let (mut run, mut previous) = (0, usize::MAX);
+        for line in &atom.lines {
+            if line.l == previous {
+                run += 1;
+            } else {
+                longest = longest.max(run);
+                run = 1;
+                previous = line.l;
+            }
+        }
+        longest = longest.max(run);
+    }
+    (longest + 1).max(3)
+}
+
+/// Reads `case.in1` for `atoms` inequivalent atoms.
+///
+/// # Errors
+/// If the file does not have the layout that `lapw1` reads.
+pub fn read(text: &str, atoms: usize) -> Result<Input> {
+    let lines: Vec<&str> = text.lines().collect();
+    let take = |i: usize| lines.get(i).copied().ok_or_else(|| error(i + 1, "the file ends here"));
+    let head = take(0)?;
+    let mode: String = head.chars().take(5).collect();
+    let mut fermi = 0.5;
+    let bytes = head.as_bytes();
+    for i in 5..70.min(bytes.len().saturating_sub(1)) {
+        if &bytes[i..i + 2] == b"EF" {
+            match head.get(i + 3..).map(items).and_then(|t| real(t.first())) {
+                Some(v) => fermi = v,
+                None => break,
+            }
+        }
+    }
+    let basis = items(take(1)?);
+    let (Some(rkmax), Some(lmax), Some(lnsmax)) = (real(basis.first()), integer(basis.get(1)), integer(basis.get(2)))
+    else {
+        return Err(error(
+            2,
+            "expected R-MT*K-MAX, the largest L and the largest L of the non-spherical terms",
+        ));
+    };
+    let mut at = 2;
+    let mut list = Vec::new();
+    for _ in 0..atoms {
+        let t = items(take(at)?);
+        let (Some(energy), Some(count)) = (real(t.first()), integer(t.get(1))) else {
+            return Err(error(
+                at + 1,
+                "expected the global energy parameter and the number of exceptions",
+            ));
+        };
+        let kind = integer(t.get(2)).map(|k| k as i32);
+        at += 1;
+        let mut exceptions = Vec::new();
+        for _ in 0..count {
+            let line = take(at)?;
+            // FORMAT (1X,I1,2F10.5,A4,I2)
+            let (Some(l), Some(e), Some(step), Some(kind)) = (
+                fixed_integer(line, 1, 1),
+                fixed_real(line, 2, 10, 5),
+                fixed_real(line, 12, 10, 5),
+                fixed_integer(line, 26, 2),
+            ) else {
+                return Err(error(
+                    at + 1,
+                    "expected L, energy, step, CONT or STOP and the kind of basis function",
+                ));
+            };
+            if l as usize > LOMAX {
+                return Err(error(at + 1, format!("energy lines exist only up to L = {LOMAX}")));
+            }
+            let search: String = format!("{:<4}", line.get(22.min(line.len())..26.min(line.len())).unwrap_or(""));
+            exceptions.push(Line {
+                l: l as usize,
+                energy: e,
+                step,
+                search,
+                kind: kind as i32,
+            });
+            at += 1;
+        }
+        list.push(Atom {
+            energy,
+            kind,
+            lines: exceptions,
+        });
+    }
+    let line = take(at)?;
+    let t = items(line.get(20..).unwrap_or(""));
+    let (Some(unit), Some(emin), Some(emax)) = (integer(t.first()), real(t.get(1)), real(t.get(2))) else {
+        return Err(error(
+            at + 1,
+            "expected the unit of the k-points and the energy window from column 21",
+        ));
+    };
+    Ok(Input {
+        mode,
+        fermi,
+        rkmax,
+        lmax: lmax as i32,
+        lnsmax: lnsmax as i32,
+        atoms: list,
+        unit: unit as i32,
+        emin,
+        emax,
+        bands: integer(t.get(3)),
+        tail: lines[at + 1..].iter().map(|l| (*l).to_string()).collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SI: &str = "WFFIL  EF=  0.390805718888767 Old      0.390736925066300
+ 7.00     10   6   ELPA pxq BL 64 (R-MT*K-MAX,MAX L IN WF,V-NMT,LIB)
+  0.30    3  0      (GLOBAL E-PARAMETER WITH n OTHER CHOICES, global APW/LAPW)
+ 0    0.30     0.0000 CONT 1
+ 0   -5.72     0.0010 STOP 0
+ 1    0.30      0.000 CONT 1
+K-VECTORS FROM UNIT:4   -9.0       1.5    10   emin / de (emax=Ef+de) / nband
+";
+
+    #[test]
+    fn reads_the_layout_of_lstart() {
+        let input = read(SI, 1).expect("valid");
+        assert_eq!(input.mode, "WFFIL");
+        assert_eq!(input.fermi, 0.390805718888767);
+        assert_eq!((input.rkmax, input.lmax, input.lnsmax), (7.0, 10, 6));
+        assert_eq!(input.atoms[0].energy, 0.3);
+        assert_eq!(input.atoms[0].kind, Some(0));
+        assert_eq!(input.atoms[0].lines.len(), 3);
+        let second = &input.atoms[0].lines[1];
+        assert_eq!(
+            (second.l, second.energy, second.step, second.kind),
+            (0, -5.72, 0.001, 0)
+        );
+        assert_eq!(second.search, "STOP");
+        assert_eq!(
+            (input.unit, input.emin, input.emax, input.bands),
+            (4, -9.0, 1.5, Some(10))
+        );
+        assert_eq!(local_orbital_slots(&input), 3);
+    }
+
+    #[test]
+    fn fermi_energy_defaults_and_fixed_fields() {
+        let text = SI.replace("EF=  0.390805718888767 Old      0.390736925066300", "");
+        assert_eq!(read(&text, 1).expect("valid").fermi, 0.5);
+        // Without a decimal point the last five digits of an F10.5 field are decimals.
+        assert_eq!(fixed_real(" 0     30000", 2, 10, 5), Some(0.3));
+        assert_eq!(fixed_real(" 0", 2, 10, 5), Some(0.0));
+        assert!(read(SI, 2).is_err());
+        assert!(read(&SI.replace(" 1    0.30 ", " 4    0.30 "), 1).is_err());
+    }
+}

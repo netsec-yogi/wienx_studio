@@ -4716,9 +4716,12 @@ dependencies = [
 name = "wienx-electronic-structure"
 version = "0.1.0"
 dependencies = [
+ "num-complex",
  "wienx-core",
  "wienx-crystal",
  "wienx-geometry",
+ "wienx-math",
+ "wienx-potential",
 ]
 
 [[package]]

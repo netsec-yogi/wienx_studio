@@ -39,9 +39,11 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Space-group tables: names for found groups, expansion of CIFs that list only a name | – |
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
-| Run `wienx lapw0` in place of `x lapw0` inside a complete original SCF cycle (Si, GaAs) and compare the converged energies | – |
 | `lapw0`: spin polarization (`clmup`/`clmdn`, `vspdn`/`vnsdn`), Wu-Cohen, `case.output0` | `lapw1`/`lapw2` to make use of it |
-| `lapw1`, `lapw2`, `mixer`, SCF driver | `lapw0`, `wienx-faer` |
+| `lapw1` stage 2: `latgen`, `rotdef`, `nn` check, `coors`, `lopw` (plane-wave lists per k-point) | stage 1 (done) |
+| `lapw1` stage 3: `hamilt`, `hns`, warped potential (`rdswar`, `warpin`); compare H and S with the matrices the original writes on unit 12 | stage 2 |
+| `lapw1` stage 4: diagonalization, `case.energy`, `case.vector`, `case.output1`, `case.scf1`, `case.nsh`; `wienx lapw1` | stage 3 |
+| `lapw2`, `mixer`, SCF driver | `lapw1`, `wienx-faer` |
 | Repeat the backend comparison on real LAPW matrices and partial spectra | `lapw1` |
 | Report the `dstart` defects and D-20 (`sphbes` in `lapw0`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
 | Job manager, checkpoints, HDF5 results | SCF driver |
