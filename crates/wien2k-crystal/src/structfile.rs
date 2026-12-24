@@ -325,11 +325,9 @@ fn shortest(v: f64, min: usize, max: usize) -> usize {
 
 /// Fortran `Fw.d`, failing instead of printing asterisks.
 fn fixed(v: f64, width: usize, decimals: usize) -> Result<String> {
-    let s = format!("{v:width$.decimals$}");
-    if s.len() > width || !v.is_finite() {
-        return Err(Error::Invalid(format!(
+    wien2k_core::fortran::fixed(v, width, decimals).ok_or_else(|| {
+        Error::Invalid(format!(
             "{v} does not fit a field of width {width} with {decimals} decimals"
-        )));
-    }
-    Ok(s)
+        ))
+    })
 }

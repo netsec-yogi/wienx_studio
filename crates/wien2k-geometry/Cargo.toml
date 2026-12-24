@@ -1,0 +1,13 @@
+[package]
+name = "wien2k-geometry"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wien2k-core.workspace = true
+wien2k-crystal.workspace = true

@@ -1,6 +1,8 @@
 //! Base types shared by every crate: physical constants and the error type.
 #![doc = "Energies are in Rydberg and lengths in bohr unless a name says otherwise."]
 
+pub mod fortran;
+
 use std::fmt;
 
 /// Physical constants.

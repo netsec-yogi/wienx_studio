@@ -40,6 +40,9 @@ version = "0.1.0"
 dependencies = [
  "wien2k-core",
  "wien2k-crystal",
+ "wien2k-electronic-structure",
+ "wien2k-geometry",
+ "wien2k-symmetry",
 ]
 
 [[package]]
@@ -55,8 +58,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "wien2k-electronic-structure"
+version = "0.1.0"
+dependencies = [
+ "wien2k-core",
+ "wien2k-crystal",
+ "wien2k-geometry",
+]
+
+[[package]]
+name = "wien2k-geometry"
+version = "0.1.0"
+dependencies = [
+ "wien2k-core",
+ "wien2k-crystal",
+]
+
+[[package]]
 name = "wien2k-math"
 version = "0.1.0"
 dependencies = [
  "num-complex",
+]
+
+[[package]]
+name = "wien2k-symmetry"
+version = "0.1.0"
+dependencies = [
+ "wien2k-core",
+ "wien2k-crystal",
+ "wien2k-geometry",
+ "wien2k-math",
 ]

@@ -1,12 +1,20 @@
 //! Command-line entry point.
 
+mod programs;
+
 use std::process::ExitCode;
 use wien2k_core::{Error, Result};
 use wien2k_crystal::Structure;
 
 const USAGE: &str = "usage:
   wien2k struct check FILE...       validate case.struct files
-  wien2k struct format FILE         print the file in standard WIEN2k layout";
+  wien2k struct format FILE         print the file in standard WIEN2k layout
+  wien2k nn CASE [-factor F] [-dlimit D] [-dstmax D] [-add] [-first]
+                                    neighbours, sphere overlaps, equivalence of atoms
+                                    reads CASE.struct, writes CASE.outputnn, CASE.nnshells
+                                    and, if atoms are grouped wrongly, CASE.struct_nn
+  wien2k symmetry CASE              space group, site symmetries, local axes, lattice harmonics
+                                    reads CASE.struct, writes CASE.outputs, CASE.struct_st, CASE.in2_sy";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -44,6 +52,8 @@ fn main() -> ExitCode {
             print!("{t}");
             true
         }),
+        ["nn", case, ref options @ ..] => programs::nn(case, options),
+        ["symmetry", case, ref options @ ..] => programs::symmetry(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

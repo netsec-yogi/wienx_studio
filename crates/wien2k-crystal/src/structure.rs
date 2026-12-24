@@ -47,7 +47,7 @@ pub struct SymmetryOperation {
 pub struct Structure {
     /// Title line.
     pub title: String,
-    /// Lattice symbol: `P`, `F`, `B`, `H`, `R`, `CXY`, `CXZ`, `CYZ`.
+    /// Lattice symbol: `P` (or `S`), `F`, `B`, `H` (or `HEX`), `R`, `CXY`, `CXZ`, `CYZ`.
     pub lattice: String,
     /// Space-group text after the atom count, if any.
     pub space_group: String,
@@ -86,7 +86,7 @@ impl Structure {
         let fail = |m: String| Err(Error::Invalid(m));
         if !matches!(
             self.lattice.as_str(),
-            "P" | "S" | "F" | "B" | "H" | "R" | "CXY" | "CXZ" | "CYZ"
+            "P" | "S" | "F" | "B" | "H" | "HEX" | "R" | "CXY" | "CXZ" | "CYZ"
         ) {
             return fail(format!("unknown lattice type '{}'", self.lattice));
         }
