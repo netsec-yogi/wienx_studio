@@ -42,7 +42,7 @@ const BITWISE: &str =
     "Output files identical to WIEN2k 24.1 (gfortran build) on the inputs listed in docs/RUST_MIGRATION_ROADMAP.md.";
 
 /// The feature list. `docs/FEATURE_MATRIX.md` explains the statuses.
-pub const FEATURES: [Feature; 34] = [
+pub const FEATURES: [Feature; 35] = [
     f("app.projects", "Application", "Projects: create, rename, duplicate, archive, trash", "implemented", "gui", "SQLite index plus one folder per project."),
     f("app.hardware", "Application", "Hardware detection and live resource monitor", "implemented", "gui", "Linux /proc and /sys. GPUs are listed, not used."),
     f("app.verification", "Application", "Numerical verification run", "implemented", "gui", "Linear-algebra identities, Dirac energies of hydrogen-like ions, spherical-harmonics sum rule."),
@@ -60,7 +60,8 @@ pub const FEATURES: [Feature; 34] = [
     f("engine.lstart", "Engine", "Free-atom densities and input templates (lstart)", "validated", "cli", "Output files identical to WIEN2k 24.1 for H to Lr with LDA, PBE, WC, PBEsol; kinetic-energy densities after correcting one index error of the original."),
     f("engine.lcore", "Engine", "Core states in the crystal potential (lcore)", "validated", "cli", "Output files identical to WIEN2k 24.1 on 517 runs. Core stress tensor not implemented."),
     f("engine.dstart", "Engine", "Starting density from atomic densities (dstart)", "validated", "cli", "Density files identical to WIEN2k 24.1 on 110 cases (312 runs) (reference built with tau_mode initialised and scalar math). Smoothing modes 1-3, -half and -tau not implemented."),
-    f("engine.lapw0", "Engine", "Potential from the density (lapw0)", "planned", "none", ""),
+    f("engine.coulomb", "Engine", "Coulomb potential from the density (first stage of lapw0)", "validated", "cli", "Every intermediate and final number identical to WIEN2k 24.1 on 114 cases, and case.vcoul byte-identical (reference on one thread with sequential radial sums). EECE and HYBR not implemented; spheres with only the L=0 harmonic are refused (the original fails there)."),
+    f("engine.lapw0", "Engine", "Potential from the density (lapw0)", "in_development", "none", "Coulomb part done (engine.coulomb). Exchange-correlation, vsp/vns/scf0 and energies not yet."),
     f("engine.lapw1", "Engine", "LAPW/APW+lo Hamiltonian, overlap and eigenvalues (lapw1)", "planned", "none", ""),
     f("engine.lapw2", "Engine", "Valence density and Fermi energy (lapw2)", "planned", "none", ""),
     f("engine.mixer", "Engine", "Density mixing", "planned", "none", ""),

@@ -11,7 +11,7 @@
 | Permission from the authors | Given by Prof. Blaha, as stated by the project owner on 2026-12-24 |
 | Phase 2 | Started: workspace and comparison tools exist; linear algebra and CI are open |
 | Phase 3 | Started, see the migration record |
-| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen`, `lstart` done; `lcore` done except the core stress tensor; `dstart` done for the standard mode |
+| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen`, `lstart` done; `lcore` done except the core stress tensor; `dstart` done for the standard mode; Coulomb part of `lapw0` done |
 
 ## Permission
 
@@ -130,6 +130,7 @@ Si gave identical printed values with 1 and 4 threads.
 | `SRC_lstart` functionals LDA, PBE, PBEsol, WC | `wienx-density-functional` | Through the `lstart` runs; potentials also checked as numerical derivatives of the energy | Migrated |
 | `SRC_lcore` | `wienx-atomic::{core_states, core_files}`, `wien2k lcore` | 517 runs: all files identical, with the same correction | Migrated except the core stress tensor (`core_corr_stress.f`) |
 | `SRC_dstart` | `wienx-density`, `wienx dstart` | 110 cases (312 runs): density files and `in0_std` identical to a reference with `tau_mode` initialised and scalar math | Migrated: standard mode, `-up/-dn`, `-fft`, `-super`, `-lcore`. Not migrated: smoothing modes 1-3 of `indstart`, `LDM_L*` variants, `-half`, `-tau`, MPI |
+| `SRC_lapw0`, Coulomb part (`lapw0.F` up to the exchange-correlation, `multfc`, `multsu`, `ykav`, `stern`, `sphbes`, `potfac`, `coulint`, `latgen`) | `wienx-potential`, `wienx coulomb` | 114 cases: 28.3 million numbers identical, `vcoul` byte-identical; reference on one thread with `charge.f` compiled without OpenMP | Stage 1 of 3. Not migrated: exchange-correlation, potential files, energies, EFG, forces, stress, `EECE`, `HYBR` |
 | All others | | | Not started |
 
 A module counts as migrated only when it compiles and passes its validation tests.
@@ -196,3 +197,13 @@ Differences from the original, all deliberate:
 - `case.outputd` is a shorter report with the same charges and labels (`:NTO`, `:NEC01`).
 - Radial points and plane waves are computed on all cores (`OMP_NUM_THREADS` limits them); the files do not depend on the number of threads. Silicon takes 0.1 s instead of 0.6 s.
 - Three defects of the original are copied so that files stay identical (D-17, D-19 and the incomplete ordering in `recpr.f`); they only matter for LM lists longer than the default.
+
+### Notes on the Coulomb part of `lapw0`
+
+`validation/compare_coulomb.py` copies the original, adds write statements for the intermediate and final numbers (17 digits) and compares them with the Rust code on the same density files.
+
+- **Threads.** The sums over plane waves are OpenMP reductions with a guided schedule; the first scripted comparison ran the original on two threads and differed from the one-thread run in the 13th digit. The reference runs on one thread. The Rust code computes the terms on several threads and adds them in the order of the source, so its result is the one-thread result whatever the thread count.
+- **SIMD reduction in `charge.f`.** After that, cubic test cases agreed and others differed by one unit in the last place of the sphere moments, growing to 1e-11 in the potential. The compensated sum in `charge.f` carries `!$omp simd reduction(+:c,sum3)`; in a program built with OpenMP gfortran sums in two interleaved lanes. `lstart`, `lcore` and `dstart` are built without OpenMP, so the same source gives a different integral there. The reference compiles `charge.f` without OpenMP; then all cases agree.
+- **Signs of zero.** `case.vcoul` first differed in `-0.0` against `0.0` for plane waves that symmetry forbids. gfortran converts the real operand of a complex-real product or quotient to a complex number and uses the full formulas; the Rust code does the same (`special::zr`, `zdr`).
+- **`sphbes` for order 1** writes in front of its array (defect D-20). Found by reading, confirmed with a three-line driver and with a silicon case whose LM list was cut to `0 0`: the original aborts.
+- **`lapw0` has its own `latgen`, `YLM_3` and `c_kub`.** They differ from those of `dstart` in rounding (and `c_kub(7,6)` is correct here), so `wienx-potential` has its own versions and does not share `wienx-density::Cell`.

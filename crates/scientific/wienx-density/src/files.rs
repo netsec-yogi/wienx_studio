@@ -173,7 +173,7 @@ pub fn read_rsp(rsp: &str, atoms: usize) -> Result<Vec<Vec<f64>>> {
 
 /// `SymmRot`: entries of a local rotation matrix that are within 1e-6 of a common irrational
 /// value are set to it.
-fn snap(rotation: &mut [[f64; 3]; 3]) {
+pub fn snap(rotation: &mut [[f64; 3]; 3]) {
     let targets = (2..=6)
         .map(|n| 1.0 / f64::from(n).sqrt())
         .chain([0.75f64.sqrt(), (2.0f64 / 3.0).sqrt()]);

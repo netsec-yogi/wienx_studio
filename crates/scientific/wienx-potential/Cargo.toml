@@ -1,0 +1,15 @@
+[package]
+name = "wienx-potential"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Crystal potential from the electron density (lapw0 of WIEN2k); so far the Coulomb part"
+
+[lints]
+workspace = true
+
+[dependencies]
+wienx-core.workspace = true
+wienx-crystal.workspace = true
+wienx-density.workspace = true
+wienx-math.workspace = true

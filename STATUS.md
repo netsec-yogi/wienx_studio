@@ -24,11 +24,12 @@ WienX cannot run a DFT calculation. The interface says so wherever a calculation
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 99 passed, 0 failed |
+| `cargo test --workspace` | 109 passed, 0 failed |
 | `npm test` (frontend unit tests) | 54 passed, 0 failed |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
+| `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
 
 `nn`, `symmetry` and `kgen` were last compared with the originals before the folders were renamed; their unit
 tests pass, their full comparisons were not rerun since.
@@ -62,6 +63,14 @@ tests pass, their full comparisons were not rerun since.
 - `dstart` migrated and validated: 110 cases (312 runs) give the same density files as the original
   (`validation/compare_dstart.py`). Three defects of the original were found on the way
   (docs/NUMERICAL_ALGORITHMS.md, D-17 to D-19).
+- First stage of `lapw0`, the Coulomb potential, migrated and validated (`wienx-potential`, `wienx coulomb`):
+  on 114 cases every multipole moment, plane-wave coefficient and radial value equals that of the original to
+  the last bit, and `case.vcoul` is byte-identical (`validation/compare_coulomb.py`). Independently of the
+  original, the solver reproduces the Madelung constant of CsCl to 1e-8 (`tests/madelung.rs`). The reference
+  runs on one thread with sequential radial sums, because the original's last digits otherwise depend on the
+  thread count and the compiler's vector width (DECISIONS D-017). One more defect of the original was found
+  (D-20: spheres with only the `L = 0` harmonic). Exchange-correlation and the potential files are not done:
+  `lapw0` as a whole is not migrated.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -73,4 +82,4 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`lapw0`, starting with the Coulomb potential (ROADMAP.md).
+`lapw0` stage 2: exchange and correlation in the spheres and on the FFT mesh (DEVELOPMENT_TASKS.md).

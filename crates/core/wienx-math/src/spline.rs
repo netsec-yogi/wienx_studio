@@ -57,6 +57,11 @@ impl Spline {
         &self.b
     }
 
+    /// Coefficient of the cubic term in each interval: a sixth of the third derivative.
+    pub fn third(&self) -> &[f64] {
+        &self.d
+    }
+
     /// First derivative at the points, every second one taken from the right end of its interval.
     ///
     /// Equal to [`slopes`](Self::slopes) up to rounding. `sevald.f`, which remembers the last interval,

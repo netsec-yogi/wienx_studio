@@ -328,6 +328,53 @@ pub fn lstart(case: &str, options: &[&str]) -> Result<bool> {
     Ok(ok)
 }
 
+/// The Coulomb potential: the first stage of `lapw0`.
+pub fn coulomb(case: &str, options: &[&str]) -> Result<bool> {
+    Flags(options.to_vec()).finish()?;
+    // The original reads experimental switches from this file; some change the integration.
+    if Path::new("LDMTest").exists() {
+        return Err(Error::Invalid(
+            "the file LDMTest selects test modes of lapw0 that are not available; remove it".into(),
+        ));
+    }
+    let s = load(&format!("{case}.struct"))?;
+    let system = wienx_potential::System::new(&s)?;
+    let points: Vec<usize> = system.atoms.iter().map(|a| a.points).collect();
+    let density = wienx_potential::density::read(&read(case, "clmsum")?, &points).map_err(|e| match e {
+        Error::Parse { line, message } => Error::Invalid(format!("{case}.clmsum, line {line}: {message}")),
+        other => other,
+    })?;
+    let inm = if Path::new(&format!("{case}.inm")).exists() {
+        read(case, "inm")?
+    } else {
+        String::new()
+    };
+    let settings = wienx_potential::files::settings(&read(case, "in0")?, &inm)?;
+    let potential = wienx_potential::coulomb(&system, &density, settings)?;
+    write(
+        case,
+        "vcoul",
+        &wienx_potential::files::vcoul(&system, &density, &potential),
+    )?;
+    println!("pseudo-charge order NCON = {}", settings.ncon);
+    if settings.background != 0.0 {
+        println!(
+            "charged cell: {} electrons compensated by a uniform background",
+            settings.background
+        );
+    }
+    for (atom, v) in system.atoms.iter().zip(&potential.at_surface) {
+        println!("{:<10} Coulomb potential on the sphere surface {v:12.5e} Ry", atom.name);
+    }
+    if let Some(c) = potential.convergence {
+        println!("mean magnitude of the last ten plane-wave coefficients {c:10.3e} Ry");
+        if c > 1e-5 {
+            println!("warning: the plane-wave series is not well converged; increase GMAX or decrease NCON");
+        }
+    }
+    Ok(true)
+}
+
 /// `dstart`.
 pub fn dstart(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());

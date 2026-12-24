@@ -89,10 +89,11 @@ def put(d, name, text):
 def prepare(job, n):
     """Input files of a case in WORKDIR/job/in. Returns an error message or None."""
     d = f"{work}/{job}/in"; shutil.rmtree(f"{work}/{job}", ignore_errors=True); os.makedirs(d)
-    if job in ("si", "gaas"):
-        for f in os.listdir(f"{here}/reference/{job}"):
+    base = job.split("+")[0]
+    if base in ("si", "gaas"):
+        for f in os.listdir(f"{here}/reference/{base}"):
             e = f.split(".", 1)[1]
-            if e in ("struct", "in0", "in1", "in1c", "in2", "in2c", "rsp"): shutil.copy(f"{here}/reference/{job}/{f}", f"{d}/a.{e}")
+            if e in ("struct", "in0", "in1", "in1c", "in2", "in2c", "rsp"): shutil.copy(f"{here}/reference/{base}/{f}", f"{d}/a.{e}")
         return None
     base = job.split("+")[0]
     put(d, "a.struct", struct(base, *CRYSTALS[base]) if base in CRYSTALS else open(f"{work}/structs/{base}.struct").read())
@@ -171,4 +172,4 @@ def main():
     print(f"dstart: {good} of {len(jobs)} cases identical")
     for what, who in failures.items(): print(f"  {len(who):4d}  {what[:400]}\n        {' '.join(who)[:600]}")
     sys.exit(good != len(jobs))
-main()
+if __name__ == "__main__": main()

@@ -147,7 +147,7 @@ fn norm(v: [f64; 3]) -> f64 {
 /// Run `f(i)` for `i` in `0..n` on several threads; the results come back in order, and each is
 /// computed independently, so the number of threads does not change them. As for the original,
 /// `OMP_NUM_THREADS` sets the number of threads; without it all cores are used.
-fn in_parallel<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub fn in_parallel<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let wanted = std::env::var("OMP_NUM_THREADS")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())

@@ -36,7 +36,16 @@ The crystal density is the sum of free-atom densities `4π r² ρ(r)` from `lsta
 
 ## Potential (`lapw0`)
 
-**Coulomb.** Weinert's pseudocharge method. Pseudocharge order is `NCON = 9` by default, clamped to 3-19 (`inputpars.F:883-884`). Sphere and plane-wave multipoles are matched, then `V(K) = 8 pi rho(K) / K^2` with `V(0) = 0`. Inside spheres the radial Green function is used with the interstitial boundary value.
+**Coulomb** (migrated: `wienx-potential`, `wienx coulomb`). Weinert's pseudocharge method (J. Math. Phys. 22, 2433). Units are Rydberg: the potential energy of an electron, so `∇²V = -8πρ`.
+
+- **Sphere moments.** `q_LM = -∫ ρ_LM r^L r² dr` with the radial rule of `charge.f`; the nucleus adds `Z/√4π` to `L = 0`. A charged cell (`case.inm`) is compensated by a uniform background. The real lattice harmonics are turned into complex spherical harmonics (`multfc`, `multsu`; cubic harmonics with the coefficients `c_kub`), and `(L, M)` pairs that occur twice are merged.
+- **Plane waves continued into the sphere.** Their moments, `4π R^{L+2} i^L Σ_K ρ(K)/K · j_{L+1}(KR) · Y*`, are subtracted. The sum runs from the longest vector down with a compensated (Kahan) sum; `Y*` is the star-averaged harmonic in the local frame of the atom (`ykav`, `stern`).
+- **Pseudo-charge.** Its Fourier coefficients are `Σ_atoms Σ_LM (-i/R)^L (2N+3)!!/(2L+1)!! · mult · q_LM · j_{N+1}(KR)/(KR)^{N-L+1} · Y*` with `N = NCON` (9 unless `case.in0` says otherwise, limited to 3…19). Then `V(K) = 8π (ρ(K) - 4π/Ω · pseudo(K) · star size) / K²` (the moments `q_LM` count electrons as negative), and `V(0) = 0`. `:VKCOUL` is the mean magnitude of the last ten coefficients.
+- **Inside the spheres.** `V_LM(r) = 8π/(2L+1) · [r^{-L-1}(1-(r/R)^{2L+1}) ∫_0^r ρ r'^L + r^L ∫_r^R ρ r'^{-L-1}(1-(r'/R)^{2L+1})]` plus `(r/R)^L` times the interstitial potential on the sphere surface, expanded in the lattice harmonics, and for `L = 0` the nucleus `-2Z/r + 2Z/R`. The running integrals are trapezoidal sums with Euler-Maclaurin end corrections from a spline in the mesh index (`coulint.f`).
+- The spherical Bessel functions are those of `sphbes.f` (for arguments up to 0.1 a series cut after two corrections, good to about 2e-10); the spherical harmonics those of `YLM_3`, which forms the direction cosines with reciprocals and therefore rounds differently from `ylm.f`.
+- Mixed complex-real arithmetic is done as compiled Fortran does it: the real number becomes a complex one first. The values are the same as multiplying both parts, but zeros can get the other sign, which shows in `case.vcoul` (`-0.000000000000E+00`).
+- Not migrated: `EECE` and `HYBR` (a different Coulomb calculation), the `LDMTest` switches, electric field gradients and Hellmann-Feynman forces (they belong to the output stage).
+- The result does not depend on the number of threads. That of the original does: see the limits below.
 
 **Exchange-correlation in spheres.** Evaluated on a Lebedev grid of about `2(l+1)^2` points, 350 by default, and projected by weighted quadrature after removing the mean.
 
@@ -166,11 +175,15 @@ Found while migrating programs. These were **reproduced by running the original*
 | D-18 `SRC_dstart/init.F`, `tau_mode` | Set to true for `-tau` but never to false | Undefined behaviour. In the gfortran build of this project it is true: `dstart` then takes the potential branch (`pot_start`) and skips the normalisation. Silicon: interstitial charge 4.019 instead of 3.986 and plane waves that differ by tens of percent, with no message. Builds where the stack happens to hold zero are not affected. The Rust code has no such branch; the reference for validation is built with the variable set to false |
 | D-19 `SRC_dstart/make_spheres.F:55` | `c_kub(7,6)=.5d0*SQRT(11.d0/16.d0)`; all 16 other programs have `11.d0/6.d0` | The `L` = 7 cubic harmonic of `dstart` is not normalised (norm² 0.714) and not invariant. Affects only LM lists of cubic sites that contain `-7 2 -7 6`. Copied as is |
 | `SRC_dstart/old_dstart.F`, `rhoatthesame` | Atoms count as the same if their tabulated densities agree; the meshes are not compared | None found: equal tables on different meshes would need different radii with the same step. Copied as is |
+| D-20 `SRC_lapw0/sphbes.f`, called from `lapw0.F` with `ib_max+1` | For order 1 and an argument above 0.1 the downward recurrence runs one step too far: it writes one element in front of the array and counts `-j₋₁²` in the normalisation | `lapw0` needs order `L_max+1`, so this happens for a sphere whose LM list holds only `0 0`. Measured: `j₀(1.3)` = 0.7574 instead of 0.7412, and the gfortran build aborts with `free(): invalid size`. The Rust code refuses such a list |
+| `SRC_lapw0/ykav.f`, `cart_2_kugel` | The second scaling takes the maximum of `1/max(|x|,|y|)` and `|z|` | None: only the scaling against overflow is affected. Copied as is |
 | `SRC_dstart/recpr.f`, second sort | The last vector of the last shell is left out of the ordering by index | Order of two stars of the same length may differ from the intended one. Copied as is |
 
 Limits measured while testing:
 
 - gfortran at `-O2` vectorises loops that call `exp` and `sin` and then uses the vector versions of glibc (`_ZGVbN2v_exp`, `_ZGVbN2v_sin`), which round differently from the scalar functions. In `dstart` this changes the plane-wave coefficients in the 13th digit; `lapw1` is affected in the same way. Bit-for-bit references are therefore built with `-fno-tree-vectorize`.
+- `lapw0` sums over plane waves in OpenMP reductions with a guided schedule (`lapw0.F:1361`, `1649`). With more than one thread the last digits depend on the number of threads and on scheduling: for silicon the Coulomb potential changes by 1e-12 relative between one and two threads. On one thread it is reproducible.
+- `charge.f` marks its compensated sum with `!$omp simd reduction`. In programs built with OpenMP (`lapw0`, `lapw1`, `lapw2`, `mixer`) gfortran then adds in two interleaved lanes (a compiler with wider vectors in four or eight), in programs built without (`lstart`, `lcore`, `dstart`) one after the other. Integrals differ by one unit in the last place, which the pseudo-charge amplifies to 1e-11 in the potential. The reference for `lapw0` therefore has `charge.f` compiled without OpenMP (DECISIONS D-017).
 - `sphbes.f` stops the whole program for arguments near 20 (l = 12), because its recurrence is capped at 100 terms.
 - For arguments up to 0.1 it is accurate to about 2e-10, not to rounding.
 

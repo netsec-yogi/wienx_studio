@@ -44,6 +44,7 @@ Bit-for-bit comparison of output files; details and the list of inputs in
 | `lstart` | 519 | all identical |
 | `lcore` | 517 | all identical (core stress tensor not implemented) |
 | `dstart` | 110 cases (312 runs) | all density files (`clmsum`, `clmup`, `clmdn`, `clmsc`) and `in0_std` identical; reference rebuilt with `tau_mode` initialised and without vectorised math, see below |
+| Coulomb potential (`lapw0`, first stage) | 114 cases | 28.3 million numbers (moments, plane-wave coefficients, surface values, potential at every radial point) identical including the sign of zeros; `case.vcoul` byte-identical. Reference on one thread, `charge.f` without OpenMP, see below |
 
 `dstart`: the stock gfortran build of the original is not a usable reference (an uninitialised variable sends it
 down the wrong branch, and vectorised `exp`/`sin` change the last digits). `validation/compare_dstart.py` therefore
@@ -54,6 +55,16 @@ compares the silicon density with a stored file from that reference.
 ## Levels 5 and 6
 
 Not applicable yet: nothing runs in parallel, and only one environment has been used.
+
+Coulomb potential: `validation/compare_coulomb.py` adds write statements to a copy of the original `lapw0` that
+print the intermediate and final numbers with 17 digits, and compares them one by one; the cases vary the
+lattice type, site symmetry, `NCON` (3 to 19), the cell charge and the length of the LM lists. The original's
+result depends in the last digits on the number of threads and, through an `omp simd` directive in its radial
+integration, on the vector width of the compiler; the reference is therefore run on one thread with that routine
+compiled without OpenMP (DECISIONS D-017). Regression tests: `wienx-potential/tests/silicon.rs` (stored `vcoul`
+of the original) and `tests/madelung.rs`, which needs no reference: two point nuclei in a uniform electron
+background on the CsCl sites must differ in their potential constants by `2 (Z₁-Z₂) α/d`, α = 1.762674773.
+It agrees to 1e-8 Ry.
 
 ## Defects found in the reference
 

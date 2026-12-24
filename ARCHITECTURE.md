@@ -21,12 +21,12 @@ wienx-project          wienx-resource            wienx-structure          applic
                                                        │
 wienx-linear-algebra (contract + reference backend)    wienx-symmetry, wienx-electronic-structure,
 wienx-faer, wienx-lapack (backends), wienx-fft         wienx-atomic, wienx-density-functional,
-                                                       wienx-density                            engine programs
+                                                       wienx-density, wienx-potential           engine programs
                                                        │
                                               wienx-math, wienx-core              numerics, constants, Fortran I/O
 ```
 
-`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`) on the command line.
+`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`, `coulomb`) on the command line.
 
 ## Rules
 

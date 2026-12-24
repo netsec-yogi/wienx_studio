@@ -40,7 +40,11 @@ const USAGE: &str = "usage:
                                     (with -lcore CASE.rsplcore), and CASE.indstart if present;
                                     writes CASE.clmsum (clmup, clmdn; with -super new_super.clm*; with
                                     -lcore CASE.clmsc*), CASE.in0_std, CASE.outputd
-                                    -fft only determines the FFT mesh and writes CASE.in0_std";
+                                    -fft only determines the FFT mesh and writes CASE.in0_std
+  wienx coulomb CASE                Coulomb potential of the density (the first stage of lapw0; exchange
+                                    and correlation, and with them CASE.vsp and CASE.vns, are not available yet)
+                                    reads CASE.struct, CASE.clmsum, CASE.in0, CASE.inm
+                                    writes CASE.vcoul, as lapw0 does with the option R2V";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -84,6 +88,7 @@ fn main() -> ExitCode {
         ["lstart", case, ref options @ ..] => programs::lstart(case, options),
         ["lcore", case, ref options @ ..] => programs::lcore(case, options),
         ["dstart", case, ref options @ ..] => programs::dstart(case, options),
+        ["coulomb", case, ref options @ ..] => programs::coulomb(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {
