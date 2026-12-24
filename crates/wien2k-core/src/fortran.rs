@@ -66,10 +66,7 @@ mod tests {
         assert_eq!(fixed(-1.25, 10, 8), None);
         assert_eq!(fixed(f64::NAN, 10, 8), None);
         assert_eq!(int_or_stars(1234, 3), "***");
-        assert_eq!(
-            scientific(1.0 / 6000.0, 20, 12),
-            "  1.666666666667E-04"
-        );
+        assert_eq!(scientific(1.0 / 6000.0, 20, 12), "  1.666666666667E-04");
         assert_eq!(list_real(1.0), "   1.0000000000000000     ");
         assert_eq!(list_real(0.5), "  0.50000000000000000     ");
         assert_eq!(list_real(16.0), "   16.000000000000000     ");

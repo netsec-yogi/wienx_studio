@@ -42,10 +42,16 @@ fn bad_input_is_reported() {
     s.sites[0].rmt = 3.0;
     assert_eq!(analyse(&s, &Options::default()).unwrap().overlaps().len(), 1);
     s.sites[0].positions[1] = s.sites[0].positions[0];
-    let far = Options { max_distance: Some(1.0), ..Default::default() };
+    let far = Options {
+        max_distance: Some(1.0),
+        ..Default::default()
+    };
     assert!(analyse(&s, &far).unwrap_err().to_string().contains("no neighbour"));
     let mut twin = s.sites[0].clone();
     twin.name = "Ge".into();
     s.sites.push(twin);
-    assert!(analyse(&s, &Options::default()).unwrap_err().to_string().contains("identical"));
+    assert!(analyse(&s, &Options::default())
+        .unwrap_err()
+        .to_string()
+        .contains("identical"));
 }

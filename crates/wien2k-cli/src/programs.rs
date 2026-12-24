@@ -4,6 +4,8 @@ use crate::load;
 use std::path::Path;
 use std::str::FromStr;
 use wien2k_core::{Error, Result};
+use wien2k_electronic_structure::kmesh::{self, Density, Reduction};
+use wien2k_electronic_structure::kmesh_files;
 use wien2k_geometry::{neighbours, nn_report};
 use wien2k_symmetry::report;
 
@@ -29,6 +31,24 @@ impl<'a> Flags<'a> {
             Ok(v) => Ok(Some(v)),
             Err(_) => Err(Error::Invalid(format!("{name}: cannot use '{text}'"))),
         }
+    }
+
+    fn three<T: FromStr + Copy>(&mut self, name: &str) -> Result<Option<[T; 3]>> {
+        let Some(i) = self.0.iter().position(|a| *a == name) else {
+            return Ok(None);
+        };
+        let values: Vec<T> = self
+            .0
+            .iter()
+            .skip(i + 1)
+            .take(3)
+            .filter_map(|t| t.parse().ok())
+            .collect();
+        let [a, b, c] = values[..] else {
+            return Err(Error::Invalid(format!("{name} needs three values")));
+        };
+        self.0.drain(i..i + 4);
+        Ok(Some([a, b, c]))
     }
 
     fn finish(self) -> Result<()> {
@@ -73,7 +93,11 @@ pub fn nn(case: &str, options: &[&str]) -> Result<bool> {
         println!("{w}");
     }
     for (i, j, d) in a.overlaps() {
-        println!("ERROR: spheres of atoms {} and {} overlap, distance {d:.5}", i + 1, j + 1);
+        println!(
+            "ERROR: spheres of atoms {} and {} overlap, distance {d:.5}",
+            i + 1,
+            j + 1
+        );
     }
     if let Some(new) = &a.regrouped {
         write(case, "struct_nn", &new.to_struct_file()?)?;
@@ -108,4 +132,50 @@ pub fn symmetry(case: &str, options: &[&str]) -> Result<bool> {
         );
     }
     Ok(bad.is_empty())
+}
+
+/// `kgen`.
+pub fn kgen(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let densities = [
+        flags.value("-n")?.map(Density::Total),
+        flags.three("-div")?.map(Density::Divisions),
+        flags.value("-dk")?.map(Density::Spacing),
+    ];
+    let mut given = densities.into_iter().flatten();
+    let (Some(density), None) = (given.next(), given.next()) else {
+        return Err(Error::Invalid("kgen needs exactly one of -n, -div and -dk".into()));
+    };
+    let shift = flags.switch("-shift");
+    let hybrid = flags.switch("-hf");
+    let proper = format!("{case}.ksym");
+    let use_proper = flags.switch("-so") && std::fs::metadata(&proper).is_ok_and(|m| m.len() > 0);
+    let reduction = match (flags.switch("-fbz"), use_proper) {
+        (true, _) => Reduction::None,
+        (_, true) => Reduction::OperationsOnly,
+        _ => Reduction::WithTimeReversal,
+    };
+    flags.finish()?;
+
+    let s = load(&if use_proper { proper } else { format!("{case}.struct") })?;
+    let k = kmesh::generate(&s, density, shift, reduction)?;
+    write(case, "klist", &kmesh_files::klist(&k, density))?;
+    write(case, "kgen", &kmesh_files::tetrahedra(&k))?;
+    write(case, "outputkgen", &kmesh_files::log(&k))?;
+    if hybrid {
+        write(case, "outputkgenhf", &kmesh_files::hybrid(&k, &s)?)?;
+    }
+    if shift && !k.shift_allowed {
+        println!("the symmetry does not allow a shifted mesh: mesh is not shifted");
+    }
+    let [n1, n2, n3] = k.divisions;
+    let [d1, d2, d3] = k.spacing();
+    println!(
+        "{} k-points, divisions {n1} {n2} {n3}, spacing {d1:.4} {d2:.4} {d3:.4} 1/bohr",
+        k.points.len()
+    );
+    if n3 == 1 {
+        println!("two-dimensional zone: better use TEMP than TETRA in {case}.in2");
+    }
+    Ok(true)
 }

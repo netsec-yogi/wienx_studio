@@ -296,26 +296,74 @@ const H110: [f64; 3] = [SQRT3, 1.0, 0.0];
 /// Directions for the local z axis (`first`) or the second axis.
 fn directions(hexagonal: bool, first: bool, x_axis: bool, kind: Type) -> Directions {
     match (hexagonal, kind, first) {
-        (true, -2, true) => &[(14, Z), (16, X), (15, H120), (17, H1M0), (18, H100), (19, Y), (20, H110)],
+        (true, -2, true) => &[
+            (14, Z),
+            (16, X),
+            (15, H120),
+            (17, H1M0),
+            (18, H100),
+            (19, Y),
+            (20, H110),
+        ],
         (true, -2, false) => &[(19, Y), (16, X), (15, H120), (17, H1M0), (18, H100), (20, H110)],
         (true, 2, true) => &[(3, Z), (5, X), (4, H120), (6, H1M0), (7, H100), (8, Y), (9, H110)],
         (true, 2, false) => &[(8, Y), (5, X), (4, H120), (6, H1M0), (7, H100), (9, H110)],
         (true, ..) => &[(1, Z)], // three- and sixfold axes are always along z
-        (false, -2, true) => {
-            &[(6, Z), (14, XZ), (15, YZ), (16, MXZ), (17, MYZ), (8, X), (12, XY), (13, MXY), (7, Y)]
-        }
-        (false, -2, false) => {
-            &[(7, Y), (8, X), (12, XY), (13, MXY), (14, XZ), (15, YZ), (16, MXZ), (17, MYZ), (6, Z)]
-        }
-        (false, 2, true) => {
-            &[(5, Z), (3, X), (4, Y), (18, XY), (19, MXY), (20, XZ), (21, YZ), (22, MXZ), (23, MYZ)]
-        }
-        (false, 2, false) if x_axis => {
-            &[(3, X), (4, Y), (18, XY), (19, MXY), (20, XZ), (21, YZ), (22, MXZ), (23, MYZ), (5, Z)]
-        }
-        (false, 2, false) => {
-            &[(4, Y), (3, X), (18, XY), (19, MXY), (20, XZ), (21, YZ), (22, MXZ), (23, MYZ), (5, Z)]
-        }
+        (false, -2, true) => &[
+            (6, Z),
+            (14, XZ),
+            (15, YZ),
+            (16, MXZ),
+            (17, MYZ),
+            (8, X),
+            (12, XY),
+            (13, MXY),
+            (7, Y),
+        ],
+        (false, -2, false) => &[
+            (7, Y),
+            (8, X),
+            (12, XY),
+            (13, MXY),
+            (14, XZ),
+            (15, YZ),
+            (16, MXZ),
+            (17, MYZ),
+            (6, Z),
+        ],
+        (false, 2, true) => &[
+            (5, Z),
+            (3, X),
+            (4, Y),
+            (18, XY),
+            (19, MXY),
+            (20, XZ),
+            (21, YZ),
+            (22, MXZ),
+            (23, MYZ),
+        ],
+        (false, 2, false) if x_axis => &[
+            (3, X),
+            (4, Y),
+            (18, XY),
+            (19, MXY),
+            (20, XZ),
+            (21, YZ),
+            (22, MXZ),
+            (23, MYZ),
+            (5, Z),
+        ],
+        (false, 2, false) => &[
+            (4, Y),
+            (3, X),
+            (18, XY),
+            (19, MXY),
+            (20, XZ),
+            (21, YZ),
+            (22, MXZ),
+            (23, MYZ),
+            (5, Z),
+        ],
         (false, 3, _) => &[
             (24, [1.0, 1.0, 1.0]),
             (25, [1.0, 1.0, -1.0]),

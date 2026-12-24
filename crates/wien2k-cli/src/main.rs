@@ -14,7 +14,13 @@ const USAGE: &str = "usage:
                                     reads CASE.struct, writes CASE.outputnn, CASE.nnshells
                                     and, if atoms are grouped wrongly, CASE.struct_nn
   wien2k symmetry CASE              space group, site symmetries, local axes, lattice harmonics
-                                    reads CASE.struct, writes CASE.outputs, CASE.struct_st, CASE.in2_sy";
+                                    reads CASE.struct, writes CASE.outputs, CASE.struct_st, CASE.in2_sy
+  wien2k kgen CASE (-n N | -div N1 N2 N3 | -dk D) [-shift] [-fbz] [-so] [-hf]
+                                    k-points and tetrahedra for N points in the whole zone, given
+                                    divisions, or a spacing in 1/bohr
+                                    -so uses CASE.ksym if present, without adding inversion
+                                    reads CASE.struct, writes CASE.klist, CASE.kgen, CASE.outputkgen
+                                    and with -hf CASE.outputkgenhf";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -54,6 +60,7 @@ fn main() -> ExitCode {
         }),
         ["nn", case, ref options @ ..] => programs::nn(case, options),
         ["symmetry", case, ref options @ ..] => programs::symmetry(case, options),
+        ["kgen", case, ref options @ ..] => programs::kgen(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

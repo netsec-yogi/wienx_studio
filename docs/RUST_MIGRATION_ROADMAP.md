@@ -11,6 +11,7 @@
 | Permission from the authors | Given by Prof. Blaha, as stated by the project owner on 2026-12-24 |
 | Phase 2 | Started: workspace and comparison tools exist; linear algebra and CI are open |
 | Phase 3 | Started, see the migration record |
+| Phase 4 | `struct` I/O, `nn`, `symmetry`, `kgen` done; `lstart`, `lcore`, `dstart` open |
 
 ## Permission
 
@@ -122,6 +123,34 @@ Si gave identical printed values with 1 and 4 threads.
 | `charge.f` | `wien2k-math::mesh` | 1 to 781 points, within 1e-14. Simpson option not included | Migrated |
 | `outwinb.f` | `wien2k-atomic::scalar_relativistic` | 24 cases, Z = 1, 14, 79, within 2e-12. `LDMTest` options not included | Migrated |
 | `readstruct.f`, `strwri.f` | `wien2k-crystal` | Original `nn` and `symmetry` give the same results for all 24 bundled structures after a Rust rewrite | Migrated |
+| `SRC_nn` | `wien2k-geometry`, `wien2k nn` | 589 structures: `outputnn` and `nnshells` identical apart from the title lines and trailing blanks; `struct_nn` has the same content (45 cases) | Migrated |
+| `SRC_symmetry` | `wien2k-symmetry`, `wien2k symmetry` | 577 of 588 structures agree. The other 11 are explained below | Migrated, defects of the original not copied |
+| `SRC_kgen` | `wien2k-electronic-structure::kmesh`, `wien2k kgen` | 4,095 meshes: `klist`, `kgen` and `outputkgenhf` identical | Migrated |
 | All others | | | Not started |
 
 A module counts as migrated only when it compiles and passes its validation tests.
+
+### Notes on `nn`, `symmetry` and `kgen`
+
+The comparisons used every distinct bundled `.struct` file that both programs can read, plus the output of `validation/make_structs.py`: one crystal for each of the 98 subgroups of the cubic and 54 subgroups of the hexagonal point group, all lattice types, and wrongly grouped atoms. File headers were normalised first, because the originals cannot read some older bundled files.
+
+`symmetry` differs from the original in these cases:
+
+| Case | Original | Rust |
+|---|---|---|
+| Point groups -3 and -3m in cubic axes with the axis along [1 -1 -1] (6 structures) | Local z axis along [1 -1 1], which is not the symmetry axis | Along the symmetry axis |
+| Point group 622 (2 structures) | Stops with `m missing`, incomplete `struct_st` | Works, twofold axis as local y |
+| `crb2`: positions 1/3 rounded to 7 digits | Finds 8 of 12 site operations and reports an error | Finds all 12 |
+| `P` cells with angles other than 90° (2 structures) | Uses a wrong lattice matrix, so it can miss symmetry | Finds the full symmetry. If its axes do not lie along the axes WIEN2k expects, both report an error for the affected atoms |
+
+The last case can turn an input that the original accepted with low symmetry into one that is reported as inconsistent, for example a primitive cell with 60° angles entered as `P`. Use the centred lattice type, as `sgroup` suggests.
+
+The correctness of the new axes and harmonics does not rest on the original: a test checks for all 152 subgroups that every listed harmonic is invariant in the local axes and that their number equals the group-theoretical one.
+
+Further differences:
+
+- `case.outputs` and `case.outputkgen` are shorter than the originals. They keep the phrases `init_lapw` searches for.
+- `nn` and `symmetry` use the full-precision positions at the end of a struct file. The originals ignore them.
+- `case.struct_nn` keeps the `MODE OF CALC=` label. The original drops it.
+- `kgen` refuses divisions that do not fit the crystal symmetry, such as 3 4 5 for a cubic `P` cell. The original returns wrong weights.
+- `kgen` cannot ask for a shift interactively. `-shift` is ignored with a message if the symmetry forbids it.

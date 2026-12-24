@@ -159,7 +159,9 @@ pub fn find(s: &Structure, lattice: &Lattice, site: usize) -> Vec<SiteOperation>
     // True if `d` is a lattice vector within the tolerance.
     let is_translation = |d: [f64; 3]| {
         let f = apply(&reciprocal, d);
-        apply(&to_cartesian, f.map(|x| x - x.round())).iter().all(|x| x.abs() <= TOLERANCE)
+        apply(&to_cartesian, f.map(|x| x - x.round()))
+            .iter()
+            .all(|x| x.abs() <= TOLERANCE)
     };
     let mut found = candidates(lattice);
     found.retain(|o| {
@@ -167,7 +169,9 @@ pub fn find(s: &Structure, lattice: &Lattice, site: usize) -> Vec<SiteOperation>
             && around.iter().all(|atoms| {
                 atoms.iter().all(|a| {
                     let image = apply(&o.rotation, *a);
-                    atoms.iter().any(|b| is_translation(std::array::from_fn(|i| image[i] - b[i])))
+                    atoms
+                        .iter()
+                        .any(|b| is_translation(std::array::from_fn(|i| image[i] - b[i])))
                 })
             })
     });

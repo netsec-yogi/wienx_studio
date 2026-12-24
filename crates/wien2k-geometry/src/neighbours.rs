@@ -147,7 +147,14 @@ fn cell_range(lattice: &Lattice, sites: usize, dfac: f64, dmax: f64) -> [i32; 3]
     }
 }
 
-fn find_neighbours(s: &Structure, lattice: &Lattice, site: usize, x: [f64; 3], range: [i32; 3], dmax: f64) -> Vec<Neighbour> {
+fn find_neighbours(
+    s: &Structure,
+    lattice: &Lattice,
+    site: usize,
+    x: [f64; 3],
+    range: [i32; 3],
+    dmax: f64,
+) -> Vec<Neighbour> {
     let a = lattice.lengths;
     let mut found = Vec::new();
     for i in -range[0]..=range[0] {
@@ -238,7 +245,9 @@ pub fn analyse(s: &Structure, o: &Options) -> Result<Analysis> {
     let longest = lattice.lengths.into_iter().fold(0.0, f64::max);
     let dmax = o.max_distance.unwrap_or((1.11 * longest).max(20.0));
     if !(o.bond_factor > 0.0 && o.shell_tolerance > 0.0 && dmax > 0.0 && o.length_scale > 0.0) {
-        return Err(Error::Invalid(format!("neighbour search settings must be positive: {o:?}")));
+        return Err(Error::Invalid(format!(
+            "neighbour search settings must be positive: {o:?}"
+        )));
     }
     let range = cell_range(&lattice, s.sites.len(), o.bond_factor, dmax);
     // Same rounding as nn, which decides whether touching spheres count as overlapping.

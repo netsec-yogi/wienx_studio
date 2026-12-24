@@ -36,7 +36,11 @@ pub fn input_warnings(s: &Structure) -> Vec<String> {
             ));
         }
         if t.mesh_points % 2 == 0 {
-            out.push(format!(" WARNING: JRJ of atom{:12}  is even:{:12}", i + 1, t.mesh_points));
+            out.push(format!(
+                " WARNING: JRJ of atom{:12}  is even:{:12}",
+                i + 1,
+                t.mesh_points
+            ));
             out.push(" CHANGE it to ODD number !!!!".into());
         }
     }
@@ -60,17 +64,31 @@ pub fn output_nn(s: &Structure, a: &Analysis, o: &Options, first_only: bool) -> 
     for (i, t) in s.sites.iter().enumerate() {
         for (m, p) in t.positions.iter().enumerate() {
             let p = p.map(|x| f(x, 10, 8));
-            line!("   {}    {}   {}   {}", int_or_stars(t.index.into(), 5), p[0], p[1], p[2]);
+            line!(
+                "   {}    {}   {}   {}",
+                int_or_stars(t.index.into(), 5),
+                p[0],
+                p[1],
+                p[2]
+            );
             if m == 0 {
                 line!("{:15}{}", "", int(t.positions.len(), 2));
             }
         }
-        let mine = |w: &&String| w[..w.len().min(38)].contains(&format!("of atom{}", int(i + 1, if w.starts_with('U') { 4 } else { 12 })));
+        let mine = |w: &&String| {
+            w[..w.len().min(38)].contains(&format!(
+                "of atom{}",
+                int(i + 1, if w.starts_with('U') { 4 } else { 12 })
+            ))
+        };
         for x in warnings.iter().filter(|w| w.starts_with('U')).filter(mine) {
             line!("{x}");
         }
         if a.species[i] > 1000.0 {
-            line!(" NAMED ATOM: {:<10}Z changed to IATNR+1000 to determine equivalency", t.name);
+            line!(
+                " NAMED ATOM: {:<10}Z changed to IATNR+1000 to determine equivalency",
+                t.name
+            );
         }
         line!(
             "{:<10} NPT={}  R0={} RMT={}   Z:{}",
@@ -132,7 +150,12 @@ pub fn output_nn(s: &Structure, a: &Analysis, o: &Options, first_only: bool) -> 
             let n = atom.neighbours[0].site;
             let sum = a.radii[i] + a.radii[n];
             if sum <= nearest {
-                line!("{}\n SUMS TO{}  LT.  NN-DIST={}", radius_pair(i, n), f(sum, 8, 5), f(nearest, 8, 5));
+                line!(
+                    "{}\n SUMS TO{}  LT.  NN-DIST={}",
+                    radius_pair(i, n),
+                    f(sum, 8, 5),
+                    f(nearest, 8, 5)
+                );
             } else {
                 reported[n] = true;
                 w.push_str(&overlap(n, nearest));
@@ -191,7 +214,7 @@ fn write_equivalence(w: &mut String, s: &Structure, a: &Analysis) {
             .collect();
         let rows: Vec<String> = entries.chunks(8).map(|c| c.concat()).collect();
         let _ = write!(w, "{} {}", int(i + 1, 3), rows.join("\n"));
-        line!("{}", if entries.len() % 8 == 0 { "" } else { "|" });
+        line!("{}", if entries.len().is_multiple_of(8) { "" } else { "|" });
     }
     line!("\n\nLISTING of INDEX of all EQUIVALENT ATOMS:");
     let mut previous = usize::MAX;
@@ -206,10 +229,19 @@ fn write_equivalence(w: &mut String, s: &Structure, a: &Analysis) {
                 line!(" ATOM:{i} and ATOM:{j} are equivalent");
             }
             Comparison::ShellCount(m, n) => {
-                line!(" atom:{i} and ATOM:{j} differ in number of shells{}ne{}", int(*m, 4), int(*n, 4));
+                line!(
+                    " atom:{i} and ATOM:{j} differ in number of shells{}ne{}",
+                    int(*m, 4),
+                    int(*n, 4)
+                );
             }
             Comparison::Distance(k, d, e) => {
-                line!(" atom:{i} and ATOM:{j} differ in shell{}{}{}", int(k + 1, 3), f(*d, 10, 5), f(*e, 10, 5));
+                line!(
+                    " atom:{i} and ATOM:{j} differ in shell{}{}{}",
+                    int(k + 1, 3),
+                    f(*d, 10, 5),
+                    f(*e, 10, 5)
+                );
             }
             Comparison::Members(k, m, n, d) => {
                 line!(
@@ -228,7 +260,12 @@ fn write_equivalence(w: &mut String, s: &Structure, a: &Analysis) {
     let mut index = 0;
     for (g, t) in s.sites.iter().enumerate() {
         let (old, new) = (t.positions.len(), a.groups.get(g).map_or(0, Vec::len));
-        line!("\n ATOM KIND:{}  OLD and NEW MULTIPLICITY:  {}{}", int(g + 1, 4), int(old, 4), int(new, 4));
+        line!(
+            "\n ATOM KIND:{}  OLD and NEW MULTIPLICITY:  {}{}",
+            int(g + 1, 4),
+            int(old, 4),
+            int(new, 4)
+        );
         if old != new {
             line!(" WARNING: MULT not equal. The new multiplicity is different from the old one");
         }
@@ -252,7 +289,14 @@ fn write_equivalence(w: &mut String, s: &Structure, a: &Analysis) {
         line!("");
         for (m, p) in t.positions.iter().enumerate() {
             let p = p.map(|x| f(x, 10, 8));
-            let _ = write!(w, "   {}    {}   {}   {}", int_or_stars(t.index.into(), 5), p[0], p[1], p[2]);
+            let _ = write!(
+                w,
+                "   {}    {}   {}   {}",
+                int_or_stars(t.index.into(), 5),
+                p[0],
+                p[1],
+                p[2]
+            );
             if m == 0 {
                 let _ = write!(w, "     {:<10}{}", s.sites[a.atoms[members[0]].site].name, f(t.z, 5, 1));
             }

@@ -19,7 +19,10 @@ fn cell(lattice: &str, gamma: f64) -> Lattice {
 }
 
 fn equal(a: &Matrix3, b: &Matrix3) -> bool {
-    a.iter().flatten().zip(b.iter().flatten()).all(|(x, y)| (x - y).abs() < 1e-9)
+    a.iter()
+        .flatten()
+        .zip(b.iter().flatten())
+        .all(|(x, y)| (x - y).abs() < 1e-9)
 }
 
 /// All subgroups of a list of operations, as sorted index lists.
@@ -96,12 +99,27 @@ fn harmonics_are_exactly_the_invariant_ones() {
             let name = format!("{} from operations {g:?}", s.group.symbol());
             let axes = s.local_rotation;
             let unit = mul(&transpose(&axes), &axes);
-            assert!(equal(&unit, &[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]), "{name}: axes");
+            assert!(
+                equal(&unit, &[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+                "{name}: axes"
+            );
             for l in 0..=6 {
-                let here: Vec<_> = s.harmonics.iter().filter(|h| h.0.unsigned_abs() as usize == l).collect();
+                let here: Vec<_> = s
+                    .harmonics
+                    .iter()
+                    .filter(|h| h.0.unsigned_abs() as usize == l)
+                    .collect();
                 // In cubic groups two harmonics each combine into one invariant for l = 4 and 6.
-                let count = if s.group.is_cubic() && l > 3 { here.len() / 2 } else { here.len() };
-                assert_eq!(count, invariants(&operations, l), "{name}: number of harmonics for l = {l}");
+                let count = if s.group.is_cubic() && l > 3 {
+                    here.len() / 2
+                } else {
+                    here.len()
+                };
+                assert_eq!(
+                    count,
+                    invariants(&operations, l),
+                    "{name}: number of harmonics for l = {l}"
+                );
             }
             if s.group.is_cubic() {
                 continue;
@@ -130,7 +148,10 @@ fn harmonics_are_exactly_the_invariant_ones() {
 #[test]
 fn reference_cases_reproduce_the_converged_struct_files() {
     for case in ["si", "gaas"] {
-        let path = format!("{}/../../validation/reference/{case}/{case}.struct", env!("CARGO_MANIFEST_DIR"));
+        let path = format!(
+            "{}/../../validation/reference/{case}/{case}.struct",
+            env!("CARGO_MANIFEST_DIR")
+        );
         let reference: Structure = std::fs::read_to_string(path).unwrap().parse().unwrap();
         let bare = Structure {
             operations: Vec::new(),
@@ -142,7 +163,11 @@ fn reference_cases_reproduce_the_converged_struct_files() {
         // Both crystals are face centred, so translations may differ by half a cell in two directions.
         // The order differs, because these operations come from sgroup.
         for x in &a.structure.operations {
-            let y = reference.operations.iter().find(|y| y.rotation == x.rotation).expect("missing rotation");
+            let y = reference
+                .operations
+                .iter()
+                .find(|y| y.rotation == x.rotation)
+                .expect("missing rotation");
             let twice: [f64; 3] = std::array::from_fn(|i| 2.0 * (x.translation[i] - y.translation[i]));
             assert!(twice.iter().all(|t| (t - t.round()).abs() < 1e-6));
             assert_eq!(twice.iter().map(|t| t.round() as i32).sum::<i32>() % 2, 0);

@@ -34,9 +34,18 @@ pub fn outputs(s: &Structure, a: &Analysis) -> Result<String> {
     for (i, p) in s.sites.iter().flat_map(|t| &t.positions).enumerate() {
         line!("{:5}{}", i + 1, row(&lattice.cartesian(*p), 15, 8));
     }
-    line!(" PGLSYM: THE CRYSTAL SYSTEM IS {}", g.lattice_system().unwrap_or("UNKNOWN"));
-    line!(" PGLSYM: ORDER OF LATTICE POINT GROUP (NO BASE) =  {:12}", g.lattice_order);
-    line!(" PGBSYM: ORDER OF LATTICE SPACE GROUP (WITH BASE) ={:12}", g.operations.len());
+    line!(
+        " PGLSYM: THE CRYSTAL SYSTEM IS {}",
+        g.lattice_system().unwrap_or("UNKNOWN")
+    );
+    line!(
+        " PGLSYM: ORDER OF LATTICE POINT GROUP (NO BASE) =  {:12}",
+        g.lattice_order
+    );
+    line!(
+        " PGBSYM: ORDER OF LATTICE SPACE GROUP (WITH BASE) ={:12}",
+        g.operations.len()
+    );
     if g.symmorphic {
         line!(" PGBSYM: SPACE GROUP IS SYMMORPHIC");
     } else {
@@ -83,7 +92,11 @@ pub fn outputs(s: &Structure, a: &Analysis) -> Result<String> {
                 let t = given[k].translation;
                 if (0..3).any(|l| (t[l] - o.translation[l]).abs() > 0.01) {
                     line!("\n\n          WARNING !!!!");
-                    line!("    transl. differs:{}   {}\n", row(&o.translation, 10, 4), row(&t, 10, 4));
+                    line!(
+                        "    transl. differs:{}   {}\n",
+                        row(&o.translation, 10, 4),
+                        row(&t, 10, 4)
+                    );
                 }
             }
         }
@@ -91,9 +104,17 @@ pub fn outputs(s: &Structure, a: &Analysis) -> Result<String> {
     line!("\n\n\nDETERMINATION OF POINTGROUP FOR ALL POSITIONS");
     for (i, (site, new)) in a.sites.iter().zip(&a.structure.sites).enumerate() {
         let old = &s.sites[i];
-        line!("\n ATOM:{:12}", if old.index < 0 { -(i as i32) - 1 } else { i as i32 + 1 });
+        line!(
+            "\n ATOM:{:12}",
+            if old.index < 0 { -(i as i32) - 1 } else { i as i32 + 1 }
+        );
         for o in &site.operations {
-            line!("{:<10} operation #{}     {}", old.name, int_or_stars(o.number as i64, 3), o.name);
+            line!(
+                "{:<10} operation #{}     {}",
+                old.name,
+                int_or_stars(o.number as i64, 3),
+                o.name
+            );
         }
         let sign = if site.group.is_cubic() { "pos" } else { "neg" };
         line!("  pointgroup is {} ({sign}. iatnr!!)", site.group.symbol());
@@ -115,7 +136,10 @@ pub fn outputs(s: &Structure, a: &Analysis) -> Result<String> {
     }
     for (i, mult, order) in a.inconsistent_sites() {
         line!(" ---------- ERROR ------------------");
-        line!(" ERROR: (multiplicity of atom{:12} )*(number of pointgroup-operations)", i + 1);
+        line!(
+            " ERROR: (multiplicity of atom{:12} )*(number of pointgroup-operations)",
+            i + 1
+        );
         line!(" ERROR: is NOT = (number of spacegroup-operations)");
         line!(" ERROR: MULT:{mult:12}  ISYM:{order:12}  NSYM{:12}", g.operations.len());
         line!(" ERROR: Check your struct file with    x sgroup ");

@@ -49,7 +49,13 @@ mod tests {
     #[test]
     fn table_is_complete_and_filtered() {
         assert_eq!(table().len(), include_str!("bond_valence.txt").lines().count() - 3);
-        assert_eq!(parameters(1, 5, false), Some(Pair { softness: 0.370, length: 1.140 }));
+        assert_eq!(
+            parameters(1, 5, false),
+            Some(Pair {
+                softness: 0.370,
+                length: 1.140
+            })
+        );
         assert_eq!(parameters(1, 20, false), None);
         assert!(parameters(1, 20, true).is_some());
         assert_eq!(parameters(2, 3, true), None);

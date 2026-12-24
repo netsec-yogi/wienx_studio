@@ -120,18 +120,11 @@ impl Lattice {
                 s.lattice, s.lengths[0], s.lengths[1]
             )));
         }
-        Ok(Self::build(kind, s.lengths, angles, std::f64::consts::PI))
+        Ok(Self::build(kind, s.lengths, angles))
     }
 
-    /// Same lattice, with angles converted using a given value of π.
-    ///
-    /// Only for reproducing programs that use a rounded π; see `kgen`.
-    pub fn with_pi(&self, pi: f64) -> Self {
-        Self::build(self.kind, self.lengths, self.angles, pi)
-    }
-
-    fn build(kind: Kind, lengths: [f64; 3], angles: [f64; 3], pi: f64) -> Self {
-        let [alpha, beta, gamma] = angles.map(|a| a * pi / 180.0);
+    fn build(kind: Kind, lengths: [f64; 3], angles: [f64; 3]) -> Self {
+        let [alpha, beta, gamma] = angles.map(|a| a * std::f64::consts::PI / 180.0);
         let mut orthogonal = true;
         let h = HALF;
         let bravais = match kind {
@@ -193,7 +186,9 @@ impl Lattice {
                     p[2],
                 ]
             }
-            _ => std::array::from_fn(|j| (p[0] * b[0][j] * a[0] + p[1] * b[1][j] * a[1] + p[2] * b[2][j] * a[2]) / a[j]),
+            _ => {
+                std::array::from_fn(|j| (p[0] * b[0][j] * a[0] + p[1] * b[1][j] * a[1] + p[2] * b[2][j] * a[2]) / a[j])
+            }
         }
     }
 

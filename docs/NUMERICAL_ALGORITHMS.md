@@ -139,6 +139,17 @@ Found by reading, confirmed present in the text, effects not measured. **Ask the
 | `SRC_mixer/modules.f:55` | `FullOld=-1,D0` declares a variable `D0` instead of using `-1.D0` | Probably none |
 | `SRC_lcore/hfsd.f:49`, `insld.f:82` | COMMON arrays hold 30 orbitals, the check allows 60 | Out-of-bounds writes above 30 core orbitals |
 
+Found while migrating `nn`, `symmetry` and `kgen`. These were **reproduced by running the original**:
+
+| Location | Observation | Effect |
+|---|---|---|
+| `SRC_symmetry/dirdef.f`, operation 30 | Same direction as operation 31 | Local axes contradict the lattice harmonics for sites with -3 or -3m along [1 -1 -1] |
+| `SRC_symmetry/class.f`, group 622 | Looks for a mirror plane, which 622 does not have | Program stops |
+| `SRC_symmetry/latsym.f`, scaling of `br2` | Wrong lattice constants for `P` cells with angles other than 90° | Symmetry can be missed |
+| `SRC_nn/bvan.f`, pair H-O | Softness 0.29 for H seen from O, 0.28 for O seen from H | Bond-valence sums of O and H use different values. Copied as is |
+| `SRC_kgen/main.f` | No check that divisions fit the symmetry | Wrong k-point weights for unsuitable input |
+| `SRC_kgen/main.f`, `iz(3,3,48)` | No check of the number of operations | Crash for struct files with more than 48 |
+
 Limits measured while testing:
 
 - `sphbes.f` stops the whole program for arguments near 20 (l = 12), because its recurrence is capped at 100 terms.
