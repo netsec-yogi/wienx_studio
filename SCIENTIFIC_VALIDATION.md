@@ -45,6 +45,7 @@ Bit-for-bit comparison of output files; details and the list of inputs in
 | `lcore` | 517 | all identical (core stress tensor not implemented) |
 | `dstart` | 110 cases (312 runs) | all density files (`clmsum`, `clmup`, `clmdn`, `clmsc`) and `in0_std` identical; reference rebuilt with `tau_mode` initialised and without vectorised math, see below |
 | Coulomb potential (`lapw0`, first stage) | 114 cases | 28.3 million numbers (moments, plane-wave coefficients, surface values, potential at every radial point) identical including the sign of zeros; `case.vcoul` byte-identical. Reference on one thread, `charge.f` without OpenMP, see below |
+| Exchange-correlation in the spheres (`lapw0`, `xcpot1`) | 90 cases | 8.6 million numbers (potential and energy density of every harmonic at every radial point, number of directions, fit deviation) identical including the sign of zeros. LDA, PBE, PBEsol; no spin polarization. Reference on one thread, `omp simd` sums of `xcpot1.f` and `srolyl.f` compiled as written |
 
 `dstart`: the stock gfortran build of the original is not a usable reference (an uninitialised variable sends it
 down the wrong branch, and vectorised `exp`/`sin` change the last digits). `validation/compare_dstart.py` therefore
@@ -55,6 +56,15 @@ compares the silicon density with a stored file from that reference.
 ## Levels 5 and 6
 
 Not applicable yet: nothing runs in parallel, and only one environment has been used.
+
+Exchange-correlation in the spheres: `validation/compare_xc.py` uses the same instrumented copy, which prints at
+the end of `xcpot1` the fitted potential and energy density (17 digits). Cases: the reference SCF cases, real
+crystals of every lattice type, synthetic low-symmetry and space-group structures; variants with LDA and PBEsol,
+long LM lists and angular rules of order 7 to 30 (266 to 1730 directions). Independent of the original: unit
+tests compare the analytic angular derivatives with finite differences, the gradient quantities with those of a
+polynomial, the Lebedev grids with exact integrals of monomials, and a spherical density must give √4π times the
+functional in the constant harmonic and nothing in the others. Regression test: `tests/silicon.rs` against the
+stored dump `validation/golden/lapw0_si.xc`.
 
 Coulomb potential: `validation/compare_coulomb.py` adds write statements to a copy of the original `lapw0` that
 print the intermediate and final numbers with 17 digits, and compares them one by one; the cases vary the

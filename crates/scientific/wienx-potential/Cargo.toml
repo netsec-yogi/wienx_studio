@@ -3,7 +3,7 @@ name = "wienx-potential"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Crystal potential from the electron density (lapw0 of WIEN2k); so far the Coulomb part"
+description = "Crystal potential from the electron density (lapw0 of WIEN2k); so far the Coulomb part and exchange-correlation in the spheres"
 
 [lints]
 workspace = true
@@ -12,4 +12,5 @@ workspace = true
 wienx-core.workspace = true
 wienx-crystal.workspace = true
 wienx-density.workspace = true
+wienx-density-functional.workspace = true
 wienx-math.workspace = true

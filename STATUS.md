@@ -24,12 +24,13 @@ WienX cannot run a DFT calculation. The interface says so wherever a calculation
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 109 passed, 0 failed |
+| `cargo test --workspace` | 124 passed, 0 failed |
 | `npm test` (frontend unit tests) | 54 passed, 0 failed |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
+| `validation/compare_xc.py` | 90 of 90 cases identical (8.6 million numbers) |
 
 `nn`, `symmetry` and `kgen` were last compared with the originals before the folders were renamed; their unit
 tests pass, their full comparisons were not rerun since.
@@ -71,6 +72,11 @@ tests pass, their full comparisons were not rerun since.
   thread count and the compiler's vector width (DECISIONS D-017). One more defect of the original was found
   (D-20: spheres with only the `L = 0` harmonic). Exchange-correlation and the potential files are not done:
   `lapw0` as a whole is not migrated.
+- Second stage of `lapw0`, first half: exchange and correlation inside the atomic spheres (`wienx-potential::xc`,
+  functional code in `wienx-density-functional::crystal`), for LDA, PBE and PBEsol without spin polarization.
+  On 90 cases (all lattice types, long LM lists, angular rules of order 7 to 30) the potential and the energy
+  density of every harmonic at every radial point and the fit deviation equal those of the original to the last
+  bit (`validation/compare_xc.py`). It is a library function so far: `lapw0` writes no file for this part alone.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -82,4 +88,4 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`lapw0` stage 2: exchange and correlation in the spheres and on the FFT mesh (DEVELOPMENT_TASKS.md).
+`lapw0` stage 2, second half: exchange and correlation between the spheres on the FFT mesh (DEVELOPMENT_TASKS.md).

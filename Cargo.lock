@@ -4776,6 +4776,7 @@ dependencies = [
  "wienx-core",
  "wienx-crystal",
  "wienx-density",
+ "wienx-density-functional",
  "wienx-math",
 ]
 

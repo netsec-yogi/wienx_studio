@@ -39,7 +39,7 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Space-group tables: names for found groups, expansion of CIFs that list only a name | – |
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
-| `lapw0` stage 2: exchange-correlation in the spheres (Lebedev grid, least-squares fit to lattice harmonics) and on the FFT mesh, PBE and LDA first | stage 1, `wienx-fft` |
+| `lapw0` stage 2b: exchange-correlation on the FFT mesh (`xcpot3`, `pwxad4/5`, low-density averaging); the spheres are done. FFTW cannot be matched bit for bit: agree a tolerance first | stage 2a, `wienx-fft` |
 | `lapw0` stage 3: `vsp`, `vns`, `scf0`, energy terms; spin polarisation | stage 2 |
 | `lapw1`, `lapw2`, `mixer`, SCF driver | `lapw0`, `wienx-faer` |
 | Repeat the backend comparison on real LAPW matrices and partial spectra | `lapw1` |

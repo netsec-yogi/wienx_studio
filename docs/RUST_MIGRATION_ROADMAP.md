@@ -131,6 +131,7 @@ Si gave identical printed values with 1 and 4 threads.
 | `SRC_lcore` | `wienx-atomic::{core_states, core_files}`, `wien2k lcore` | 517 runs: all files identical, with the same correction | Migrated except the core stress tensor (`core_corr_stress.f`) |
 | `SRC_dstart` | `wienx-density`, `wienx dstart` | 110 cases (312 runs): density files and `in0_std` identical to a reference with `tau_mode` initialised and scalar math | Migrated: standard mode, `-up/-dn`, `-fft`, `-super`, `-lcore`. Not migrated: smoothing modes 1-3 of `indstart`, `LDM_L*` variants, `-half`, `-tau`, MPI |
 | `SRC_lapw0`, Coulomb part (`lapw0.F` up to the exchange-correlation, `multfc`, `multsu`, `ykav`, `stern`, `sphbes`, `potfac`, `coulint`, `latgen`) | `wienx-potential`, `wienx coulomb` | 114 cases: 28.3 million numbers identical, `vcoul` byte-identical; reference on one thread with `charge.f` compiled without OpenMP | Stage 1 of 3. Not migrated: exchange-correlation, potential files, energies, EFG, forces, stress, `EECE`, `HYBR` |
+| `SRC_lapw0`, exchange-correlation in the spheres (`xcpot1`, `gpointL`, `dylm`, `dfundr`, `dergl`, `suml`, `sumfac`, `srolyl`, `grans`, `cub_xc_back`, `ddotK`; `vxclm2` for LDA, PBE, PBEsol with `pbex`, `pbec`, `corlsd`, `gcor`, `xcener`, `xcpot`) | `wienx-potential::xc`, `wienx-density-functional::crystal` | 90 cases: 8.6 million numbers identical; reference on one thread without the `omp simd` directives | Stage 2a. Not migrated: spin polarization, other functionals, `EECE`/`HYBR`, Gauss-Legendre grid, `xcpot1Q`, stress |
 | All others | | | Not started |
 
 A module counts as migrated only when it compiles and passes its validation tests.
@@ -207,3 +208,14 @@ Differences from the original, all deliberate:
 - **Signs of zero.** `case.vcoul` first differed in `-0.0` against `0.0` for plane waves that symmetry forbids. gfortran converts the real operand of a complex-real product or quotient to a complex number and uses the full formulas; the Rust code does the same (`special::zr`, `zdr`).
 - **`sphbes` for order 1** writes in front of its array (defect D-20). Found by reading, confirmed with a three-line driver and with a silicon case whose LM list was cut to `0 0`: the original aborts.
 - **`lapw0` has its own `latgen`, `YLM_3` and `c_kub`.** They differ from those of `dstart` in rounding (and `c_kub(7,6)` is correct here), so `wienx-potential` has its own versions and does not share `wienx-density::Cell`.
+
+### Notes on exchange-correlation in the spheres (`xcpot1`)
+
+`validation/compare_xc.py` prints the fitted potential and energy density at the end of `xcpot1.f` of the instrumented copy and compares them with `wienx-potential::xc::spheres`. The first run agreed on silicon; the full set of 90 cases agreed without a change to the code.
+
+- **lapw0 has its own functional routines.** `pbex.f`, `pbec.f`, `corlsd.f`, `xcener.f` and `xcpot.f` differ from the routines of `lstart` in constants (`corlsd` uses rounded interpolation constants, `CORPBE` exact ones), in the order of operations and in the low-density rules, and results are in Rydberg. They are in `wienx-density-functional::crystal`; `gga.rs` and `lda.rs` stay as the free-atom versions.
+- **Arguments changed by the callee.** `XCENER` and `XCPOT` raise their density arguments to 1e-12 and, Fortran passing by reference, the caller continues with the raised values (the spin polarization and the low-density tests that follow see them). The Rust functions take `&mut f64` for that reason.
+- **`omp simd` again.** `srolyl.f` sums the harmonics and `xcpot1.f` the fit deviation under `!$omp simd reduction`. The reference has those directives removed, as for `charge.f` (DECISIONS D-017). The loop over radii is an OpenMP loop in the original and independent work in Rust; neither depends on the thread count.
+- **Lebedev tables.** `tools/make_lebedev.py` converts the tables of `gpointL.f` (20 grids from 266 to 5810 points, and the order in which `GEN_OH` lists the octahedral images) into `lebedev_data.rs`, digits unchanged.
+- **Cubic sites.** `SUMFAC`, `srolyl` and `cub_xc_back` each walk the LM list with the same case distinction; in Rust the list is turned once into a table of cubic harmonics (`cubic_members`). `lapw0` only checks `L` of an entry; an LM list whose cubic groups are incomplete reads beyond the list there and is refused here.
+- **Not a command yet.** `lapw0` writes no file for this part alone; the numbers leave through `vsp`, `vns` and the energies of the last stage.

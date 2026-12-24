@@ -52,6 +52,12 @@ AFTER_LOOP = """      do jatom=1,nat
         write(777,'(2ES26.17E3)') potk(j)
       enddo
       close(777)"""
+XC_DUMP = """      write(778,'(a,3i6)') 'XC',jatom,lmmax(jatom),npt1
+      do lm1=1,lmmax(jatom)
+        write(778,'(a,2i6)') 'VXC',lm(1,lm1,jatom),lm(2,lm1,jatom)
+        write(778,'(2ES26.17E3)') (vxc(ir,lm1,jatom,1),exc(ir,lm1,jatom,1),ir=1,jri(jatom))
+      enddo
+      write(778,'(a,2ES26.17E3)') 'SIGMA',sigmaj(1),sigmaj(2)"""
 UNITS = [(3, "rhopw"), (4, "inm"), (5, "in0"), (6, "output0"), (7, "vorbup"), (8, "clmsum"), (9, "vtotal"), (10, "vcoul"), (11, "r2v"),
          (12, "clmup"), (13, "clmdn"), (14, "mbjmix"), (15, "r2v2"), (16, "vsp"), (17, "vspdn"), (18, "vns"), (19, "vnsdn"), (20, "struct"),
          (21, "scf0"), (28, "vrespsum"), (29, "vrespup"), (30, "vrespdn"), (38, "tausum"), (39, "tauup"), (40, "taudn"), (50, "eeceup"),
@@ -73,6 +79,22 @@ def build():
         os.chmod(p, 0o644); open(p, "w").write("\n".join(src))
         for f in ("lapw0.o", "lapw0"):
             if os.path.exists(f"{d}/{f}"): os.remove(f"{d}/{f}")
+    # Exchange and correlation in the spheres (compare_xc.py): a dump at the end of xcpot1.f, and its sums and
+    # those of srolyl.f in the order written (no "omp simd", see above).
+    p = f"{d}/xcpot1.f"
+    if os.path.islink(p): raise SystemExit("xcpot1.f is a link")
+    src = open(p).read().split("\n")
+    if not any("write(778" in l for l in src):
+        i = max(k for k, l in enumerate(src) if l.strip().upper() == "RETURN")
+        src[i:i] = XC_DUMP.split("\n")
+        os.chmod(p, 0o644); open(p, "w").write("\n".join(src))
+    for name in ("xcpot1.f", "srolyl.f"):
+        p = f"{d}/{name}"
+        if os.path.islink(p): raise SystemExit(f"{name} is a link")
+        src = open(p).read().split("\n")
+        kept = [l for l in src if not l.strip().lower().startswith("!$omp simd")]
+        if len(kept) != len(src):
+            os.chmod(p, 0o644); open(p, "w").write("\n".join(kept))
     plain = "-ffree-form -O2 -fno-tree-vectorize -ffree-line-length-none -ffpe-summary=none -fallow-argument-mismatch"
     flags = f"{plain} -fopenmp -DFFTW3 -I/usr/include"
     if not os.path.exists(f"{d}/charge.sequential"):

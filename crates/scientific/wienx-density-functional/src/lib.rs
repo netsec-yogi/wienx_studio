@@ -3,6 +3,7 @@
 //! Hartree units. The sums are evaluated in the same order as in WIEN2k (`SRC_lstart`), so results
 //! agree with it to the last bit.
 
+pub mod crystal;
 pub mod gga;
 pub mod lda;
 
