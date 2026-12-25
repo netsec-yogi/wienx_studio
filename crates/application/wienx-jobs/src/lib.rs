@@ -1,0 +1,668 @@
+//! Calculation jobs.
+//!
+//! A job is one calculation: a directory of its own (`<jobs>/<id>/` with the manifest `job.json`, the
+//! record of events `events.jsonl`, the output `log.txt` and the files of the calculation in `case/`),
+//! and a process of its own, the engine started with `calculate case -events ../events.jsonl ...`.
+//! The directory is the truth: the manager keeps nothing that is not in it, so jobs survive the
+//! application. Nothing here knows any physics; what a job computes is decided by the options it is
+//! given and done by the engine (`wienx-workflow`).
+//!
+//! States: `queued` → `running` → `completed` (the engine ended; its result, converged or not, is in the
+//! record of events), `failed` (the engine could not go on), `cancelled` (by the user), `interrupted`
+//! (the application ended first).
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+/// What can go wrong.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// No job has this identifier.
+    #[error("there is no job {0}")]
+    NotFound(String),
+    /// The request cannot be carried out as it is.
+    #[error("{0}")]
+    Invalid(String),
+    /// A file or directory of the jobs cannot be used.
+    #[error("{what}: {source}")]
+    Io {
+        /// What was attempted.
+        what: String,
+        /// The error of the system.
+        source: std::io::Error,
+    },
+}
+
+/// Result of this crate.
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn io(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> Error {
+    let what = what.into();
+    move |source| Error::Io { what, source }
+}
+
+/// The program that computes: started as `program arguments... calculate case ...` in the directory of the
+/// calculation.
+#[derive(Clone, Debug)]
+pub struct Engine {
+    /// The executable.
+    pub program: PathBuf,
+    /// Words before the command, such as `engine` if the application itself is the program.
+    pub arguments: Vec<String>,
+}
+
+/// The state of a job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Waits for a free place.
+    Queued,
+    /// Its process runs.
+    Running,
+    /// The engine ran to its end.
+    Completed,
+    /// The engine stopped with an error.
+    Failed,
+    /// Stopped by the user.
+    Cancelled,
+    /// The application ended while the job was queued or running.
+    Interrupted,
+}
+
+impl State {
+    /// Whether the job will not change any more.
+    #[must_use]
+    pub fn is_final(self) -> bool {
+        !matches!(self, State::Queued | State::Running)
+    }
+}
+
+/// What is asked for.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Request {
+    /// The project the calculation belongs to.
+    pub project_id: String,
+    /// A name for the list.
+    pub name: String,
+    /// The text of the WIEN2k struct file to start from.
+    pub struct_file: String,
+    /// Options of the initialisation, as on the command line of `wienx init`.
+    pub init_options: Vec<String>,
+    /// Options of the cycle, as on the command line of `wienx scf`.
+    pub scf_options: Vec<String>,
+    /// Number of threads of the engine; `None` leaves the choice to it.
+    pub threads: Option<u32>,
+}
+
+/// The manifest of a job, `job.json`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Job {
+    /// Identifier, also the name of the directory.
+    pub id: String,
+    /// The project it belongs to.
+    pub project_id: String,
+    /// Name given by the user.
+    pub name: String,
+    /// State.
+    pub state: State,
+    /// Why it failed or was interrupted; empty otherwise.
+    pub message: String,
+    /// When it was submitted (RFC 3339, UTC).
+    pub created_at: String,
+    /// When its process started.
+    pub started_at: Option<String>,
+    /// When it reached a final state.
+    pub finished_at: Option<String>,
+    /// Options of the initialisation.
+    pub init_options: Vec<String>,
+    /// Options of the cycle.
+    pub scf_options: Vec<String>,
+    /// Threads given to the engine.
+    pub threads: Option<u32>,
+    /// Process identifier while running.
+    pub pid: Option<u32>,
+    /// Exit code of the engine, once it has ended by itself.
+    pub exit_code: Option<i32>,
+}
+
+/// What the record of events says about a job.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Progress {
+    /// `init` or `scf`: the stage that began last.
+    pub stage: Option<String>,
+    /// The program of the cycle that runs now.
+    pub program: Option<String>,
+    /// The iteration that began last, counted from one.
+    pub cycle: Option<u64>,
+    /// Every finished iteration, as the engine recorded it.
+    pub iterations: Vec<Value>,
+    /// The last event of a calculation that reached its end: result, energy and so on.
+    pub end: Option<Value>,
+}
+
+/// A file of a calculation.
+#[derive(Clone, Debug, Serialize)]
+pub struct FileEntry {
+    /// Name within the directory of the calculation.
+    pub name: String,
+    /// Size in bytes.
+    pub size: u64,
+}
+
+fn now() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".into())
+}
+
+#[derive(Debug, Default)]
+struct Table {
+    jobs: BTreeMap<String, Job>,
+    children: BTreeMap<String, Child>,
+    /// Jobs whose process was killed on request of the user.
+    cancelled: Vec<String>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    root: PathBuf,
+    engine: Option<Engine>,
+    limit: usize,
+    table: Mutex<Table>,
+    closing: AtomicBool,
+}
+
+/// The jobs of one data directory.
+#[derive(Debug)]
+pub struct Manager {
+    inner: Arc<Inner>,
+}
+
+/// Name of the calculation inside its directory: the files are `case.struct`, `case.scf` and so on.
+pub const CASE: &str = "case";
+
+impl Inner {
+    fn table(&self) -> MutexGuard<'_, Table> {
+        // A panic while the table was held leaves it readable; the jobs on disk stay the truth.
+        self.table.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn dir(&self, id: &str) -> PathBuf {
+        self.root.join(id)
+    }
+
+    fn save(&self, job: &Job) -> Result<()> {
+        let path = self.dir(&job.id).join("job.json");
+        let text = serde_json::to_string_pretty(job)
+            .map_err(|e| Error::Invalid(format!("the manifest of job {} cannot be written: {e}", job.id)))?;
+        let temporary = path.with_extension("json.new");
+        std::fs::write(&temporary, text).map_err(io(format!("writing {}", temporary.display())))?;
+        std::fs::rename(&temporary, &path).map_err(io(format!("writing {}", path.display())))
+    }
+
+    /// Record a new state; a manifest that cannot be written is not allowed to stop the bookkeeping.
+    fn settle(&self, table: &mut Table, id: &str, state: State, message: &str, exit_code: Option<i32>) {
+        if let Some(job) = table.jobs.get_mut(id) {
+            job.state = state;
+            job.message = message.to_string();
+            job.pid = None;
+            job.exit_code = exit_code;
+            job.finished_at = Some(now());
+            let _ = self.save(job);
+        }
+    }
+
+    /// Start queued jobs, oldest first, while places are free.
+    fn schedule(self: &Arc<Self>) {
+        let mut table = self.table();
+        while table.children.len() < self.limit && !self.closing.load(Ordering::SeqCst) {
+            let next = table
+                .jobs
+                .values()
+                .filter(|j| j.state == State::Queued)
+                .min_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)))
+                .map(|j| j.id.clone());
+            let Some(id) = next else { break };
+            match self.spawn(&table.jobs[&id]) {
+                Ok(child) => {
+                    if let Some(job) = table.jobs.get_mut(&id) {
+                        job.state = State::Running;
+                        job.started_at = Some(now());
+                        job.pid = Some(child.id());
+                        let _ = self.save(job);
+                    }
+                    table.children.insert(id.clone(), child);
+                    let inner = Arc::clone(self);
+                    std::thread::spawn(move || inner.watch(&id));
+                }
+                Err(e) => self.settle(&mut table, &id, State::Failed, &e.to_string(), None),
+            }
+        }
+    }
+
+    fn spawn(&self, job: &Job) -> Result<Child> {
+        let engine = self
+            .engine
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("no engine is configured".into()))?;
+        let dir = self.dir(&job.id);
+        let log = std::fs::File::create(dir.join("log.txt")).map_err(io("creating the log of the job"))?;
+        let errors = log.try_clone().map_err(io("creating the log of the job"))?;
+        let mut command = Command::new(&engine.program);
+        command
+            .args(&engine.arguments)
+            .args(["calculate", CASE, "-events", "../events.jsonl", "-init"])
+            .args(&job.init_options)
+            .arg("-scf")
+            .args(&job.scf_options)
+            .current_dir(dir.join("case"))
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(errors);
+        if let Some(threads) = job.threads {
+            command.env("OMP_NUM_THREADS", threads.to_string());
+        }
+        command
+            .spawn()
+            .map_err(io(format!("starting {}", engine.program.display())))
+    }
+
+    /// Wait for the process of a job and record how it ended.
+    fn watch(self: &Arc<Self>, id: &str) {
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let mut table = self.table();
+            let Some(child) = table.children.get_mut(id) else {
+                return;
+            };
+            let status = match child.try_wait() {
+                Ok(None) => continue,
+                Ok(Some(status)) => Ok(status),
+                Err(e) => Err(e),
+            };
+            table.children.remove(id);
+            let cancelled = table
+                .cancelled
+                .iter()
+                .position(|c| c == id)
+                .map(|at| table.cancelled.remove(at));
+            let (state, message, code) = if cancelled.is_some() {
+                (State::Cancelled, String::new(), None)
+            } else if self.closing.load(Ordering::SeqCst) {
+                (
+                    State::Interrupted,
+                    "the application ended while the job was running".to_string(),
+                    None,
+                )
+            } else {
+                match status {
+                    // 0: done; 1: ran to its end without the result asked for (not converged)
+                    Ok(s) if matches!(s.code(), Some(0 | 1)) => (State::Completed, String::new(), s.code()),
+                    Ok(s) => (State::Failed, self.reason(id, &s.to_string()), s.code()),
+                    Err(e) => (
+                        State::Failed,
+                        format!("the process of the job cannot be watched: {e}"),
+                        None,
+                    ),
+                }
+            };
+            self.settle(&mut table, id, state, &message, code);
+            drop(table);
+            self.schedule();
+            return;
+        }
+    }
+
+    /// Why a job failed: the message of its last event, else the last line of its log, else its exit status.
+    fn reason(&self, id: &str, status: &str) -> String {
+        let from_events = progress_of(&self.dir(id))
+            .end
+            .and_then(|e| e.get("message").and_then(Value::as_str).map(str::to_string));
+        from_events
+            .or_else(|| {
+                tail(&self.dir(id).join("log.txt"), 4096)
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| format!("the engine ended with {status}"))
+    }
+}
+
+/// The end of a file as text, at most `limit` bytes, starting at a line if it was cut.
+fn tail(path: &Path, limit: u64) -> String {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let size = file.metadata().map_or(0, |m| m.len());
+    let cut = size > limit;
+    if cut && file.seek(SeekFrom::Start(size - limit)).is_err() {
+        return String::new();
+    }
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    match (cut, text.find('\n')) {
+        (true, Some(at)) => text[at + 1..].to_string(),
+        _ => text.into_owned(),
+    }
+}
+
+fn progress_of(dir: &Path) -> Progress {
+    let mut progress = Progress::default();
+    let Ok(text) = std::fs::read_to_string(dir.join("events.jsonl")) else {
+        return progress;
+    };
+    for line in text.lines() {
+        // A line that is still being written does not parse; it is read the next time.
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let word = |key: &str| event.get(key).and_then(Value::as_str).map(str::to_string);
+        match event.get("event").and_then(Value::as_str) {
+            Some("stage") => progress.stage = word("stage"),
+            Some("cycle") => progress.cycle = event.get("number").and_then(Value::as_u64),
+            Some("program") => {
+                progress.program = if word("state").as_deref() == Some("started") {
+                    word("name")
+                } else {
+                    None
+                };
+            }
+            Some("iteration") => progress.iterations.push(event),
+            Some("end") => {
+                progress.program = None;
+                progress.end = Some(event);
+            }
+            _ => {}
+        }
+    }
+    progress
+}
+
+/// Whether a process with this identifier works in this directory.
+fn works_in(pid: u32, dir: &Path) -> bool {
+    match (std::fs::read_link(format!("/proc/{pid}/cwd")), dir.canonicalize()) {
+        (Ok(cwd), Ok(dir)) => cwd == dir,
+        _ => false,
+    }
+}
+
+fn terminate(pid: u32) {
+    if let Some(pid) = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw) {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+    }
+}
+
+impl Manager {
+    /// Open the jobs in `root`, creating the directory if needed. Jobs that an earlier run of the application
+    /// left queued or running become `interrupted`; a process of theirs that still runs is ended.
+    /// `limit` jobs run at the same time (at least one). Without an engine, jobs can be read but not started.
+    ///
+    /// # Errors
+    /// If the directory cannot be created or read.
+    pub fn open(root: &Path, engine: Option<Engine>, limit: usize) -> Result<Self> {
+        std::fs::create_dir_all(root).map_err(io(format!("creating {}", root.display())))?;
+        let inner = Arc::new(Inner {
+            root: root.to_path_buf(),
+            engine,
+            limit: limit.max(1),
+            table: Mutex::new(Table::default()),
+            closing: AtomicBool::new(false),
+        });
+        let mut table = inner.table();
+        for entry in std::fs::read_dir(root)
+            .map_err(io(format!("reading {}", root.display())))?
+            .flatten()
+        {
+            let Ok(text) = std::fs::read_to_string(entry.path().join("job.json")) else {
+                continue;
+            };
+            let Ok(mut job) = serde_json::from_str::<Job>(&text) else {
+                continue;
+            };
+            if entry.file_name().to_string_lossy() != job.id {
+                continue;
+            }
+            if !job.state.is_final() {
+                if let Some(pid) = job.pid.filter(|p| works_in(*p, &entry.path().join("case"))) {
+                    terminate(pid);
+                }
+                job.state = State::Interrupted;
+                job.message = "the application ended while the job was queued or running".into();
+                job.pid = None;
+                job.finished_at = Some(now());
+                let _ = inner.save(&job);
+            }
+            table.jobs.insert(job.id.clone(), job);
+        }
+        drop(table);
+        Ok(Self { inner })
+    }
+
+    /// Whether jobs can be started.
+    #[must_use]
+    pub fn has_engine(&self) -> bool {
+        self.inner.engine.is_some()
+    }
+
+    /// Create a job and put it in the queue.
+    ///
+    /// # Errors
+    /// Without an engine, with an empty name or struct file, or if the directory of the job cannot be written.
+    pub fn submit(&self, request: &Request) -> Result<Job> {
+        if !self.has_engine() {
+            return Err(Error::Invalid(
+                "this installation has no engine to run calculations".into(),
+            ));
+        }
+        let name = request.name.trim();
+        if name.is_empty() || name.chars().count() > 120 {
+            return Err(Error::Invalid(
+                "a calculation needs a name of 1 to 120 characters".into(),
+            ));
+        }
+        if request.struct_file.trim().is_empty() {
+            return Err(Error::Invalid("the struct file is empty".into()));
+        }
+        if request.threads == Some(0) {
+            return Err(Error::Invalid("the number of threads must be at least 1".into()));
+        }
+        let job = Job {
+            id: uuid::Uuid::new_v4().to_string(),
+            project_id: request.project_id.clone(),
+            name: name.to_string(),
+            state: State::Queued,
+            message: String::new(),
+            created_at: now(),
+            started_at: None,
+            finished_at: None,
+            init_options: request.init_options.clone(),
+            scf_options: request.scf_options.clone(),
+            threads: request.threads,
+            pid: None,
+            exit_code: None,
+        };
+        let case = self.inner.dir(&job.id).join("case");
+        std::fs::create_dir_all(&case).map_err(io(format!("creating {}", case.display())))?;
+        let file = case.join(format!("{CASE}.struct"));
+        std::fs::write(&file, &request.struct_file).map_err(io(format!("writing {}", file.display())))?;
+        self.inner.save(&job)?;
+        self.inner.table().jobs.insert(job.id.clone(), job.clone());
+        self.inner.schedule();
+        self.get(&job.id)
+    }
+
+    /// All jobs, newest first.
+    #[must_use]
+    pub fn list(&self) -> Vec<Job> {
+        let mut jobs: Vec<Job> = self.inner.table().jobs.values().cloned().collect();
+        jobs.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id)));
+        jobs
+    }
+
+    /// One job.
+    ///
+    /// # Errors
+    /// If there is no such job.
+    pub fn get(&self, id: &str) -> Result<Job> {
+        self.inner
+            .table()
+            .jobs
+            .get(id)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(id.to_string()))
+    }
+
+    /// What the record of events of a job says so far.
+    ///
+    /// # Errors
+    /// If there is no such job.
+    pub fn progress(&self, id: &str) -> Result<Progress> {
+        self.get(id).map(|job| progress_of(&self.inner.dir(&job.id)))
+    }
+
+    /// The end of the output of the engine, at most `limit` bytes.
+    ///
+    /// # Errors
+    /// If there is no such job.
+    pub fn log(&self, id: &str, limit: u64) -> Result<String> {
+        self.get(id)
+            .map(|job| tail(&self.inner.dir(&job.id).join("log.txt"), limit))
+    }
+
+    /// The files of the calculation, by name.
+    ///
+    /// # Errors
+    /// If there is no such job or its directory cannot be read.
+    pub fn files(&self, id: &str) -> Result<Vec<FileEntry>> {
+        let dir = self.inner.dir(&self.get(id)?.id).join("case");
+        let mut files: Vec<FileEntry> = std::fs::read_dir(&dir)
+            .map_err(io(format!("reading {}", dir.display())))?
+            .flatten()
+            .filter_map(|e| {
+                let meta = e.metadata().ok().filter(std::fs::Metadata::is_file)?;
+                Some(FileEntry {
+                    name: e.file_name().to_string_lossy().into_owned(),
+                    size: meta.len(),
+                })
+            })
+            .collect();
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(files)
+    }
+
+    /// The end of one file of the calculation as text, at most `limit` bytes.
+    ///
+    /// # Errors
+    /// If there is no such job or no such file; names with a directory part are refused.
+    pub fn file(&self, id: &str, name: &str, limit: u64) -> Result<String> {
+        let dir = self.inner.dir(&self.get(id)?.id).join("case");
+        if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
+            return Err(Error::Invalid(format!(
+                "'{name}' is not the name of a file of the calculation"
+            )));
+        }
+        let path = dir.join(name);
+        if !path.is_file() {
+            return Err(Error::NotFound(format!("{id}, file {name}")));
+        }
+        Ok(tail(&path, limit))
+    }
+
+    /// Stop a job: a queued one leaves the queue, the process of a running one is ended. Its files stay.
+    ///
+    /// # Errors
+    /// If there is no such job or it has ended already.
+    pub fn cancel(&self, id: &str) -> Result<Job> {
+        let mut table = self.inner.table();
+        let state = table
+            .jobs
+            .get(id)
+            .map(|j| j.state)
+            .ok_or_else(|| Error::NotFound(id.to_string()))?;
+        match state {
+            State::Queued => self.inner.settle(&mut table, id, State::Cancelled, "", None),
+            State::Running => {
+                table.cancelled.push(id.to_string());
+                if let Some(child) = table.children.get_mut(id) {
+                    child.kill().map_err(io("ending the process of the job"))?;
+                }
+            }
+            _ => return Err(Error::Invalid("the job has ended already".into())),
+        }
+        drop(table);
+        // the watcher records the end of a running job; wait for it so that the answer shows it
+        for _ in 0..50 {
+            if self.get(id)?.state.is_final() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.get(id)
+    }
+
+    /// Remove a job that has ended, with all its files.
+    ///
+    /// # Errors
+    /// If there is no such job, it has not ended, or its directory cannot be removed.
+    pub fn delete(&self, id: &str) -> Result<()> {
+        let mut table = self.inner.table();
+        let job = table.jobs.get(id).ok_or_else(|| Error::NotFound(id.to_string()))?;
+        if !job.state.is_final() {
+            return Err(Error::Invalid(
+                "a job that is queued or running must be cancelled first".into(),
+            ));
+        }
+        let dir = self.inner.dir(&job.id);
+        std::fs::remove_dir_all(&dir).map_err(io(format!("removing {}", dir.display())))?;
+        table.jobs.remove(id);
+        Ok(())
+    }
+
+    /// The directory of the files of a job's calculation.
+    ///
+    /// # Errors
+    /// If there is no such job.
+    pub fn case_dir(&self, id: &str) -> Result<PathBuf> {
+        Ok(self.inner.dir(&self.get(id)?.id).join("case"))
+    }
+}
+
+impl Drop for Manager {
+    /// The jobs do not outlive the application: running ones are ended and recorded as interrupted, queued
+    /// ones too.
+    fn drop(&mut self) {
+        self.inner.closing.store(true, Ordering::SeqCst);
+        let mut table = self.inner.table();
+        let ids: Vec<String> = table
+            .jobs
+            .values()
+            .filter(|j| !j.state.is_final())
+            .map(|j| j.id.clone())
+            .collect();
+        for id in ids {
+            if let Some(mut child) = table.children.remove(&id) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            self.inner.settle(
+                &mut table,
+                &id,
+                State::Interrupted,
+                "the application ended while the job was queued or running",
+                None,
+            );
+        }
+    }
+}

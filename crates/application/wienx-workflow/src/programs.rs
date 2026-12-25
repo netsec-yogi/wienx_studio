@@ -884,6 +884,18 @@ impl wienx_scf::cycle::Programs for Cycle {
 }
 
 pub fn scf(case: &str, options: &[&str]) -> Result<bool> {
+    Ok(matches!(
+        scf_reporting(case, options, &mut |_| {})?.end,
+        wienx_scf::cycle::End::Converged
+    ))
+}
+
+/// The cycle of [`scf`]; every event is also handed to `report`.
+pub(crate) fn scf_reporting(
+    case: &str,
+    options: &[&str],
+    report: &mut dyn FnMut(&wienx_scf::cycle::Event),
+) -> Result<wienx_scf::cycle::Summary> {
     use wienx_scf::cycle::{self, End, Event, Settings};
     let mut flags = Flags(options.to_vec());
     let energy: Option<String> = flags.value("-ec")?;
@@ -915,17 +927,20 @@ pub fn scf(case: &str, options: &[&str]) -> Result<bool> {
         version: format!("WienX {}", env!("CARGO_PKG_VERSION")),
         ..defaults
     };
-    let mut observe = |event: &Event| match event {
-        Event::Cycle { number, left } => println!("\ncycle {number} ({left} to go)"),
-        Event::Iteration(i) => println!(
-            "cycle {}: energy {} Ry, charge distance {}; energy test {}, charge test {}",
-            i.number,
-            i.energy.as_deref().unwrap_or("-"),
-            i.distance.as_deref().unwrap_or("-"),
-            i.energy_test.words(),
-            i.charge_test.words()
-        ),
-        Event::Started(_) | Event::Finished(..) => {}
+    let mut observe = |event: &Event| {
+        report(event);
+        match event {
+            Event::Cycle { number, left } => println!("\ncycle {number} ({left} to go)"),
+            Event::Iteration(i) => println!(
+                "cycle {}: energy {} Ry, charge distance {}; energy test {}, charge test {}",
+                i.number,
+                i.energy.as_deref().unwrap_or("-"),
+                i.distance.as_deref().unwrap_or("-"),
+                i.energy_test.words(),
+                i.charge_test.words()
+            ),
+            Event::Started(_) | Event::Finished(..) => {}
+        }
     };
     let summary = cycle::run(case, &settings, &mut Cycle, &mut observe)?;
     let count = summary.iterations.len();
@@ -935,7 +950,7 @@ pub fn scf(case: &str, options: &[&str]) -> Result<bool> {
         End::EnergyNotConverged => println!("\nenergy in SCF NOT CONVERGED after {count} iterations"),
         End::ChargeNotConverged => println!("\ncharge in SCF NOT CONVERGED after {count} iterations"),
     }
-    Ok(matches!(summary.end, End::Converged))
+    Ok(summary)
 }
 
 pub fn testconv(case: &str, options: &[&str]) -> Result<bool> {

@@ -21,3 +21,4 @@ tauri = { version = "2", features = ["custom-protocol"] }
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 wienx-api.workspace = true
+wienx-workflow.workspace = true

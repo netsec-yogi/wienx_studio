@@ -1,0 +1,179 @@
+//! The engine programs of WienX on the files of a case in the current directory.
+//!
+//! [`run`] takes the words of a command line. The command-line program `wienx` is nothing but this
+//! function, and the applications call it in a process of its own for every calculation
+//! (`wienx-jobs`), so a calculation has its own directory, memory and life time.
+
+mod calculate;
+mod init;
+mod programs;
+
+use std::process::ExitCode;
+use wienx_core::{Error, Result};
+use wienx_crystal::Structure;
+
+const USAGE: &str = "usage:
+  wienx struct check FILE...       validate case.struct files
+  wienx struct format FILE         print the file in standard WIEN2k layout
+  wienx nn CASE [-factor F] [-dlimit D] [-dstmax D] [-add] [-first]
+                                    neighbours, sphere overlaps, equivalence of atoms
+                                    reads CASE.struct, writes CASE.outputnn, CASE.nnshells
+                                    and, if atoms are grouped wrongly, CASE.struct_nn
+  wienx symmetry CASE              space group, site symmetries, local axes, lattice harmonics
+                                    reads CASE.struct, writes CASE.outputs, CASE.struct_st, CASE.in2_sy
+  wienx kgen CASE (-n N | -div N1 N2 N3 | -dk D) [-shift] [-fbz] [-so] [-hf]
+                                    k-points and tetrahedra for N points in the whole zone, given
+                                    divisions, or a spacing in 1/bohr
+                                    -so uses CASE.ksym if present, without adding inversion
+                                    reads CASE.struct, writes CASE.klist, CASE.kgen, CASE.outputkgen
+                                    and with -hf CASE.outputkgenhf
+  wienx lstart CASE [-xc PBE|LDA|WC|PBESOL] [-ecut E] [-tau] [-sigma] [-half] [-hdlo]
+                                    free atoms: starting densities and templates of the input files
+                                    core states lie below E (default -6 Ry), or have a fraction E > 0.9 of
+                                    their charge in the sphere
+                                    reads CASE.struct, CASE.inst; writes CASE.outputst, rsp*, vsp*_st, pot*,
+                                    sigma, rsigma, in0_st, in1_st, in2_ls, inc_st, inm_st, inm_restart_st,
+                                    inq_st, and with -tau tsp*
+  wienx lcore CASE [-up|-dn] [-tau] [-vresp [-gllb|-deltagllb]]
+                                    core states in the potential of the crystal
+                                    reads CASE.struct, CASE.inc, CASE.vsp, CASE.vns (and CASE.scf2 for GLLB),
+                                    writes CASE.scfc, CASE.clmcor, CASE.rsplcore, CASE.lcorepot, CASE.corewf,
+                                    CASE.outputc, with -tau CASE.taucor, with -vresp CASE.vrespcor
+                                    -up and -dn add this suffix to all names except struct and inc
+  wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]
+                                    starting density of the crystal from the free-atom densities
+                                    reads CASE.struct, CASE.in0, CASE.in1[c], CASE.in2[c], CASE.rsp[up|dn]
+                                    (with -lcore CASE.rsplcore), and CASE.indstart if present;
+                                    writes CASE.clmsum (clmup, clmdn; with -super new_super.clm*; with
+                                    -lcore CASE.clmsc*), CASE.in0_std, CASE.outputd
+                                    -fft only determines the FFT mesh and writes CASE.in0_std
+  wienx lapw0 CASE                  potential from the density, for calculations without spin polarization:
+                                    Coulomb potential, exchange and correlation (LDA, PBE, PBEsol),
+                                    electric field gradients, the density integral of the total energy
+                                    reads CASE.struct, CASE.clmsum, CASE.in0, CASE.inm
+                                    writes CASE.vsp, CASE.vns, CASE.scf0, and CASE.vcoul, CASE.r2v,
+                                    CASE.vtotal (these three always, whether CASE.in0 says R2V or NR2V)
+                                    not available: spin polarization, other functionals, EECE/HYBR,
+                                    electric fields, stress, CASE.output0
+  wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul
+  wienx lapw1 CASE [-c] [-nohns]    eigenvalues and eigenvectors of every k-point, for calculations without
+                                    spin polarization; -c for structures without inversion symmetry
+                                    reads CASE.struct, CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vns, CASE.klist
+                                    writes CASE.energy, CASE.vector, CASE.scf1, CASE.nsh, CASE.output1
+                                    (without the lines on memory and timing)
+                                    not available: spin polarization, orbital potentials, meta-GGA,
+                                    iterative diagonalization, printed wave functions (WFPRI), MPI
+  wienx lapw2 CASE [-c] [-fermi]    Fermi energy and weights by the tetrahedron method (TETRA) and the valence
+                                    density (TOT), without spin polarization; -fermi or FERMI in CASE.in2: only
+                                    the first part
+                                    reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen, and for
+                                    the density CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vector
+                                    writes CASE.scf2, CASE.weight, CASE.clmval
+                                    not available: GAUSS, TEMP, ROOT, ALL; QTL, EFG, forces (FOR), CASE.output2
+  wienx mixer CASE                  the density for the next iteration and the total energy, by straight
+                                    mixing (PRATT in CASE.inm) or the multisecant scheme MSR1 with the
+                                    settings of the template (factor 0.20), without spin polarization
+                                    reads CASE.struct, CASE.inm, CASE.inc, CASE.scf, CASE.clmval, and if present
+                                    CASE.clmcor, CASE.clmsc (must be empty), CASE.clmsum_old; for MSR1 also
+                                    CASE.in1 (CASE.in1c without inversion) and its state CASE.broyd*, with
+                                    the files .BLim and .Restart that a restart from a converged density
+                                    leaves for the next call
+                                    writes CASE.clmsum, CASE.scfm, and CASE.struct when its positions get the
+                                    block of precise positions; for MSR1 its state CASE.broyd* and, from
+                                    the second step on, the first line of CASE.in1 (CASE.in1c)
+                                    not available: MSEC3 and the other schemes, the options of MSR1 in
+                                    CASE.inm, the files that steer single steps (.pratt, .msec, ...)
+                                    (.pratt, .msec and so on), semicore density, density matrices, orbital
+                                    potentials, moving atoms
+  wienx init CASE [-prec 0|1[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
+             [-ecut RY] [-rkmax X] [-lvns L] [-lmax L] [-gmax G] [-fftfac F] [-fft N1 N2 N3] [-autofft]
+             [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo]
+                                    the initialisation of a calculation from CASE.struct alone (init_lapw in
+                                    batch mode with instgen_lapw): nn, symmetry, atomic configurations,
+                                    lstart, the inputs of the cycle with the choices of the precision,
+                                    kgen and dstart; then: wienx scf CASE
+                                    not available: sgroup (it changes no file in batch mode), -prec 2 and 3,
+                                    spin polarisation (-sp), reduction of the spheres (-red), the day file
+  wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI]
+                                    the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
+                                    mixer in turn until the total energy (-ec, default 0.0001 Ry; not tested
+                                    if only -cc is given) and the charge distance (-cc, default not tested)
+                                    have settled, at most N iterations (default 40); a file .stop next to
+                                    the case ends the run after the current iteration
+                                    CASE.broyd* of an earlier run are removed first, unless -NI is given
+                                    adds to CASE.scf, writes CASE.dayfile and the files of the five programs
+                                    not available: everything the five programs refuse (spin polarization,
+                                    mixing schemes other than PRATT, ...), spin-orbit coupling, k-points in
+                                    parallel, forces, the other options of run_lapw
+  wienx calculate CASE [-events FILE] [-init OPTIONS...] [-scf OPTIONS...]
+                                    a whole calculation from CASE.struct: wienx init with its options, then
+                                    wienx scf with its options; FILE receives one JSON object per line for
+                                    every stage, program and iteration (what the application shows of a job)
+  wienx testconv CASE -p :ENE|:DIS -c LIMIT
+                                    the convergence test of the cycle on CASE.scf: prints 1 or 0, the limit,
+                                    the difference and the last value";
+
+fn load(path: &str) -> Result<Structure> {
+    let s: Structure = std::fs::read_to_string(path)?.parse()?;
+    s.validate()?;
+    Ok(s)
+}
+
+fn check(paths: &[&str]) -> bool {
+    let mut ok = true;
+    for path in paths {
+        match load(path) {
+            Ok(s) => println!(
+                "{path}: ok, lattice {}, {} inequivalent atoms, {} atoms, {} operations{}",
+                s.lattice,
+                s.sites.len(),
+                s.atom_count(),
+                s.operations.len(),
+                if s.has_inversion() { ", inversion" } else { "" }
+            ),
+            Err(e) => {
+                eprintln!("{path}: {e}");
+                ok = false;
+            }
+        }
+    }
+    ok
+}
+
+/// Run one command; `args` are the words after the program name. Messages go to the standard streams.
+/// The exit code is 0 if the command did what it was asked, 1 if it ended with a result that is not a
+/// success (a comparison that fails, a cycle that does not converge), 2 if it could not run.
+pub fn run(args: &[String]) -> ExitCode {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let done: Result<bool> = match args[..] {
+        ["struct", "check", ref files @ ..] if !files.is_empty() => Ok(check(files)),
+        ["struct", "format", file] => load(file).and_then(|s| s.to_struct_file()).map(|t| {
+            print!("{t}");
+            true
+        }),
+        ["nn", case, ref options @ ..] => programs::nn(case, options),
+        ["symmetry", case, ref options @ ..] => programs::symmetry(case, options),
+        ["kgen", case, ref options @ ..] => programs::kgen(case, options),
+        ["lstart", case, ref options @ ..] => programs::lstart(case, options),
+        ["lcore", case, ref options @ ..] => programs::lcore(case, options),
+        ["dstart", case, ref options @ ..] => programs::dstart(case, options),
+        ["coulomb", case, ref options @ ..] => programs::coulomb(case, options),
+        ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
+        ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
+        ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
+        ["mixer", case, ref options @ ..] => programs::mixer(case, options),
+        ["init", case, ref options @ ..] => init::init(case, options),
+        ["scf", case, ref options @ ..] => programs::scf(case, options),
+        ["testconv", case, ref options @ ..] => programs::testconv(case, options),
+        ["calculate", case, ref options @ ..] => calculate::calculate(case, options),
+        _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
+    };
+    match done {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(2)
+        }
+    }
+}

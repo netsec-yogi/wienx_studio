@@ -15,7 +15,7 @@ Errors: status >= 400 and body
 { "error": { "code": "not_found", "message": "what failed, in plain words", "details": null } }
 ```
 
-Codes: `bad_request`, `not_found`, `conflict`, `invalid_structure`, `unsupported`, `storage`, `internal`.
+Codes: `bad_request`, `not_found`, `conflict`, `invalid_structure`, `unsupported`, `storage`, `unavailable`, `internal`.
 
 ## Types
 
@@ -130,4 +130,54 @@ Feature        { id, area, name: string,
 that cannot be applied (index out of range, unknown element, singular lattice) gives 400 `bad_request`.
 It never refuses a structure merely because the result has validation errors: these are in the report.
 
-There are no job, calculation or result endpoints yet. They are added when the engine behind them exists.
+## Calculations (jobs)
+
+A job is one calculation: initialisation and self-consistent cycle from a WIEN2k struct file, run by the
+engine in a process and a directory of its own (`<data>/jobs/<id>/`; see ARCHITECTURE.md). One job runs at a
+time; the others wait in the order of submission. Jobs do not outlive the application: when it ends, running
+and queued jobs become `interrupted`.
+
+| Method | Path | Request body | Answer |
+|---|---|---|---|
+| GET | `/jobs` | – | `[JobSummary]`, newest first |
+| GET | `/projects/{id}/jobs` | – | `[JobSummary]` of one project; 404 if the project does not exist |
+| POST | `/jobs` | `NewCalculation` | `JobSummary` (201); 404 unknown project; 422 `invalid_structure` if the text is not a struct file; 400 for settings out of range; 503 `unavailable` if the installation has no engine |
+| GET | `/jobs/{id}` | – | `JobDetail` |
+| POST | `/jobs/{id}/cancel` | – | `JobSummary`; a queued job leaves the queue, the process of a running one is ended, its files stay; 400 if the job has ended |
+| DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
+| GET | `/jobs/{id}/log` | – | `{ text: string }`: the end of the engine's output, at most 256 KiB |
+| GET | `/jobs/{id}/files` | – | `[{ name: string, size: int }]`: the files of the calculation |
+| GET | `/jobs/{id}/files/{name}` | – | `{ name, size, truncated: bool, text: string }`: the end of one file, at most 256 KiB |
+
+```text
+NewCalculation  { project_id: string, name: string (1 to 120 characters), struct_file: string, settings?: CalculationSettings }
+CalculationSettings   all optional; unknown entries are refused
+  precision: 0 | 1                 precision setting of the initialisation (default 1)
+  kpoints: int 1..1000000          k-points in the whole Brillouin zone (default: from the precision)
+  functional: "PBE" | "LDA" | "PBESOL"   (default PBE)
+  rkmax: string                    decimal number between 2 and 12 (default: chosen by the initialisation)
+  energy_limit: string             decimal number in Ry (default "0.0001")
+  charge_limit: string             decimal number in electrons (default: the charge is not tested)
+  max_iterations: int 1..500       (default 40)
+Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted",
+       message: string (why it failed or was interrupted), created_at, started_at?, finished_at?,
+       init_options: [string], scf_options: [string] (the options given to the engine),
+       threads?: int (from the setting thread_budget), pid?: int, exit_code?: int }
+JobSummary  { job: Job, stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
+              cycle?: int (iteration that began last), iterations: int (finished iterations),
+              energy?: string, distance?: string (of the last finished iteration, as printed by the engine),
+              result?: "converged" | "not_converged" | "stopped" | "failed" }
+JobDetail   JobSummary and { iteration_records: [Iteration], end?: End }
+Iteration   { number: int, energy?: string (Ry), distance?: string (electrons), fermi_energy?: string (Ry),
+              energy_converged?: bool, charge_converged?: bool (null: not tested), energy_change?: string,
+              seconds: f64, time: f64 (seconds since 1970) }
+End         { result, energy?, fermi_energy?, gap_ev?, message?, time }
+```
+
+State `completed` means that the engine ran to its end; whether the calculation converged is `result`.
+Energies and distances are text, exactly as the engine prints them into `case.scf`; the interface does not
+recompute them. There is no percentage of progress: the number of iterations a cycle needs is not known in
+advance.
+
+Not available yet: starting from the structure of a project (a struct file with sphere radii is needed),
+restart of an interrupted job, pause, more than one job at a time, results beyond the files of the calculation.

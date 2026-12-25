@@ -16,6 +16,7 @@ wienx-atomic.workspace = true
 wienx-linear-algebra.workspace = true
 wienx-math.workspace = true
 wienx-project.workspace = true
+wienx-jobs.workspace = true
 wienx-resource.workspace = true
 wienx-structure.workspace = true
 

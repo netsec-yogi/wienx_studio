@@ -1,0 +1,120 @@
+//! A whole calculation as one command: initialisation and cycle, with a record of events for whoever
+//! watches the run from outside.
+
+use crate::{init, programs};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::time::{SystemTime, UNIX_EPOCH};
+use wienx_core::{Error, Result};
+use wienx_scf::cycle::{End, Event};
+
+/// The file of events: one JSON object per line, written out at once.
+struct Record(Option<std::fs::File>);
+
+impl Record {
+    fn open(path: Option<&str>) -> Result<Self> {
+        let file = match path {
+            Some(p) => Some(std::fs::OpenOptions::new().create(true).append(true).open(p)?),
+            None => None,
+        };
+        Ok(Self(file))
+    }
+
+    /// Adds the time (seconds since 1970, UTC) and writes the line. A record that cannot be written does not
+    /// stop the calculation; it is reported once on the error stream.
+    fn add(&mut self, mut event: Value) {
+        let Some(file) = &mut self.0 else { return };
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
+        event["time"] = json!((time * 1000.0).round() / 1000.0);
+        if let Err(e) = writeln!(file, "{event}").and_then(|()| file.flush()) {
+            eprintln!("the record of events cannot be written: {e}");
+            self.0 = None;
+        }
+    }
+}
+
+/// The last word of the last line of `case.scf` that contains `label`.
+fn last(case: &str, label: &str) -> Option<String> {
+    let scf = std::fs::read_to_string(format!("{case}.scf")).ok()?;
+    let line = scf.lines().rev().find(|l| l.contains(label))?;
+    line.split_whitespace().last().map(str::to_string)
+}
+
+/// The band gap in eV from the last `:GAP` line of `case.scf`, as printed there.
+fn gap(case: &str) -> Option<String> {
+    let scf = std::fs::read_to_string(format!("{case}.scf")).ok()?;
+    let line = scf.lines().rev().find(|l| l.starts_with(":GAP"))?;
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let at = words.iter().position(|w| *w == "eV")?;
+    words.get(at.checked_sub(1)?).map(|w| (*w).to_string())
+}
+
+/// `wienx calculate CASE [-events FILE] [-init OPTIONS...] [-scf OPTIONS...]`: `wienx init` with its options,
+/// then `wienx scf` with its options, in the current directory.
+pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
+    let mut events = None;
+    let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    let mut target = 0;
+    let mut words = options.iter();
+    while let Some(word) = words.next() {
+        match (*word, target) {
+            ("-events", 0) => {
+                events = Some(
+                    *words
+                        .next()
+                        .ok_or_else(|| Error::Invalid("-events needs a file name".into()))?,
+                );
+            }
+            ("-init", 0) => target = 1,
+            ("-scf", 0 | 1) => target = 2,
+            (other, 0) => return Err(Error::Invalid(format!("unknown option {other} of calculate"))),
+            (other, 1) => for_init.push(other),
+            (other, _) => for_scf.push(other),
+        }
+    }
+    let mut record = Record::open(events)?;
+    let outcome = stages(case, &for_init, &for_scf, &mut record);
+    match &outcome {
+        Ok(end) => {
+            let result = match end {
+                End::Converged => "converged",
+                End::Stopped => "stopped",
+                End::EnergyNotConverged | End::ChargeNotConverged => "not_converged",
+            };
+            record.add(json!({ "event": "end", "result": result, "energy": last(case, ":ENE"),
+                "fermi_energy": last(case, ":FER"), "gap_ev": gap(case) }));
+        }
+        Err(e) => record.add(json!({ "event": "end", "result": "failed", "message": e.to_string() })),
+    }
+    outcome.map(|end| end == End::Converged)
+}
+
+fn stages(case: &str, for_init: &[&str], for_scf: &[&str], record: &mut Record) -> Result<End> {
+    record.add(json!({ "event": "stage", "stage": "init" }));
+    if !init::init(case, for_init)? {
+        return Err(Error::Invalid("the initialisation did not finish".into()));
+    }
+    record.add(json!({ "event": "stage", "stage": "scf" }));
+    // As run_lapw: the charge is tested only if -cc is given, the energy unless only -cc is given.
+    let charge_tested = for_scf.contains(&"-cc");
+    let energy_tested = for_scf.contains(&"-ec") || !charge_tested;
+    let mut report = |event: &Event| {
+        match event {
+        Event::Cycle { number, left } => record.add(json!({ "event": "cycle", "number": number, "left": left })),
+        Event::Started(step) => record.add(json!({ "event": "program", "name": step.name(), "state": "started" })),
+        Event::Finished(step, time) => record.add(
+            json!({ "event": "program", "name": step.name(), "state": "finished", "seconds": time.as_secs_f64() }),
+        ),
+        Event::Iteration(i) => record.add(json!({
+            "event": "iteration", "number": i.number, "energy": i.energy, "distance": i.distance,
+            "fermi_energy": last(case, ":FER"),
+            "energy_converged": energy_tested.then_some(i.energy_test.converged), "energy_change": i.energy_test.difference,
+            "charge_converged": charge_tested.then_some(i.charge_test.converged),
+            "seconds": i.times.iter().map(|(_, t)| t.as_secs_f64()).sum::<f64>(),
+        })),
+    }
+    };
+    Ok(programs::scf_reporting(case, for_scf, &mut report)?.end)
+}

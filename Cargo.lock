@@ -4639,6 +4639,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "wienx-atomic",
+ "wienx-jobs",
  "wienx-linear-algebra",
  "wienx-math",
  "wienx-project",
@@ -4660,18 +4661,7 @@ dependencies = [
 name = "wienx-cli"
 version = "0.1.0"
 dependencies = [
- "wienx-atomic",
- "wienx-core",
- "wienx-crystal",
- "wienx-density",
- "wienx-density-functional",
- "wienx-electronic-structure",
- "wienx-geometry",
- "wienx-init",
- "wienx-mixing",
- "wienx-potential",
- "wienx-scf",
- "wienx-symmetry",
+ "wienx-workflow",
 ]
 
 [[package]]
@@ -4713,6 +4703,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wienx-api",
+ "wienx-workflow",
 ]
 
 [[package]]
@@ -4761,6 +4752,18 @@ name = "wienx-init"
 version = "0.1.0"
 dependencies = [
  "wienx-core",
+]
+
+[[package]]
+name = "wienx-jobs"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "time",
+ "uuid",
 ]
 
 [[package]]
@@ -4848,6 +4851,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wienx-api",
+ "wienx-workflow",
 ]
 
 [[package]]
@@ -4870,6 +4874,25 @@ dependencies = [
  "wienx-crystal",
  "wienx-geometry",
  "wienx-math",
+]
+
+[[package]]
+name = "wienx-workflow"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "wienx-atomic",
+ "wienx-core",
+ "wienx-crystal",
+ "wienx-density",
+ "wienx-density-functional",
+ "wienx-electronic-structure",
+ "wienx-geometry",
+ "wienx-init",
+ "wienx-mixing",
+ "wienx-potential",
+ "wienx-scf",
+ "wienx-symmetry",
 ]
 
 [[package]]

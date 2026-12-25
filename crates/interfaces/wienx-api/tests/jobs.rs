@@ -1,0 +1,243 @@
+//! The job endpoints against the contract in `API_CONTRACTS.md`, with a stand-in for the engine (a shell
+//! script that records two iterations). The real engine behind the same endpoints is exercised by
+//! `tools/e2e/run.mjs` and by the tests of `wienx-cli`.
+
+use serde_json::{json, Value};
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
+use wienx_api::{App, Engine};
+
+const SCRIPT: &str = r#"#!/bin/sh
+events=$5
+echo "engine called with: $*"
+echo '{"event":"stage","stage":"init"}' >> "$events"
+echo '{"event":"stage","stage":"scf"}' >> "$events"
+echo '{"event":"cycle","number":1,"left":40}' >> "$events"
+case "$*" in *"-i 7"*) sleep 30;; esac
+echo '{"event":"iteration","number":1,"energy":"-10.5","distance":"0.1","energy_converged":false,"charge_converged":null}' >> "$events"
+echo '{"event":"iteration","number":2,"energy":"-10.6","distance":"0.01","energy_converged":true,"charge_converged":null}' >> "$events"
+echo ":ENE -10.6" > case.scf
+echo '{"event":"end","result":"converged","energy":"-10.6","fermi_energy":"0.3","gap_ev":"0.5"}' >> "$events"
+"#;
+
+struct Fixture {
+    app: App,
+    home: std::path::PathBuf,
+}
+
+impl Fixture {
+    fn new(name: &str, with_engine: bool) -> Self {
+        let home = std::env::temp_dir().join(format!("wienx-api-jobs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let script = home.join("engine.sh");
+        std::fs::write(&script, SCRIPT).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = with_engine.then(|| Engine {
+            program: script,
+            arguments: vec!["engine".into()],
+        });
+        Self {
+            app: App::open_with_engine(&home, engine).unwrap(),
+            home,
+        }
+    }
+    fn call(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
+        let r = self.app.handle(method, path, &body);
+        (r.status, r.body)
+    }
+    fn ok(&self, method: &str, path: &str, body: Value) -> Value {
+        let (status, body) = self.call(method, path, body);
+        assert!(status < 300, "{method} {path}: {status} {body}");
+        body
+    }
+    fn project(&self) -> String {
+        self.ok("POST", "/projects", json!({ "name": "Silicon" }))["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+    fn wait(&self, id: &str, state: &str) -> Value {
+        let start = Instant::now();
+        loop {
+            let answer = self.ok("GET", &format!("/jobs/{id}"), Value::Null);
+            if answer["job"]["state"] == state {
+                return answer;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "job stays {}",
+                answer["job"]["state"]
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.home);
+    }
+}
+
+fn silicon() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../validation/reference/si/si.struct");
+    std::fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn a_calculation_is_submitted_followed_and_removed() {
+    let f = Fixture::new("life", true);
+    let project = f.project();
+    assert_eq!(f.ok("GET", "/jobs", Value::Null), json!([]));
+    let settings =
+        json!({ "precision": 0, "kpoints": 100, "functional": "LDA", "energy_limit": "0.001", "max_iterations": 20 });
+    let (status, made) = f.call(
+        "POST",
+        "/jobs",
+        json!({ "project_id": project, "name": "first run", "struct_file": silicon(), "settings": settings }),
+    );
+    assert_eq!(status, 201, "{made}");
+    let id = made["job"]["id"].as_str().unwrap().to_string();
+    assert_eq!(made["job"]["project_id"], project);
+    assert_eq!(
+        made["job"]["init_options"],
+        json!(["-prec", "0", "-numk", "100", "-vxc", "LDA"])
+    );
+    assert_eq!(made["job"]["scf_options"], json!(["-ec", "0.001", "-i", "20"]));
+    let done = f.wait(&id, "completed");
+    assert_eq!(done["result"], "converged");
+    assert_eq!(
+        (&done["iterations"], &done["energy"], &done["distance"]),
+        (&json!(2), &json!("-10.6"), &json!("0.01"))
+    );
+    assert_eq!(done["iteration_records"].as_array().unwrap().len(), 2);
+    assert_eq!(done["iteration_records"][0]["energy"], "-10.5");
+    assert_eq!(done["end"]["gap_ev"], "0.5");
+    assert_eq!(done["stage"], "scf");
+    // the engine was called with the options, in the directory of the job
+    let log = f.ok("GET", &format!("/jobs/{id}/log"), Value::Null);
+    let expected = "engine called with: engine calculate case -events ../events.jsonl -init -prec 0 -numk 100 -vxc LDA -scf -ec 0.001 -i 20";
+    assert_eq!(log["text"].as_str().unwrap().trim(), expected);
+    let files = f.ok("GET", &format!("/jobs/{id}/files"), Value::Null);
+    let names: Vec<&str> = files
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["case.scf", "case.struct"]);
+    let file = f.ok("GET", &format!("/jobs/{id}/files/case.scf"), Value::Null);
+    assert_eq!(
+        (&file["text"], &file["truncated"], &file["size"]),
+        (&json!(":ENE -10.6\n"), &json!(false), &json!(11))
+    );
+    assert_eq!(f.call("GET", &format!("/jobs/{id}/files/nothing"), Value::Null).0, 404);
+    // lists: all jobs, and those of a project
+    assert_eq!(f.ok("GET", "/jobs", Value::Null).as_array().unwrap().len(), 1);
+    assert_eq!(
+        f.ok("GET", &format!("/projects/{project}/jobs"), Value::Null)[0]["job"]["id"],
+        id.as_str()
+    );
+    let other = f.project();
+    assert_eq!(f.ok("GET", &format!("/projects/{other}/jobs"), Value::Null), json!([]));
+    assert_eq!(f.call("GET", "/projects/nothing/jobs", Value::Null).0, 404);
+    // a finished job cannot be cancelled, but removed
+    assert_eq!(f.call("POST", &format!("/jobs/{id}/cancel"), Value::Null).0, 400);
+    assert_eq!(
+        f.ok("DELETE", &format!("/jobs/{id}"), Value::Null),
+        json!({ "deleted": true })
+    );
+    assert_eq!(f.call("GET", &format!("/jobs/{id}"), Value::Null).0, 404);
+    assert!(!f.home.join("jobs").join(&id).exists());
+}
+
+#[test]
+fn a_running_calculation_is_cancelled_and_the_next_one_starts() {
+    let f = Fixture::new("cancel", true);
+    let project = f.project();
+    let submit = |name: &str, iterations: u32| {
+        let body = json!({ "project_id": project, "name": name, "struct_file": silicon(), "settings": { "max_iterations": iterations } });
+        f.ok("POST", "/jobs", body)["job"]["id"].as_str().unwrap().to_string()
+    };
+    let slow = submit("slow", 7);
+    let next = submit("next", 5);
+    // the record of events follows the start of the process; read it until the first cycle is there
+    let start = Instant::now();
+    let running = loop {
+        let answer = f.wait(&slow, "running");
+        if answer["cycle"] == 1 {
+            break answer;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "no event arrives");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!((&running["stage"], &running["result"]), (&json!("scf"), &Value::Null));
+    assert_eq!(
+        f.ok("GET", &format!("/jobs/{next}"), Value::Null)["job"]["state"],
+        "queued"
+    );
+    assert_eq!(f.call("DELETE", &format!("/jobs/{slow}"), Value::Null).0, 400);
+    let cancelled = f.ok("POST", &format!("/jobs/{slow}/cancel"), Value::Null);
+    assert_eq!(cancelled["job"]["state"], "cancelled");
+    f.wait(&next, "completed");
+}
+
+#[test]
+fn requests_that_cannot_run_are_refused() {
+    let f = Fixture::new("refuse", true);
+    let project = f.project();
+    let body = |change: Value| {
+        let mut b = json!({ "project_id": project, "name": "x", "struct_file": silicon() });
+        for (k, v) in change.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let code = |b: Value| {
+        let (status, answer) = f.call("POST", "/jobs", b);
+        (status, answer["error"]["code"].as_str().unwrap_or("").to_string())
+    };
+    assert_eq!(
+        code(body(json!({ "project_id": "nothing" }))),
+        (404, "not_found".into())
+    );
+    assert_eq!(
+        code(body(json!({ "struct_file": "this is not a struct file" }))),
+        (422, "invalid_structure".into())
+    );
+    assert_eq!(code(body(json!({ "name": " " }))), (400, "bad_request".into()));
+    assert_eq!(
+        code(body(json!({ "settings": { "precision": 3 } }))),
+        (400, "bad_request".into())
+    );
+    assert_eq!(
+        code(body(json!({ "settings": { "functional": "HSE" } }))),
+        (400, "bad_request".into())
+    );
+    assert_eq!(
+        code(body(json!({ "settings": { "spin": true } }))),
+        (400, "bad_request".into())
+    );
+    assert_eq!(code(json!({ "name": "x" })), (400, "bad_request".into()));
+    assert_eq!(
+        f.ok("GET", "/jobs", Value::Null),
+        json!([]),
+        "a refused request leaves no job"
+    );
+    assert_eq!(f.call("GET", "/jobs/nothing", Value::Null).0, 404);
+    assert_eq!(f.call("PUT", "/jobs", Value::Null).0, 405);
+    // without an engine the jobs can be read but none is started
+    let bare = Fixture::new("bare", false);
+    let project = bare.project();
+    let (status, answer) = bare.call(
+        "POST",
+        "/jobs",
+        json!({ "project_id": project, "name": "x", "struct_file": silicon() }),
+    );
+    assert_eq!(
+        (status, answer["error"]["code"].as_str().unwrap()),
+        (503, "unavailable")
+    );
+    assert_eq!(bare.ok("GET", "/jobs", Value::Null), json!([]));
+}

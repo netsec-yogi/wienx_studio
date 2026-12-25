@@ -1,0 +1,195 @@
+//! Calculations as jobs: what the interface may ask for, turned into the options of the engine.
+//!
+//! Nothing is computed here. The request is checked, the settings become the command-line options of
+//! `wienx init` and `wienx scf`, and `wienx-jobs` runs the engine in a process of its own.
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use wienx_jobs::{Job, Manager, Progress, Request};
+
+/// Most text of a log or file that one answer carries.
+pub const TEXT_LIMIT: u64 = 256 << 10;
+
+/// The choices of a calculation that the interface offers. Everything else is as WIEN2k chooses it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalculationSettings {
+    /// The precision setting of the initialisation, 0 or 1 (default 1).
+    #[serde(default)]
+    pub precision: Option<u8>,
+    /// Number of k-points in the whole Brillouin zone; without it the mesh follows from the precision.
+    #[serde(default)]
+    pub kpoints: Option<u32>,
+    /// Exchange-correlation functional: `PBE` (default), `LDA` or `PBESOL`.
+    #[serde(default)]
+    pub functional: Option<String>,
+    /// RKmax, as a decimal number; without it the initialisation chooses.
+    #[serde(default)]
+    pub rkmax: Option<String>,
+    /// Limit of the energy test in Ry (default 0.0001).
+    #[serde(default)]
+    pub energy_limit: Option<String>,
+    /// Limit of the charge test in electrons; without it the charge is not tested.
+    #[serde(default)]
+    pub charge_limit: Option<String>,
+    /// Largest number of iterations (default 40).
+    #[serde(default)]
+    pub max_iterations: Option<u32>,
+}
+
+/// Body of `POST /jobs`.
+#[derive(Debug, Deserialize)]
+pub struct NewCalculation {
+    /// The project it belongs to.
+    pub project_id: String,
+    /// Name for the list of jobs.
+    pub name: String,
+    /// Text of the WIEN2k struct file.
+    pub struct_file: String,
+    /// The choices; all optional.
+    #[serde(default)]
+    pub settings: Option<CalculationSettings>,
+}
+
+/// A positive decimal number without exponent, at most 12 characters: what the options of the engine take.
+fn decimal(text: &str, what: &str) -> Result<String, String> {
+    let t = text.trim();
+    let digits = t.chars().filter(char::is_ascii_digit).count();
+    let well_formed = !t.is_empty()
+        && t.len() <= 12
+        && digits > 0
+        && t.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && t.matches('.').count() <= 1;
+    if well_formed && t.parse::<f64>().is_ok_and(|v| v > 0.0) {
+        Ok(t.to_string())
+    } else {
+        Err(format!(
+            "{what} must be a positive decimal number such as 0.0001, got '{text}'"
+        ))
+    }
+}
+
+/// The options of `wienx init` and of `wienx scf` for these settings.
+///
+/// # Errors
+/// A message for the first setting that is out of range.
+pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, Vec<String>), String> {
+    let (mut init, mut scf) = (Vec::new(), Vec::new());
+    let Some(s) = settings else { return Ok((init, scf)) };
+    let add = |list: &mut Vec<String>, name: &str, value: String| list.extend([name.to_string(), value]);
+    match s.precision {
+        None => {}
+        Some(p @ (0 | 1)) => add(&mut init, "-prec", p.to_string()),
+        Some(p) => return Err(format!("precision {p} is not available; use 0 or 1")),
+    }
+    match s.kpoints {
+        None => {}
+        Some(k @ 1..=1_000_000) => add(&mut init, "-numk", k.to_string()),
+        Some(k) => return Err(format!("the number of k-points must be between 1 and 1000000, got {k}")),
+    }
+    match s.functional.as_deref() {
+        None => {}
+        Some(name @ ("PBE" | "LDA" | "PBESOL")) => add(&mut init, "-vxc", name.to_string()),
+        Some(other) => return Err(format!("functional '{other}' is not available; use PBE, LDA or PBESOL")),
+    }
+    if let Some(r) = &s.rkmax {
+        let value = decimal(r, "RKmax")?;
+        if !value.parse::<f64>().is_ok_and(|v| (2.0..=12.0).contains(&v)) {
+            return Err(format!("RKmax must be between 2 and 12, got {value}"));
+        }
+        add(&mut init, "-rkmax", value);
+    }
+    if let Some(e) = &s.energy_limit {
+        add(&mut scf, "-ec", decimal(e, "the energy limit")?);
+    }
+    if let Some(c) = &s.charge_limit {
+        add(&mut scf, "-cc", decimal(c, "the charge limit")?);
+    }
+    match s.max_iterations {
+        None => {}
+        Some(i @ 1..=500) => add(&mut scf, "-i", i.to_string()),
+        Some(i) => return Err(format!("the number of iterations must be between 1 and 500, got {i}")),
+    }
+    Ok((init, scf))
+}
+
+/// The request for the job manager.
+///
+/// # Errors
+/// As [`options`].
+pub fn request(new: NewCalculation, threads: Option<u32>) -> Result<Request, String> {
+    let (init_options, scf_options) = options(new.settings.as_ref())?;
+    Ok(Request {
+        project_id: new.project_id,
+        name: new.name,
+        struct_file: new.struct_file,
+        init_options,
+        scf_options,
+        threads,
+    })
+}
+
+/// A job for the list: its manifest and the short form of its progress.
+pub fn summary(job: &Job, progress: &Progress) -> Value {
+    let last = progress.iterations.last();
+    let field = |key: &str| last.and_then(|i| i.get(key)).cloned().unwrap_or(Value::Null);
+    json!({
+        "job": job,
+        "stage": progress.stage,
+        "program": progress.program,
+        "cycle": progress.cycle,
+        "iterations": progress.iterations.len(),
+        "energy": field("energy"),
+        "distance": field("distance"),
+        "result": progress.end.as_ref().and_then(|e| e.get("result")).cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// All jobs, newest first, optionally those of one project.
+pub fn list(manager: &Manager, project: Option<&str>) -> Vec<Value> {
+    manager
+        .list()
+        .iter()
+        .filter(|j| project.is_none_or(|p| j.project_id == p))
+        .map(|j| summary(j, &manager.progress(&j.id).unwrap_or_default()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(body: Value) -> CalculationSettings {
+        serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn settings_become_the_options_of_the_engine() {
+        assert_eq!(options(None).unwrap(), (vec![], vec![]));
+        let s = settings(
+            json!({ "precision": 0, "kpoints": 200, "functional": "LDA", "rkmax": "6.5",
+            "energy_limit": "0.00001", "charge_limit": "0.001", "max_iterations": 30 }),
+        );
+        let (init, scf) = options(Some(&s)).unwrap();
+        assert_eq!(init, ["-prec", "0", "-numk", "200", "-vxc", "LDA", "-rkmax", "6.5"]);
+        assert_eq!(scf, ["-ec", "0.00001", "-cc", "0.001", "-i", "30"]);
+    }
+
+    #[test]
+    fn settings_out_of_range_are_refused() {
+        for bad in [
+            json!({ "precision": 2 }),
+            json!({ "kpoints": 0 }),
+            json!({ "functional": "B3LYP" }),
+            json!({ "rkmax": "20" }),
+            json!({ "rkmax": "7; rm -rf" }),
+            json!({ "energy_limit": "-0.1" }),
+            json!({ "energy_limit": "1e-4" }),
+            json!({ "charge_limit": "0" }),
+            json!({ "max_iterations": 0 }),
+        ] {
+            assert!(options(Some(&settings(bad.clone()))).is_err(), "{bad}");
+        }
+        assert!(serde_json::from_value::<CalculationSettings>(json!({ "spin": true })).is_err());
+    }
+}

@@ -174,9 +174,25 @@ fn logging(data: &std::path::Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+/// The engine of calculations is this program itself, started again with `engine` as its first word: every
+/// calculation then runs in a process of its own.
+fn engine() -> Option<wienx_api::Engine> {
+    std::env::current_exe().ok().map(|program| wienx_api::Engine {
+        program,
+        arguments: vec!["engine".into()],
+    })
+}
+
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "engine") {
+        return wienx_workflow::run(&args[1..]);
+    }
+    serve(args)
+}
+
+#[tokio::main]
+async fn serve(args: Vec<String>) -> ExitCode {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
@@ -188,7 +204,7 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let app = match App::open(&o.data)
+    let app = match App::open_with_engine(&o.data, engine())
         .map_err(|e| e.to_string())
         .and_then(|app| logging(&o.data).map(|()| app))
     {

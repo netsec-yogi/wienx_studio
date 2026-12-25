@@ -6,6 +6,7 @@
 //! same and no scientific logic lives in either.
 
 mod features;
+mod jobs;
 mod verification;
 
 use serde::Deserialize;
@@ -18,6 +19,7 @@ use wienx_structure::{cif, edit, symmetry, validate, wien2k, CellParameters, Lat
 
 pub use features::{Feature, FEATURES};
 pub use verification::{run as run_verification, Test, Verification};
+pub use wienx_jobs::Engine;
 
 /// Version of the application.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -64,6 +66,17 @@ impl From<wienx_project::Error> for Failure {
             E::NotFound(_) => Self::new(404, "not_found", e.to_string()),
             E::Invalid(_) => Self::bad(e.to_string()),
             E::Damaged(_) | E::Io { .. } | E::Database(_) => Self::new(500, "storage", e.to_string()),
+        }
+    }
+}
+
+impl From<wienx_jobs::Error> for Failure {
+    fn from(e: wienx_jobs::Error) -> Self {
+        use wienx_jobs::Error as E;
+        match &e {
+            E::NotFound(_) => Self::new(404, "not_found", e.to_string()),
+            E::Invalid(_) => Self::bad(e.to_string()),
+            E::Io { .. } => Self::new(500, "storage", e.to_string()),
         }
     }
 }
@@ -149,9 +162,14 @@ fn checked(structure: &Structure) -> Result<Value, Failure> {
 #[derive(Debug)]
 pub struct App {
     store: Store,
+    jobs: wienx_jobs::Manager,
     monitor: Monitor,
     verification: Mutex<Option<Verification>>,
 }
+
+/// Calculations that run at the same time. One: a calculation uses all the threads it is given, and the
+/// resources of a single machine are not shared out between jobs yet.
+pub const CONCURRENT_JOBS: usize = 1;
 
 impl App {
     /// Open the application on a data directory, creating it if needed.
@@ -159,8 +177,23 @@ impl App {
     /// # Errors
     /// If the directory or its database cannot be used.
     pub fn open(home: &Path) -> wienx_project::Result<Self> {
+        Self::open_with_engine(home, None)
+    }
+
+    /// As [`App::open`], with the program that runs calculations. Without one, jobs can be read but not
+    /// started. Jobs that an earlier run left unfinished are recorded as interrupted.
+    ///
+    /// # Errors
+    /// If the directory, its database or its jobs cannot be used.
+    pub fn open_with_engine(home: &Path, engine: Option<Engine>) -> wienx_project::Result<Self> {
+        let store = Store::open(home)?;
+        let jobs = wienx_jobs::Manager::open(&home.join("jobs"), engine, CONCURRENT_JOBS).map_err(|e| match e {
+            wienx_jobs::Error::Io { what, source } => wienx_project::Error::Io { path: what, source },
+            other => wienx_project::Error::Invalid(other.to_string()),
+        })?;
         Ok(Self {
-            store: Store::open(home)?,
+            store,
+            jobs,
             monitor: Monitor::new(),
             verification: Mutex::new(None),
         })
@@ -357,9 +390,79 @@ impl App {
                     Err(e) => Err(Failure::bad(e.to_string())),
                 }
             }
+            ("GET", ["jobs"]) => ok(&jobs::list(&self.jobs, None)),
+            ("GET", ["projects", id, "jobs"]) => {
+                self.store.get(id)?;
+                ok(&jobs::list(&self.jobs, Some(id)))
+            }
+            ("POST", ["jobs"]) => {
+                let new: jobs::NewCalculation = parse(body, "calculation request")?;
+                self.store.get(&new.project_id)?;
+                if !self.jobs.has_engine() {
+                    return Err(Failure::new(
+                        503,
+                        "unavailable",
+                        "this installation has no engine to run calculations",
+                    ));
+                }
+                if new.struct_file.len() > IMPORT_LIMIT {
+                    return Err(Failure::bad(format!(
+                        "the struct file has {} bytes; the limit is {IMPORT_LIMIT}",
+                        new.struct_file.len()
+                    )));
+                }
+                // The engine reads the file again; this only refuses at once what is not a struct file.
+                if let Err(e) = wien2k::read_struct(&new.struct_file) {
+                    return Err(Failure::new(
+                        422,
+                        "invalid_structure",
+                        format!("the struct file cannot be used: {e}"),
+                    ));
+                }
+                let threads = self.store.settings()?.thread_budget;
+                let request = jobs::request(new, threads).map_err(Failure::bad)?;
+                let job = self.jobs.submit(&request)?;
+                tracing::info!(id = %job.id, project = %job.project_id, "calculation submitted");
+                Ok((201, jobs::summary(&job, &self.jobs.progress(&job.id)?)))
+            }
+            ("GET", ["jobs", id]) => {
+                let (job, progress) = (self.jobs.get(id)?, self.jobs.progress(id)?);
+                let mut answer = jobs::summary(&job, &progress);
+                answer["iteration_records"] = to_json(&progress.iterations)?;
+                answer["end"] = to_json(&progress.end)?;
+                Ok((200, answer))
+            }
+            ("POST", ["jobs", id, "cancel"]) => {
+                let job = self.jobs.cancel(id)?;
+                tracing::info!(id, "calculation cancelled");
+                ok(&jobs::summary(&job, &self.jobs.progress(id)?))
+            }
+            ("DELETE", ["jobs", id]) => {
+                self.jobs.delete(id)?;
+                tracing::info!(id, "job deleted");
+                ok(&json!({ "deleted": true }))
+            }
+            ("GET", ["jobs", id, "log"]) => ok(&json!({ "text": self.jobs.log(id, jobs::TEXT_LIMIT)? })),
+            ("GET", ["jobs", id, "files"]) => ok(&self.jobs.files(id)?),
+            ("GET", ["jobs", id, "files", name]) => {
+                let size = self
+                    .jobs
+                    .files(id)?
+                    .iter()
+                    .find(|f| f.name == *name)
+                    .map_or(0, |f| f.size);
+                let text = self.jobs.file(id, name, jobs::TEXT_LIMIT)?;
+                ok(&json!({ "name": name, "size": size, "truncated": size > jobs::TEXT_LIMIT, "text": text }))
+            }
             (
                 _,
-                ["system", ..] | ["features"] | ["elements"] | ["settings"] | ["projects", ..] | ["structures", ..],
+                ["system", ..]
+                | ["features"]
+                | ["elements"]
+                | ["settings"]
+                | ["projects", ..]
+                | ["structures", ..]
+                | ["jobs", ..],
             ) => Err(Failure::new(
                 405,
                 "bad_request",

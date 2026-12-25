@@ -1,0 +1,260 @@
+//! The job manager with a stand-in for the engine: a shell script that behaves as the options of the
+//! cycle tell it. No physics is involved; what is tested is the life of a job.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use wienx_jobs::{Engine, Manager, Request, State};
+
+/// Called as `engine calculate case -events FILE -init ... -scf WHAT`: writes two iterations and ends as
+/// `WHAT` says (`ok`, `unconverged`, `fail`, `slow`).
+const SCRIPT: &str = r#"#!/bin/sh
+events=$4
+what=$(echo "$@" | sed 's/.*-scf //')
+echo "started in $(pwd) with $OMP_NUM_THREADS threads"
+test -s case.struct || { echo "no struct file" >&2; exit 2; }
+echo '{"event":"stage","stage":"init"}' >> "$events"
+echo '{"event":"stage","stage":"scf"}' >> "$events"
+echo '{"event":"cycle","number":1,"left":2}' >> "$events"
+echo '{"event":"program","name":"lapw0","state":"started"}' >> "$events"
+case "$what" in slow) sleep 30;; esac
+echo '{"event":"program","name":"lapw0","state":"finished","seconds":0.1}' >> "$events"
+echo '{"event":"iteration","number":1,"energy":"-1.5","distance":"0.1"}' >> "$events"
+echo '{"event":"iteration","number":2,"energy":"-1.6","distance":"0.01"}' >> "$events"
+echo "result" > case.scf
+case "$what" in
+  fail) echo '{"event":"end","result":"failed","message":"the sphere is too large"}' >> "$events"; echo "error line" >&2; exit 2;;
+  crash) echo "something broke" >&2; exit 3;;
+  unconverged) echo '{"event":"end","result":"not_converged","energy":"-1.6"}' >> "$events"; exit 1;;
+  *) echo '{"event":"end","result":"converged","energy":"-1.6"}' >> "$events"; exit 0;;
+esac
+"#;
+
+struct Fixture {
+    dir: PathBuf,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("wienx-jobs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("engine.sh");
+        std::fs::write(&script, SCRIPT).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self { dir }
+    }
+    fn manager(&self, limit: usize) -> Manager {
+        let engine = Engine {
+            program: self.dir.join("engine.sh"),
+            arguments: Vec::new(),
+        };
+        Manager::open(&self.dir.join("jobs"), Some(engine), limit).unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn request(name: &str, what: &str) -> Request {
+    Request {
+        project_id: "p1".into(),
+        name: name.into(),
+        struct_file: "a struct file\n".into(),
+        init_options: vec!["-numk".into(), "10".into()],
+        scf_options: vec![what.into()],
+        threads: Some(3),
+    }
+}
+
+fn wait(manager: &Manager, id: &str, wanted: impl Fn(State) -> bool) -> State {
+    let start = Instant::now();
+    loop {
+        let state = manager.get(id).unwrap().state;
+        if wanted(state) {
+            return state;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "job {id} stays {state:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn alive(pid: u32) -> bool {
+    // a process that was killed and not yet collected is a zombie: state Z in its stat line
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => !stat.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'),
+        Err(_) => false,
+    }
+}
+
+#[test]
+fn a_job_runs_in_its_own_directory_and_its_record_is_read() {
+    let f = Fixture::new("run");
+    let m = f.manager(1);
+    let job = m.submit(&request("first", "ok")).unwrap();
+    assert_eq!(wait(&m, &job.id, State::is_final), State::Completed);
+    let done = m.get(&job.id).unwrap();
+    assert_eq!((done.exit_code, done.pid, done.message.as_str()), (Some(0), None, ""));
+    assert!(done.started_at.is_some() && done.finished_at.is_some());
+    let p = m.progress(&job.id).unwrap();
+    assert_eq!(
+        (p.stage.as_deref(), p.cycle, p.program, p.iterations.len()),
+        (Some("scf"), Some(1), None, 2)
+    );
+    assert_eq!(p.iterations[1]["energy"], "-1.6");
+    assert_eq!(p.end.unwrap()["result"], "converged");
+    let log = m.log(&job.id, 10_000).unwrap();
+    let case = m.case_dir(&job.id).unwrap();
+    assert!(
+        log.contains(&format!(
+            "started in {} with 3 threads",
+            case.canonicalize().unwrap().display()
+        )),
+        "{log}"
+    );
+    let names: Vec<String> = m.files(&job.id).unwrap().into_iter().map(|e| e.name).collect();
+    assert_eq!(names, ["case.scf", "case.struct"]);
+    assert_eq!(m.file(&job.id, "case.struct", 100).unwrap(), "a struct file\n");
+    assert!(m.file(&job.id, "../job.json", 100).is_err());
+    assert!(m.file(&job.id, "missing", 100).is_err());
+    // the manifest on disk is what another start of the application reads
+    drop(m);
+    let again = f.manager(1);
+    assert_eq!(again.get(&job.id).unwrap().state, State::Completed);
+    assert_eq!(again.list().len(), 1);
+    again.delete(&job.id).unwrap();
+    assert!(again.get(&job.id).is_err() && !Path::new(&case).exists());
+}
+
+#[test]
+fn the_end_of_the_engine_decides_the_state() {
+    let f = Fixture::new("ends");
+    let m = f.manager(4);
+    let unconverged = m.submit(&request("a", "unconverged")).unwrap();
+    let failed = m.submit(&request("b", "fail")).unwrap();
+    let crashed = m.submit(&request("c", "crash")).unwrap();
+    assert_eq!(wait(&m, &unconverged.id, State::is_final), State::Completed);
+    assert_eq!(m.get(&unconverged.id).unwrap().exit_code, Some(1));
+    assert_eq!(
+        m.progress(&unconverged.id).unwrap().end.unwrap()["result"],
+        "not_converged"
+    );
+    assert_eq!(wait(&m, &failed.id, State::is_final), State::Failed);
+    assert_eq!(m.get(&failed.id).unwrap().message, "the sphere is too large");
+    assert_eq!(wait(&m, &crashed.id, State::is_final), State::Failed);
+    let crashed = m.get(&crashed.id).unwrap();
+    assert_eq!(
+        (crashed.message.as_str(), crashed.exit_code),
+        ("something broke", Some(3))
+    );
+}
+
+#[test]
+fn jobs_wait_for_a_free_place_and_can_be_cancelled() {
+    let f = Fixture::new("queue");
+    let m = f.manager(1);
+    let slow = m.submit(&request("slow", "slow")).unwrap();
+    let second = m.submit(&request("second", "ok")).unwrap();
+    let third = m.submit(&request("third", "ok")).unwrap();
+    assert_eq!(wait(&m, &slow.id, |s| s == State::Running), State::Running);
+    assert_eq!(m.get(&second.id).unwrap().state, State::Queued);
+    assert_eq!(
+        m.progress(&slow.id).unwrap().program.as_deref().unwrap_or("lapw0"),
+        "lapw0"
+    );
+    assert!(m.delete(&slow.id).is_err(), "a running job must not be deleted");
+    // a queued job leaves the queue without ever running
+    assert_eq!(m.cancel(&third.id).unwrap().state, State::Cancelled);
+    assert!(m.get(&third.id).unwrap().started_at.is_none());
+    // a running job: its process ends, and the next one starts
+    let pid = m.get(&slow.id).unwrap().pid.unwrap();
+    assert_eq!(m.cancel(&slow.id).unwrap().state, State::Cancelled);
+    assert!(!alive(pid));
+    assert!(m.cancel(&slow.id).is_err(), "a job that has ended cannot be cancelled");
+    assert_eq!(wait(&m, &second.id, State::is_final), State::Completed);
+    assert!(
+        m.files(&slow.id).unwrap().iter().any(|e| e.name == "case.struct"),
+        "the files of a cancelled job stay"
+    );
+    let names: Vec<String> = m.list().into_iter().map(|j| j.name).collect();
+    assert_eq!(names, ["third", "second", "slow"]);
+}
+
+#[test]
+fn jobs_do_not_outlive_the_application() {
+    let f = Fixture::new("close");
+    let m = f.manager(1);
+    let running = m.submit(&request("running", "slow")).unwrap();
+    let queued = m.submit(&request("queued", "ok")).unwrap();
+    wait(&m, &running.id, |s| s == State::Running);
+    let pid = m.get(&running.id).unwrap().pid.unwrap();
+    drop(m);
+    assert!(!alive(pid));
+    let m = f.manager(1);
+    for id in [&running.id, &queued.id] {
+        let job = m.get(id).unwrap();
+        assert_eq!(job.state, State::Interrupted);
+        assert!(job.message.contains("the application ended"));
+    }
+    // nothing starts by itself after a restart
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(m.get(&queued.id).unwrap().state, State::Interrupted);
+}
+
+#[test]
+fn a_manifest_left_as_running_is_recorded_as_interrupted() {
+    let f = Fixture::new("orphan");
+    let m = f.manager(1);
+    let job = m.submit(&request("left", "ok")).unwrap();
+    wait(&m, &job.id, State::is_final);
+    drop(m);
+    // as after a power failure: the manifest says running, the process is gone
+    let manifest = f.dir.join("jobs").join(&job.id).join("job.json");
+    let text = std::fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("\"completed\"", "\"running\"");
+    std::fs::write(&manifest, text.replace("\"pid\": null", "\"pid\": 4194000")).unwrap();
+    let m = f.manager(1);
+    assert_eq!(m.get(&job.id).unwrap().state, State::Interrupted);
+    assert_eq!(m.get(&job.id).unwrap().pid, None);
+}
+
+#[test]
+fn requests_are_checked_and_nothing_runs_without_an_engine() {
+    let f = Fixture::new("checks");
+    let m = f.manager(1);
+    assert!(m.submit(&request("  ", "ok")).is_err());
+    assert!(m
+        .submit(&Request {
+            struct_file: " \n".into(),
+            ..request("x", "ok")
+        })
+        .is_err());
+    assert!(m
+        .submit(&Request {
+            threads: Some(0),
+            ..request("x", "ok")
+        })
+        .is_err());
+    assert!(m.get("nothing").is_err() && m.cancel("nothing").is_err() && m.delete("nothing").is_err());
+    assert!(m.list().is_empty());
+    let without = Manager::open(&f.dir.join("other"), None, 1).unwrap();
+    assert!(!without.has_engine());
+    assert!(without
+        .submit(&request("x", "ok"))
+        .unwrap_err()
+        .to_string()
+        .contains("no engine"));
+    // an engine that cannot be started fails the job with the reason
+    let missing = Engine {
+        program: f.dir.join("not-there"),
+        arguments: Vec::new(),
+    };
+    let broken = Manager::open(&f.dir.join("broken"), Some(missing), 1).unwrap();
+    let job = broken.submit(&request("x", "ok")).unwrap();
+    assert_eq!(job.state, State::Failed);
+    assert!(job.message.contains("not-there"), "{}", job.message);
+}

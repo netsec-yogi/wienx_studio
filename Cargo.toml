@@ -20,6 +20,8 @@ wienx-faer = { path = "crates/numerical/wienx-faer" }
 wienx-fft = { path = "crates/numerical/wienx-fft" }
 wienx-resource = { path = "crates/runtime/wienx-resource" }
 wienx-project = { path = "crates/application/wienx-project" }
+wienx-workflow = { path = "crates/application/wienx-workflow" }
+wienx-jobs = { path = "crates/application/wienx-jobs" }
 wienx-api = { path = "crates/interfaces/wienx-api" }
 tracing = "0.1"
 wienx-core = { path = "crates/core/wienx-core" }

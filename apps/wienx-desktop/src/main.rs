@@ -66,9 +66,22 @@ fn logging(data: &std::path::Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// The engine of calculations is this program itself, started again with `engine` as its first word: every
+/// calculation then runs in a process of its own.
+fn engine() -> Option<wienx_api::Engine> {
+    std::env::current_exe().ok().map(|program| wienx_api::Engine {
+        program,
+        arguments: vec!["engine".into()],
+    })
+}
+
 fn main() -> std::process::ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "engine") {
+        return wienx_workflow::run(&args[1..]);
+    }
     let home = App::default_home();
-    let app = match App::open(&home)
+    let app = match App::open_with_engine(&home, engine())
         .map_err(|e| e.to_string())
         .and_then(|app| logging(&home).map(|()| app))
     {

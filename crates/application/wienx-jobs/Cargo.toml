@@ -1,0 +1,17 @@
+[package]
+name = "wienx-jobs"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Calculation jobs of WienX: one directory and one process per calculation, queue, record of events"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rustix = { version = "1", features = ["process"] }
+time = { version = "0.3", features = ["formatting"] }
+uuid = { version = "1", features = ["v4"] }
