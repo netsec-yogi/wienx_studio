@@ -107,8 +107,10 @@ export const JOB: JobDetail = {
     threads: null,
     pid: null,
     exit_code: 0,
+    continued: 0,
   },
   elapsed_seconds: 30,
+  can_continue: false,
   stage: "scf",
   program: null,
   cycle: 2,
@@ -207,12 +209,14 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
           state: "running",
           finished_at: null,
           exit_code: null,
+          continued: 0,
           from_structure: request.struct_file === undefined,
           find_symmetry: request.settings?.find_symmetry ?? request.struct_file === undefined,
           symmetry_tolerance: request.settings?.symmetry_tolerance ?? null,
           set_radii: request.struct_file === undefined || request.settings?.set_radii === true,
         },
         elapsed_seconds: 1,
+        can_continue: false,
         stage: "init",
         cycle: null,
         iterations: 0,
@@ -238,6 +242,14 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       if (method === "GET" && rest === "/files/case.scf") return json(200, { name: "case.scf", size: 2048, truncated: false, text: ":ENE  : -1160.14339288\n" });
       if (method === "POST" && rest === "/cancel") {
         found.job = { ...found.job, state: "cancelled" };
+        found.can_continue = true;
+        return json(200, found);
+      }
+      if (method === "POST" && rest === "/continue") {
+        if (!found.can_continue) return json(400, { error: { code: "bad_request", message: "the job ran to its end; there is nothing to continue", details: null } });
+        found.job = { ...found.job, state: "queued", message: "", finished_at: null, exit_code: null, continued: found.job.continued + 1 };
+        found.can_continue = false;
+        found.result = null;
         return json(200, found);
       }
       if (method === "DELETE" && rest === "") {

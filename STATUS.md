@@ -24,9 +24,9 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 288 passed, 0 failed (2026-12-25, with sgroup, calculations from the structure of a project and exact positions) |
-| `npm test` (frontend unit tests) | 62 passed, 0 failed (2026-12-25) |
-| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 12 steps passed (2026-12-25; two of them silicon calculations in the real engine, one from a struct file and one from the structure of a project) |
+| `cargo test --workspace` | 290 passed, 0 failed (2026-12-25, with continuing of calculations) |
+| `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 13 steps passed (2026-12-25; three of them silicon calculations in the real engine, one cancelled and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
@@ -290,9 +290,33 @@ without symmetry, 7 in which the original fails.
     browser: the engine computes the face-centred cell with one atom, 7 iterations, −1159.95500608 Ry, equal
     to the command line. A structure that `sgroup` refuses ends the job with its message.
   - **Limits:** `sgroup` needs positions and cell parameters exact to 0.00001 as in WIEN2k, unless the
-    choice for rounded positions is taken (see the paragraph on `sgroup`); one job at a time; cancel ends the process and nothing can be continued; no
+    choice for rounded positions is taken (see the paragraph on `sgroup`); one job at a time; cancel ends the process at once (it can be continued, see below); no
     resource figures per job; the LDA and PBEsol paths were validated program by program (lapw0), not as whole
     cycles against WIEN2k; the desktop program was not started with a job (only the server was).
+- **Continuing a calculation** (`wienx calculate … -continue`, `POST /jobs/{id}/continue`, button "Continue"
+  on the page of a job; D-035): a job that was cancelled, interrupted by the end of the application, stopped
+  by an error, or that used its iterations without converging goes on in its own directory. As `run_lapw`
+  started again: an initialisation that had finished is kept (the file `.initialised` says so; else all is
+  done again from `case.struct_given`), the cycle starts from the last `case.clmsum` with a new history of the
+  mixer, `case.scf`, the record of events and the log are continued. Files that carry the state
+  (`case.clmsum`, `case.in1`, the outputs of the programs) are written beside and renamed, so that a process
+  killed while writing leaves the earlier file.
+  - **Checked:** against WIEN2k (`RESTART=3 SCHEME=MSR1 validation/scf_alone.sh`): stopped after 3 iterations
+    and started again, Si takes 13 iterations in both with `:ENE`, `:DIS`, `:MIX`, `:FER` equal as printed in
+    every one; GaAs 15 in both, `:ENE` within 1e-8 Ry, `:FER` within 9e-10 Ry, `:DIS` and `:MIX` equal.
+    Against itself (`validation/validate_continue.py`): the process killed with SIGKILL at three steps of the
+    initialisation, in `lapw0`, `lapw1`, `lapw2`, `lcore` and `mixer` of the first iterations, and twice in
+    one calculation; each of the 9 runs, for Si and for GaAs, converges, to within
+    4.7e-7 Ry (Si) and 8e-8 Ry (GaAs) of the uninterrupted energy (limit of the test 1e-5 Ry); after a kill
+    in the initialisation `case.scf` is the same but for its labels; no half-written file is left.
+    End-to-end step 12 cancels a running silicon job and continues it with the button: converged, one
+    initialisation, iterations numbered on, the energy of the uninterrupted job.
+    Job manager and API with a stand-in engine (2 + 1 tests), interface with a test backend (1 test).
+  - **Limits:** a stop costs iterations, because the mixer starts anew (Si: 9 uninterrupted, up to 11 with
+    stops); the settings of a continued job cannot be changed; a job that fails for a reason that is still
+    there fails again; the run time shown is that since the job was continued; a process killed in the
+    instant in which a block is appended to `case.scf` can leave half a block there (not seen in the tests,
+    not excluded); no pause and no graceful stop (cancel kills).
 - **Space group and conventional cell** (`wienx sgroup CASE [-tol T]`, crate `wienx-sgroup`): the program
   `sgroup` as `x sgroup` uses it. From a struct file it finds the true translations, the Bravais lattice
   (Niggli reduction, the 44 cases of International Tables), the operations, the point group and the space
@@ -367,5 +391,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; restart of interrupted jobs; the six materials of the roadmap
+`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; graceful stop and several jobs at a time; the six materials of the roadmap
 (Fe needs spin polarization); `lapw1` with k-points in parallel.

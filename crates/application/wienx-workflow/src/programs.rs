@@ -66,8 +66,17 @@ impl<'a> Flags<'a> {
     }
 }
 
-fn write(case: &str, extension: &str, text: &str) -> Result<()> {
-    Ok(std::fs::write(format!("{case}.{extension}"), text)?)
+/// Writes a file of the case so that it is either the old or the new one, never a part: the text goes to a
+/// file beside it, which then takes its place. A calculation that is ended while it writes can be continued.
+pub(crate) fn write(case: &str, extension: &str, text: &str) -> Result<()> {
+    replace(&format!("{case}.{extension}"), text.as_bytes())
+}
+
+/// As [`write`], for any path.
+pub(crate) fn replace(path: &str, bytes: &[u8]) -> Result<()> {
+    let beside = format!("{path}.writing");
+    std::fs::write(&beside, bytes)?;
+    Ok(std::fs::rename(&beside, path)?)
 }
 
 /// `nn`. Returns false if the equivalent atoms had to be regrouped.

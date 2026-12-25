@@ -291,12 +291,16 @@ export interface Job {
   threads: number | null;
   pid: number | null;
   exit_code: number | null;
+  /** How many times the job was continued after it had ended before its time. */
+  continued: number;
 }
 
 export interface JobSummary {
   job: Job;
   /** Run time of the process, measured by the backend; null if it never started. */
   elapsed_seconds: number | null;
+  /** Whether the calculation ended before its time, or without converging, and can go on from what it left. */
+  can_continue: boolean;
   stage: "init" | "scf" | null;
   /** Program of the cycle that runs now. */
   program: string | null;

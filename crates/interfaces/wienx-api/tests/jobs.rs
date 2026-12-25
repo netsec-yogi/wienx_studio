@@ -13,7 +13,7 @@ echo "engine called with: $*"
 echo '{"event":"stage","stage":"init"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
 echo '{"event":"cycle","number":1,"left":40}' >> "$events"
-case "$*" in *"-i 7"*) sleep 30;; esac
+case "$*" in *" -continue "*) echo '{"event":"continued","iterations_before":0,"initialisation":"kept"}' >> "$events";; *"-i 7"*) sleep 30;; esac
 echo '{"event":"iteration","number":1,"energy":"-10.5","distance":"0.1","energy_converged":false,"charge_converged":null}' >> "$events"
 echo '{"event":"iteration","number":2,"energy":"-10.6","distance":"0.01","energy_converged":true,"charge_converged":null}' >> "$events"
 echo ":ENE -10.6" > case.scf
@@ -186,6 +186,27 @@ fn a_running_calculation_is_cancelled_and_the_next_one_starts() {
     let cancelled = f.ok("POST", &format!("/jobs/{slow}/cancel"), Value::Null);
     assert_eq!(cancelled["job"]["state"], "cancelled");
     f.wait(&next, "completed");
+    // what was cancelled can go on; what converged cannot, and neither can what is not there
+    assert_eq!(cancelled["can_continue"], true);
+    let again = f.ok("POST", &format!("/jobs/{slow}/continue"), Value::Null);
+    assert_eq!(
+        (&again["job"]["continued"], &again["job"]["finished_at"]),
+        (&json!(1), &Value::Null)
+    );
+    let done = f.wait(&slow, "completed");
+    assert_eq!(
+        (&done["result"], &done["iterations"], &done["can_continue"]),
+        (&json!("converged"), &json!(2), &json!(false))
+    );
+    let log = f.ok("GET", &format!("/jobs/{slow}/log"), Value::Null);
+    let lines: Vec<&str> = log["text"].as_str().unwrap().lines().collect();
+    assert_eq!(lines.len(), 2, "the log of the first run is kept: {lines:?}");
+    assert!(
+        lines[1].contains("-events ../events.jsonl -continue -init"),
+        "{lines:?}"
+    );
+    assert_eq!(f.call("POST", &format!("/jobs/{slow}/continue"), Value::Null).0, 400);
+    assert_eq!(f.call("POST", "/jobs/nothing/continue", Value::Null).0, 404);
     // sphere radii on request: one more word for the engine
     let body =
         json!({ "project_id": project, "name": "radii", "struct_file": silicon(), "settings": { "set_radii": true } });

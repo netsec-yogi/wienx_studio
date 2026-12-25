@@ -55,8 +55,15 @@ fn gap(case: &str) -> Option<String> {
 /// first the struct file that `wienx sgroup` writes (conventional cell, equivalent atoms), with `-setrmt` the
 /// sphere radii as `wienx setrmt` chooses them (the file given is kept as `CASE.struct_given`), then
 /// `wienx init` with its options, then `wienx scf` with its options, in the current directory.
+///
+/// With `-continue` a calculation that was ended before its time goes on, as a user of WIEN2k continues by
+/// starting `run_lapw` again: if the initialisation had finished (the file `.initialised` says so) it is not
+/// repeated, and the cycle starts from the density of the last finished iteration, with a new history of the
+/// mixer and with as many iterations to go as `-i` says. If it had not finished, everything starts again
+/// from the struct file given (`CASE.struct_given`).
 pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut events = None;
+    let mut go_on = false;
     let (mut find_symmetry, mut set_radii) = (false, false);
     let mut exact: Option<&str> = None;
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
@@ -71,6 +78,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                         .ok_or_else(|| Error::Invalid("-events needs a file name".into()))?,
                 );
             }
+            ("-continue", 0) => go_on = true,
             ("-sgroup", 0) => find_symmetry = true,
             ("-exact", 0) => {
                 // -exact T: as -sgroup, with positions and cell made exact for the group found with tolerance T
@@ -87,9 +95,21 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             (other, _) => for_scf.push(other),
         }
     }
+    // what an earlier run recorded: its iterations are counted on, and its start of the cycle tells that the
+    // initialisation was done (for calculations begun before the file .initialised was written)
+    let before = events.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let earlier = if go_on {
+        Earlier {
+            iterations: before.lines().filter(|l| l.contains(r#""event":"iteration""#)).count() as u32,
+            reached_cycle: before.lines().any(|l| l.contains(r#""stage":"scf""#)),
+        }
+    } else {
+        Earlier::default()
+    };
     let mut record = Record::open(events)?;
     let outcome = stages(
         case,
+        go_on.then_some(earlier),
         (find_symmetry, exact, set_radii),
         &for_init,
         &for_scf,
@@ -110,17 +130,70 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     outcome.map(|end| end == End::Converged)
 }
 
+/// What a run that is continued left in the record of events.
+#[derive(Clone, Copy, Default)]
+struct Earlier {
+    iterations: u32,
+    reached_cycle: bool,
+}
+
+/// The file that says that the initialisation has finished, in the directory of the case.
+fn initialised(case: &str) -> std::path::PathBuf {
+    let directory = std::path::Path::new(case).parent().unwrap_or(std::path::Path::new(""));
+    directory.join(".initialised")
+}
+
 fn stages(
     case: &str,
+    earlier: Option<Earlier>,
     (find_symmetry, exact, set_radii): (bool, Option<&str>, bool),
     for_init: &[&str],
     for_scf: &[&str],
     record: &mut Record,
 ) -> Result<End> {
-    record.add(json!({ "event": "stage", "stage": "init" }));
-    if find_symmetry || set_radii {
-        std::fs::copy(format!("{case}.struct"), format!("{case}.struct_given"))?;
+    let (given, structure) = (format!("{case}.struct_given"), format!("{case}.struct"));
+    let done = earlier.is_some_and(|e| e.reached_cycle || initialised(case).exists());
+    if let Some(e) = earlier {
+        record.add(json!({ "event": "continued", "iterations_before": e.iterations, "initialisation": if done { "kept" } else { "repeated" } }));
     }
+    if !done {
+        record.add(json!({ "event": "stage", "stage": "init" }));
+        let _ = std::fs::remove_file(initialised(case));
+        if earlier.is_some() && std::path::Path::new(&given).exists() {
+            // the steps before had changed the struct file: back to the one that was given
+            programs::replace(&structure, &std::fs::read(&given)?)?;
+        } else {
+            programs::replace(&given, &std::fs::read(&structure)?)?;
+        }
+        prepare(case, (find_symmetry, exact, set_radii), for_init)?;
+        std::fs::write(initialised(case), "")?;
+    }
+    record.add(json!({ "event": "stage", "stage": "scf" }));
+    let before = earlier.map_or(0, |e| e.iterations);
+    // As run_lapw: the charge is tested only if -cc is given, the energy unless only -cc is given.
+    let charge_tested = for_scf.contains(&"-cc");
+    let energy_tested = for_scf.contains(&"-ec") || !charge_tested;
+    let mut report = |event: &Event| {
+        match event {
+        Event::Cycle { number, left } => record.add(json!({ "event": "cycle", "number": before + number, "left": left })),
+        Event::Started(step) => record.add(json!({ "event": "program", "name": step.name(), "state": "started" })),
+        Event::Finished(step, time) => record.add(
+            json!({ "event": "program", "name": step.name(), "state": "finished", "seconds": time.as_secs_f64() }),
+        ),
+        Event::Iteration(i) => record.add(json!({
+            "event": "iteration", "number": before + i.number, "energy": i.energy, "distance": i.distance,
+            "fermi_energy": last(case, ":FER"),
+            "energy_converged": energy_tested.then_some(i.energy_test.converged), "energy_change": i.energy_test.difference,
+            "charge_converged": charge_tested.then_some(i.charge_test.converged),
+            "seconds": i.times.iter().map(|(_, t)| t.as_secs_f64()).sum::<f64>(),
+        })),
+    }
+    };
+    Ok(programs::scf_reporting(case, for_scf, &mut report)?.end)
+}
+
+/// Everything before the cycle: symmetry and sphere radii if asked for, and the initialisation.
+fn prepare(case: &str, (find_symmetry, exact, set_radii): (bool, Option<&str>, bool), for_init: &[&str]) -> Result<()> {
     if find_symmetry {
         // as by hand: x sgroup; cp case.struct_sgroup case.struct
         let options: Vec<&str> = exact.map(|t| vec!["-tol", t, "-exact"]).unwrap_or_default();
@@ -144,25 +217,5 @@ fn stages(
     if !init::init(case, for_init)? {
         return Err(Error::Invalid("the initialisation did not finish".into()));
     }
-    record.add(json!({ "event": "stage", "stage": "scf" }));
-    // As run_lapw: the charge is tested only if -cc is given, the energy unless only -cc is given.
-    let charge_tested = for_scf.contains(&"-cc");
-    let energy_tested = for_scf.contains(&"-ec") || !charge_tested;
-    let mut report = |event: &Event| {
-        match event {
-        Event::Cycle { number, left } => record.add(json!({ "event": "cycle", "number": number, "left": left })),
-        Event::Started(step) => record.add(json!({ "event": "program", "name": step.name(), "state": "started" })),
-        Event::Finished(step, time) => record.add(
-            json!({ "event": "program", "name": step.name(), "state": "finished", "seconds": time.as_secs_f64() }),
-        ),
-        Event::Iteration(i) => record.add(json!({
-            "event": "iteration", "number": i.number, "energy": i.energy, "distance": i.distance,
-            "fermi_energy": last(case, ":FER"),
-            "energy_converged": energy_tested.then_some(i.energy_test.converged), "energy_change": i.energy_test.difference,
-            "charge_converged": charge_tested.then_some(i.charge_test.converged),
-            "seconds": i.times.iter().map(|(_, t)| t.as_secs_f64()).sum::<f64>(),
-        })),
-    }
-    };
-    Ok(programs::scf_reporting(case, for_scf, &mut report)?.end)
+    Ok(())
 }

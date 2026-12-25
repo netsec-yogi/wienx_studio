@@ -274,6 +274,30 @@ describe("calculations", () => {
     expect(await screen.findByText("No calculations yet")).toBeTruthy();
   });
 
+  it("continues a calculation that was interrupted, and offers that only where the backend says it can go on", async () => {
+    const stopped = {
+      ...JOB,
+      job: { ...JOB.job, id: "j-stopped", name: "stopped", state: "interrupted" as const, message: "the application ended while the job was running", exit_code: null },
+      can_continue: true,
+      result: null,
+      end: null,
+    };
+    const backend = installFakeBackend({ jobs: [JOB, stopped] });
+    window.location.hash = "#/jobs/j1";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+
+    window.location.hash = "#/jobs/j-stopped";
+    expect(await screen.findByRole("heading", { level: 1, name: "stopped" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs/j-stopped/continue")).toHaveLength(1));
+    // it waits in the queue again, says how often it was continued, and can be cancelled
+    expect(await screen.findByText("once")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  });
+
   it("lists the calculations of a project on its page", async () => {
     installFakeBackend({ jobs: [JOB] });
     window.location.hash = "#/projects/p1";

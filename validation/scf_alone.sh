@@ -3,13 +3,15 @@
 # WienX alone (wienx scf: its own control, lapw0, lapw1, lapw2, lcore and mixer), and compare the records.
 # Only the initialisation (init_lapw of WIEN2k) is shared. Both runs mix with PRATT (many iterations), or,
 # with SCHEME=MSR1 in the environment, with the multisecant scheme that init_lapw puts into case.inm.
+# With RESTART=N both first stop after N iterations and are then started again in the same directory: the way
+# a calculation is continued (the history of the mixer starts anew, the record goes on).
 # usage: scf_alone.sh FILE.struct WORKDIR [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
 #
 # The unchanged programs of WIEN2k differ from WienX in last digits (DECISIONS D-017, D-021, D-022, D-025), so
 # the records are compared as numbers; the count of differing lines of case.scf is printed as well.
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd); n=$(basename "$1" .struct); src=$(realpath "$1"); w=$(realpath -m "$2"); t=${3:-1}
-ref=$root/wienx/.reference/wienroot; new=$root/wienx/target/release/wienx
+ref=$root/wienx/.reference/wienroot; new=${WIENX_BIN:-$root/wienx/target/release/wienx}
 [ -x "$new" ] || { echo "build first: cargo build --release -p wienx-cli"; exit 2; }
 export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STACKSIZE=256M; ulimit -s unlimited
 i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
@@ -20,9 +22,13 @@ for kind in original wienx; do
   start=$(date +%s)
   if [ $kind = original ]; then
     ( cd "$d"; export WIENROOT=$ref PATH=$ref:$PATH
-      run_lapw -ec 0.000001 -cc 0.00001 -i 200 -NI > run.log 2>&1 || echo "run_lapw ended with an error: $(tail -2 run.log | tr '\n' ' ')" )
+      # a run that ends early and is started again, as a user continues it (the second start removes the
+      # history of the mixer, after waiting 60 s for an answer)
+      if [ -n "$RESTART" ]; then run_lapw -ec 0.000001 -cc 0.00001 -i "$RESTART" -NI > first.log 2>&1 || true; keep=; else keep=-NI; fi
+      run_lapw -ec 0.000001 -cc 0.00001 -i 200 $keep > run.log 2>&1 || echo "run_lapw ended with an error: $(tail -2 run.log | tr '\n' ' ')" )
   else
-    ( cd "$d"; "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i 200 > run.log 2>&1 || echo "wienx scf did not converge: $(tail -1 run.log)" )
+    ( cd "$d"; if [ -n "$RESTART" ]; then "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i "$RESTART" > first.log 2>&1 || true; fi
+      "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i 200 > run.log 2>&1 || echo "wienx scf did not converge: $(tail -1 run.log)" )
   fi
   echo "$kind: $(grep -c ':ITE' "$d/$n.scf") iterations in $(( $(date +%s) - start )) s, $(grep ':ENE' "$d/$n.scf" | tail -1), $(grep ':FER' "$d/$n.scf" | tail -1)"
 done

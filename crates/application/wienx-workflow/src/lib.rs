@@ -126,14 +126,19 @@ const USAGE: &str = "usage:
                                     not available: everything the five programs refuse (spin polarization,
                                     mixing schemes other than PRATT, ...), spin-orbit coupling, k-points in
                                     parallel, forces, the other options of run_lapw
-  wienx calculate CASE [-events FILE] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
+  wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
                                     cell and the equivalent atoms of wienx sgroup (-exact T: of wienx sgroup
                                     -tol T -exact), with -setrmt the sphere
                                     radii of wienx setrmt (the file given is kept as CASE.struct_given), then
                                     wienx init with its options, then
                                     wienx scf with its options; FILE receives one JSON object per line for
-                                    every stage, program and iteration (what the application shows of a job)
+                                    every stage, program and iteration (what the application shows of a job).
+                                    -continue goes on with a calculation that ended before its time, as
+                                    run_lapw started again does: an initialisation that had finished is kept
+                                    (else everything starts again from CASE.struct_given), the cycle starts
+                                    from the density of the last finished iteration with a new history of
+                                    the mixer, and FILE is continued
   wienx testconv CASE -p :ENE|:DIS -c LIMIT
                                     the convergence test of the cycle on CASE.scf: prints 1 or 0, the limit,
                                     the difference and the last value";

@@ -144,6 +144,7 @@ and queued jobs become `interrupted`.
 | POST | `/jobs` | `NewCalculation` | `JobSummary` (201); 404 unknown project; 422 `invalid_structure` if the text is not a struct file or the structure of the project cannot be written as one; 422 `no_structure` if no struct file is given and the project has no structure; 400 for settings out of range; 503 `unavailable` if the installation has no engine |
 | GET | `/jobs/{id}` | – | `JobDetail` |
 | POST | `/jobs/{id}/cancel` | – | `JobSummary`; a queued job leaves the queue, the process of a running one is ended, its files stay; 400 if the job has ended |
+| POST | `/jobs/{id}/continue` | – | `JobSummary` of the job, queued again with `continued` raised by one. Allowed where `can_continue` is true: the job was cancelled, interrupted, failed, or completed without converging. The engine goes on as described below; 400 if the job is queued, running or converged; 503 `unavailable` without an engine |
 | DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
 | GET | `/jobs/{id}/log` | – | `{ text: string }`: the end of the engine's output, at most 256 KiB |
 | GET | `/jobs/{id}/files` | – | `[{ name: string, size: int }]`: the files of the calculation |
@@ -177,8 +178,11 @@ Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed
        message: string (why it failed or was interrupted), created_at, started_at?, finished_at?,
        init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
        find_symmetry: bool, symmetry_tolerance?: string, from_structure: bool (started from the structure of the project),
-       threads?: int (from the setting thread_budget), pid?: int, exit_code?: int }
-JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend),
+       threads?: int (from the setting thread_budget), pid?: int, exit_code?: int,
+       continued: int (how many times it was continued) }
+JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend;
+              of a continued job: since it was continued),
+              can_continue: bool (it ended before its time or without converging, and can go on),
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
               cycle?: int (iteration that began last), iterations: int (finished iterations),
               energy?: string, distance?: string (of the last finished iteration, as printed by the engine),
@@ -195,5 +199,12 @@ Energies and distances are text, exactly as the engine prints them into `case.sc
 recompute them. There is no percentage of progress: the number of iterations a cycle needs is not known in
 advance.
 
-Not available yet: starting from the structure of a project (a struct file with sphere radii is needed),
-restart of an interrupted job, pause, more than one job at a time, results beyond the files of the calculation.
+A continued job is the same job: same directory, same record of events, same log (appended). The engine is
+started with `-continue`. If the initialisation had finished it is kept, else everything is done again from
+the struct file that was given. The cycle starts from the density of the last iteration that finished, with a
+new history of the mixer and with as many iterations to go as `max_iterations` says; iterations are numbered
+on. The record gets `{ event: "continued", iterations_before: int, initialisation: "kept" | "repeated" }`,
+and `stage`, `program`, `result` and `end` describe the run that goes on. Settings cannot be changed when a
+job is continued.
+
+Not available yet: pause, more than one job at a time, results beyond the files of the calculation.

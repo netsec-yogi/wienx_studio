@@ -155,9 +155,23 @@ pub struct Job {
     pub pid: Option<u32>,
     /// Exit code of the engine, once it has ended by itself.
     pub exit_code: Option<i32>,
+    /// How many times the job was continued after it had ended before its time.
+    #[serde(default)]
+    pub continued: u32,
 }
 
 impl Job {
+    /// Whether the calculation can go on from what it left: it was ended before its time (by the user, by
+    /// the end of the application or by an error), or it used all its iterations without converging.
+    #[must_use]
+    pub fn can_continue(&self) -> bool {
+        match self.state {
+            State::Interrupted | State::Cancelled | State::Failed => true,
+            State::Completed => self.exit_code == Some(1),
+            State::Queued | State::Running => false,
+        }
+    }
+
     /// Seconds the process of the job has run: until now while it runs, until its end afterwards; `None` if
     /// it never started.
     #[must_use]
@@ -293,12 +307,20 @@ impl Inner {
             .as_ref()
             .ok_or_else(|| Error::Invalid("no engine is configured".into()))?;
         let dir = self.dir(&job.id);
-        let log = std::fs::File::create(dir.join("log.txt")).map_err(io("creating the log of the job"))?;
+        // a job that is continued keeps the log of its earlier runs
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(job.continued > 0)
+            .truncate(job.continued == 0)
+            .open(dir.join("log.txt"))
+            .map_err(io("creating the log of the job"))?;
         let errors = log.try_clone().map_err(io("creating the log of the job"))?;
         let mut command = Command::new(&engine.program);
         command
             .args(&engine.arguments)
             .args(["calculate", CASE, "-events", "../events.jsonl"])
+            .args((job.continued > 0).then_some("-continue"))
             .args(match (&job.symmetry_tolerance, job.find_symmetry) {
                 (Some(tolerance), true) => vec!["-exact", tolerance.as_str()],
                 (None, true) => vec!["-sgroup"],
@@ -418,6 +440,11 @@ fn progress_of(dir: &Path) -> Progress {
         let word = |key: &str| event.get(key).and_then(Value::as_str).map(str::to_string);
         match event.get("event").and_then(Value::as_str) {
             Some("stage") => progress.stage = word("stage"),
+            // the calculation goes on: how an earlier run ended is no longer its end
+            Some("continued") => {
+                progress.program = None;
+                progress.end = None;
+            }
             Some("cycle") => progress.cycle = event.get("number").and_then(Value::as_u64),
             Some("program") => {
                 progress.program = if word("state").as_deref() == Some("started") {
@@ -543,6 +570,7 @@ impl Manager {
             threads: request.threads,
             pid: None,
             exit_code: None,
+            continued: 0,
         };
         let case = self.inner.dir(&job.id).join("case");
         std::fs::create_dir_all(&case).map_err(io(format!("creating {}", case.display())))?;
@@ -660,6 +688,42 @@ impl Manager {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
+        self.get(id)
+    }
+
+    /// Put a job that ended before its time back in the queue. Its engine is started with `-continue`: an
+    /// initialisation that had finished is kept, and the cycle goes on from the density of the last
+    /// finished iteration, with as many iterations to go as were asked for at first.
+    ///
+    /// # Errors
+    /// If there is no such job, there is no engine, or the job is queued, running, or has converged.
+    pub fn continue_job(&self, id: &str) -> Result<Job> {
+        if !self.has_engine() {
+            return Err(Error::Invalid(
+                "this installation has no engine to run calculations".into(),
+            ));
+        }
+        {
+            let mut table = self.inner.table();
+            let job = table.jobs.get_mut(id).ok_or_else(|| Error::NotFound(id.to_string()))?;
+            if !job.can_continue() {
+                return Err(Error::Invalid(match job.state {
+                    State::Queued | State::Running => "the job has not ended".into(),
+                    _ => "the job ran to its end; there is nothing to continue".into(),
+                }));
+            }
+            let mut next = job.clone();
+            next.state = State::Queued;
+            next.message = String::new();
+            next.started_at = None;
+            next.finished_at = None;
+            next.exit_code = None;
+            next.pid = None;
+            next.continued += 1;
+            self.inner.save(&next)?;
+            *job = next;
+        }
+        self.inner.schedule();
         self.get(id)
     }
 

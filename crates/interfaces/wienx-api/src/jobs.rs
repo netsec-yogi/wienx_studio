@@ -182,6 +182,7 @@ pub fn summary(job: &Job, progress: &Progress) -> Value {
     json!({
         "job": job,
         "elapsed_seconds": job.elapsed_seconds(),
+        "can_continue": job.can_continue(),
         "stage": progress.stage,
         "program": progress.program,
         "cycle": progress.cycle,

@@ -12,6 +12,14 @@ const SCRIPT: &str = r#"#!/bin/sh
 events=$4
 what=$(echo "$@" | sed 's/.*-scf //')
 echo "started in $(pwd) with $OMP_NUM_THREADS threads"
+case "$*" in *" -continue "*)
+  echo "continuing"
+  echo '{"event":"continued","iterations_before":2,"initialisation":"kept"}' >> "$events"
+  echo '{"event":"stage","stage":"scf"}' >> "$events"
+  echo '{"event":"iteration","number":3,"energy":"-1.61","distance":"0.001"}' >> "$events"
+  echo '{"event":"end","result":"converged","energy":"-1.61"}' >> "$events"
+  exit 0;;
+esac
 test -s case.struct || { echo "no struct file" >&2; exit 2; }
 echo '{"event":"stage","stage":"init"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
@@ -263,4 +271,66 @@ fn requests_are_checked_and_nothing_runs_without_an_engine() {
     let job = broken.submit(&request("x", "ok")).unwrap();
     assert_eq!(job.state, State::Failed);
     assert!(job.message.contains("not-there"), "{}", job.message);
+}
+
+#[test]
+fn a_job_that_ended_before_its_time_is_continued() {
+    let fixture = Fixture::new("continue");
+    let manager = fixture.manager(1);
+    // one that used its iterations without converging, one that is cancelled while it runs
+    let unconverged = manager.submit(&request("a", "unconverged")).unwrap();
+    wait(&manager, &unconverged.id, State::is_final);
+    let first = manager.get(&unconverged.id).unwrap();
+    assert_eq!((first.state, first.exit_code), (State::Completed, Some(1)));
+    assert!(first.can_continue());
+    let again = manager.continue_job(&unconverged.id).unwrap();
+    assert_eq!(again.continued, 1);
+    assert!(again.finished_at.is_none() && again.message.is_empty());
+    wait(&manager, &unconverged.id, State::is_final);
+    let done = manager.get(&unconverged.id).unwrap();
+    assert_eq!((done.state, done.exit_code), (State::Completed, Some(0)));
+    // the record goes on: three iterations, and the end is that of the last run
+    let progress = manager.progress(&unconverged.id).unwrap();
+    assert_eq!(progress.iterations.len(), 3);
+    assert_eq!(progress.end.unwrap()["result"], "converged");
+    // the log keeps what the first run wrote
+    let log = manager.log(&unconverged.id, 10_000).unwrap();
+    assert!(
+        log.matches("started in").count() == 2 && log.contains("continuing"),
+        "{log}"
+    );
+    // a calculation that converged has nothing to continue
+    assert!(!done.can_continue());
+    assert!(manager.continue_job(&unconverged.id).is_err());
+
+    let slow = manager.submit(&request("b", "slow")).unwrap();
+    wait(&manager, &slow.id, |s| s == State::Running);
+    assert!(
+        manager.continue_job(&slow.id).is_err(),
+        "a running job cannot be continued"
+    );
+    assert_eq!(manager.cancel(&slow.id).unwrap().state, State::Cancelled);
+    manager.continue_job(&slow.id).unwrap();
+    assert_eq!(wait(&manager, &slow.id, State::is_final), State::Completed);
+    assert!(manager.continue_job("no-such-job").is_err());
+}
+
+#[test]
+fn a_job_interrupted_by_the_end_of_the_application_is_continued_by_the_next() {
+    let fixture = Fixture::new("continue-interrupted");
+    let id = {
+        let manager = fixture.manager(1);
+        let job = manager.submit(&request("a", "slow")).unwrap();
+        wait(&manager, &job.id, |s| s == State::Running);
+        job.id
+    };
+    let manager = fixture.manager(1);
+    let found = manager.get(&id).unwrap();
+    assert_eq!(found.state, State::Interrupted);
+    assert!(found.can_continue());
+    manager.continue_job(&id).unwrap();
+    wait(&manager, &id, State::is_final);
+    let done = manager.get(&id).unwrap();
+    assert_eq!((done.state, done.continued), (State::Completed, 1));
+    assert!(done.message.is_empty());
 }

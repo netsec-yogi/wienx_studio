@@ -322,7 +322,10 @@ pub fn run(
         };
         let printed = std::fs::read_to_string(format!("{case}.scf2")).unwrap_or_default();
         if let Some(new) = crate::in1::update(&std::fs::read_to_string(&input)?, &printed)? {
-            std::fs::write(&input, new)?;
+            // old or new, never a part: the file lives on into the next iteration and into a run continued
+            let beside = format!("{input}.writing");
+            std::fs::write(&beside, new)?;
+            std::fs::rename(&beside, &input)?;
         }
         if present(&format!("{case}.inc")) {
             run.step(Step::Lcore)?;

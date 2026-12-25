@@ -19,7 +19,7 @@ const home = mkdtempSync(join(tmpdir(), "wienx-e2e-"));
 const executablePath = process.env.WIENX_E2E_BROWSER;
 assert.ok(executablePath && existsSync(executablePath), "set WIENX_E2E_BROWSER to a Chromium executable");
 
-const server = spawn(join(root, "target/release/wienx-server"), ["--bind", `127.0.0.1:${port}`, "--frontend", join(root, "frontend/dist")], {
+const server = spawn(join(process.env.CARGO_TARGET_DIR ?? join(root, "target"), "release/wienx-server"), ["--bind", `127.0.0.1:${port}`, "--frontend", join(root, "frontend/dist")], {
   env: { ...process.env, WIENX_HOME: home },
   stdio: "ignore",
 });
@@ -226,6 +226,36 @@ try {
     const used = (await api("GET", `/jobs/${job.job.id}/files/case.struct`)).body.text;
     assert.match(given.split("\n")[1], /^P   LATTICE,NONEQUIV\.ATOMS: {2}8/);
     assert.match(used.split("\n")[1], /^F   LATTICE,NONEQUIV\.ATOMS: {2}1 227 Fd-3m/);
+  });
+
+  await step("a calculation cancelled while it runs is continued from its page and converges to the same energy", async () => {
+    const project = (await api("GET", "/projects")).body.find((entry) => entry.name === "Silicon cell");
+    const settings = { precision: 1, functional: "PBE", kpoints: 10, energy_limit: "0.001", max_iterations: 40 };
+    const made = (await api("POST", "/jobs", { project_id: project.id, name: "stopped and continued", settings })).body;
+    const id = made.job.id;
+    // let it finish an iteration, then end the process
+    for (;;) {
+      const now = (await api("GET", `/jobs/${id}`)).body;
+      assert.notEqual(now.job.state, "completed", "the calculation ended before it could be cancelled");
+      if (now.iterations >= 1) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const cancelled = (await api("POST", `/jobs/${id}/cancel`)).body;
+    assert.deepEqual([cancelled.job.state, cancelled.can_continue], ["cancelled", true]);
+    const before = cancelled.iterations;
+    await page.goto(`${base}/#/jobs/${id}`);
+    await page.getByRole("heading", { level: 1, name: "stopped and continued" }).waitFor();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByText(/Converged after \d+ iterations/).waitFor({ timeout: 180000 });
+    const done = (await api("GET", `/jobs/${id}`)).body;
+    assert.deepEqual([done.job.state, done.job.continued, done.result, done.can_continue], ["completed", 1, "converged", false]);
+    // the iterations of both runs are one record, numbered on; the initialisation was not repeated
+    assert.ok(done.iterations > before);
+    assert.deepEqual(done.iteration_records.map((entry) => entry.number), done.iteration_records.map((_, index) => index + 1));
+    const events = (await api("GET", `/jobs/${id}/log`)).body.text;
+    assert.equal(events.split("init: done").length - 1, 1, "the initialisation ran once");
+    // the uninterrupted calculation of the step before gave -1159.95500608 Ry with the limit 0.001 Ry
+    assert.ok(Math.abs(Number(done.energy) - -1159.95500608) < 0.001, `energy ${done.energy}`);
   });
 
   await step("the system monitor shows this machine", async () => {

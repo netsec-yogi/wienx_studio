@@ -477,6 +477,18 @@ impl App {
                 tracing::info!(id, "calculation cancelled");
                 ok(&jobs::summary(&job, &self.jobs.progress(id)?))
             }
+            ("POST", ["jobs", id, "continue"]) => {
+                if !self.jobs.has_engine() {
+                    return Err(Failure::new(
+                        503,
+                        "unavailable",
+                        "this installation has no engine to run calculations",
+                    ));
+                }
+                let job = self.jobs.continue_job(id)?;
+                tracing::info!(id, times = job.continued, "calculation continued");
+                ok(&jobs::summary(&job, &self.jobs.progress(id)?))
+            }
             ("DELETE", ["jobs", id]) => {
                 self.jobs.delete(id)?;
                 tracing::info!(id, "job deleted");

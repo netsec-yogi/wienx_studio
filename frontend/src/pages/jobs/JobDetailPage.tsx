@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, Check, Minus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, Check, Minus, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Facts, PageHeader, Panel } from "../../components/ui/Panel";
@@ -206,11 +206,24 @@ const TABS: readonly { id: Tab; label: string }[] = [
 ];
 
 export function JobDetailPage({ jobId }: { jobId: string }) {
-  const { projects } = useApp();
+  const { projects, reportError, notify } = useApp();
   const load = useCallback(() => api.job(jobId), [jobId]);
   const detail = usePolled(load, (data) => !isFinal(data.job.state));
   const [tab, setTab] = useState<Tab>("convergence");
   const [pending, setPending] = useState<{ kind: "cancel" | "delete"; job: JobDetail } | null>(null);
+  const [continuing, setContinuing] = useState(false);
+  const reload = detail.reload;
+  const goOn = async () => {
+    setContinuing(true);
+    try {
+      const continued = await api.continueJob(jobId);
+      notify("success", `“${continued.job.name}” continues`);
+      reload();
+    } catch (error) {
+      reportError(error);
+    }
+    setContinuing(false);
+  };
   const back = (
     <Button icon={<ArrowLeft size={15} aria-hidden />} onClick={() => navigate(routes.jobs)}>
       All calculations
@@ -248,6 +261,11 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
         actions={
           <div className="row">
             {back}
+            {data.can_continue && (
+              <Button variant="primary" icon={<Play size={15} aria-hidden />} onClick={() => void goOn()} disabled={continuing}>
+                Continue
+              </Button>
+            )}
             {live ? (
               <Button variant="danger" icon={<Ban size={15} aria-hidden />} onClick={() => setPending({ kind: "cancel", job: data })}>
                 Cancel
@@ -284,7 +302,8 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               },
               { label: "Submitted", value: formatDateTime(job.created_at) },
               { label: "Started", value: job.started_at === null ? "–" : formatDateTime(job.started_at) },
-              { label: "Run time", value: formatDuration(data.elapsed_seconds) },
+              { label: job.continued > 0 ? "Run time since it was continued" : "Run time", value: formatDuration(data.elapsed_seconds) },
+              ...(job.continued > 0 ? [{ label: "Continued", value: job.continued === 1 ? "once" : `${job.continued} times` }] : []),
               { label: "Engine options", value: options === "" ? "defaults" : <code>{options}</code> },
               { label: "Structure", value: job.from_structure ? "of the project, written atom by atom" : "struct file" },
               {

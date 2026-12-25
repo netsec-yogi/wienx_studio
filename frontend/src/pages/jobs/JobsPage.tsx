@@ -132,7 +132,7 @@ export function JobActionDialog({ pending, onClose, onDone }: { pending: Pending
       onCancel={onClose}
     >
       {kind === "cancel" ? (
-        <p>The calculation is stopped at once. Its files stay, but it cannot be continued in this version.</p>
+        <p>The calculation is stopped at once. Its files stay, and it can be continued later from the last iteration that finished.</p>
       ) : (
         <p>The calculation and all its files are removed from the data directory. This cannot be undone.</p>
       )}
