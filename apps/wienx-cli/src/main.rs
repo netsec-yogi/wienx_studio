@@ -57,10 +57,21 @@ const USAGE: &str = "usage:
                                     (without the lines on memory and timing)
                                     not available: spin polarization, orbital potentials, meta-GGA,
                                     iterative diagonalization, printed wave functions (WFPRI), MPI
-  wienx lapw2 CASE -fermi [-c]      the first part of lapw2: Fermi energy and weights of the states by the
-                                    tetrahedron method (TETRA), without spin polarization
-                                    reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen
-                                    writes CASE.scf2, CASE.weight";
+  wienx lapw2 CASE [-c] [-fermi]    Fermi energy and weights by the tetrahedron method (TETRA) and the valence
+                                    density (TOT), without spin polarization; -fermi or FERMI in CASE.in2: only
+                                    the first part
+                                    reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen, and for
+                                    the density CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vector
+                                    writes CASE.scf2, CASE.weight, CASE.clmval
+                                    not available: GAUSS, TEMP, ROOT, ALL; QTL, EFG, forces (FOR), CASE.output2
+  wienx mixer CASE                  the density for the next iteration and the total energy, straight mixing
+                                    (PRATT in CASE.inm) only, without spin polarization
+                                    reads CASE.struct, CASE.inm, CASE.inc, CASE.scf, CASE.clmval, and if present
+                                    CASE.clmcor, CASE.clmsc (must be empty), CASE.clmsum_old
+                                    writes CASE.clmsum, CASE.scfm, and CASE.struct when its positions get the
+                                    block of precise positions
+                                    not available: MSR1, MSEC and the other multisecant schemes, semicore
+                                    density, density matrices, orbital potentials, moving atoms";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -108,6 +119,7 @@ fn main() -> ExitCode {
         ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
+        ["mixer", case, ref options @ ..] => programs::mixer(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

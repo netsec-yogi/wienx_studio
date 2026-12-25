@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX cannot run a DFT calculation on its own: `mixer` and the SCF driver are missing (`lapw0`, `lapw1` and `lapw2` are there for calculations without spin polarization and run in place of the originals inside WIEN2k's SCF cycle). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX cannot run a DFT calculation on its own yet: the SCF driver is missing and `mixer` has straight mixing only. All five programs of the cycle (`lapw0`, `lapw1`, `lapw2`, `lcore`, `mixer`) are there for calculations without spin polarization and run in place of the originals inside WIEN2k's `run_lapw` script. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -161,6 +161,24 @@ tests pass, their full comparisons were not rerun since.
     coupling; modes `FOR`, `QTL`, `EFG`, `CLM` and the band-selection options; forces; `ISPLIT` 88 and 99 and
     the rotated frames `OCTAH`/`TRIGO`; density matrices, `EECE`, `-almd`, `-qdmft`; `case.output2`, `case.qtl`,
     `case.help*`; k-points in parallel. The command refuses what it cannot do.
+- **`mixer`, stage 1: straight mixing** (`wienx mixer CASE`, crate `wienx-mixing`; `PRATT` in `case.inm`, no spin
+  polarization). Total density from `case.clmval` and `case.clmcor`, symmetrized positions with the block of
+  precise positions in `case.struct`, charges and normalization, mixing with the old density, charge distance,
+  total energy from the lines of `case.scf`; writes `case.clmsum` and `case.scfm`.
+  - Against WIEN2k 24.1 (`validation/compare_mixer.py`; original linked with WIEN2k's own BLAS, DECISIONS D-025):
+    **100 of 100 cases, three runs each** (with an old density and factors 0.05 to 1; first iteration without
+    one; a second step without renormalization): `case.scfm`, `case.clmsum` and `case.struct` **byte-identical**
+    (42.4 million lines; 66 cases without inversion). 23 cases not compared because `lapw1` refuses them.
+  - *Inside `run_lapw` of the original* with `wienx lapw0`, `lapw1`, `lapw2`, `lcore` and `mixer` together
+    (`validation/scf_with_wienx.sh`, both runs with PRATT 0.2): Si and GaAs each 44 iterations in both runs; `:ENE`,
+    `:DEN`, `:GAP` equal as printed in every iteration, `:FER` within 1e-10 Ry, `:SUM` within 1e-9 Ry; 292 s
+    against 468 s (Si) and 422 s against 623 s (GaAs) on one thread.
+  - **Not migrated:** the multisecant schemes (`MSR1`, the default of WIEN2k, `MSEC*`, `MSR1a`), a change of
+    the lists of harmonics or plane waves between iterations, semicore density (`case.clmsc`), spin, density
+    matrices and orbital potentials, energy terms of `EECE`, hybrids and meta-GGA, moving atoms. The command
+    refuses these.
+  - **Licence:** parts of this crate are written from files that carry the GPL (v3 or later, L. D. Marks);
+    they are kept in named modules (DECISIONS D-024). To be settled with the terms of the permission.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -172,5 +190,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`mixer` (the last program of the cycle that is still the original, with `lcore` already done), then the SCF driver:
+`mixer` with the multisecant scheme MSR1 (same converged result as the original, not the same path), then the SCF driver:
 first SCF cycle on silicon run by WienX alone, compared iteration by iteration with the reference. `lapw1` with k-points in parallel.

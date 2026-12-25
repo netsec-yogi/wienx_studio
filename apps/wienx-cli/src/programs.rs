@@ -736,3 +736,54 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     }
     Ok(true)
 }
+
+/// `mixer`: total density of this iteration mixed with the one before, and the total energy.
+pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_mixing::run;
+    Flags(options.to_vec()).finish()?;
+    for spin in ["clmvalup", "clmvaldn"] {
+        if std::fs::metadata(format!("{case}.{spin}")).is_ok_and(|m| m.len() > 0) {
+            return Err(Error::Invalid(format!(
+                "{case}.{spin} exists: spin polarization is not available in mixer yet"
+            )));
+        }
+    }
+    let optional = |extension: &str| std::fs::read_to_string(format!("{case}.{extension}")).ok();
+    let (structure, inm, inc, scf, valence) = (
+        read(case, "struct")?,
+        read(case, "inm")?,
+        read(case, "inc")?,
+        read(case, "scf")?,
+        read(case, "clmval")?,
+    );
+    let (core, semicore, old) = (optional("clmcor"), optional("clmsc"), optional("clmsum_old"));
+    let out = run::run(&run::Files {
+        structure: &structure,
+        inm: &inm,
+        inc: &inc,
+        scf: &scf,
+        valence: &valence,
+        core: core.as_deref(),
+        semicore: semicore.as_deref(),
+        old: old.as_deref(),
+    })?;
+    write(case, "clmsum", &out.density)?;
+    write(case, "scfm", &out.scf)?;
+    if let Some(text) = &out.structure {
+        // As the original does: the positions are kept with all their digits for the next iteration.
+        write(case, "struct", text)?;
+    }
+    match out.distance {
+        Some(distance) => println!(
+            "mixer: iteration {}, total energy {:.8} Ry, charge distance {distance:.7}, {:.0} % of the new density",
+            out.iteration,
+            out.energy,
+            100.0 * out.factor
+        ),
+        None => println!(
+            "mixer: iteration {}, total energy {:.8} Ry, no density of an iteration before",
+            out.iteration, out.energy
+        ),
+    }
+    Ok(true)
+}

@@ -1,0 +1,449 @@
+//! `mixer` from its input files to its output files.
+
+use crate::cell::{self, Cell};
+use crate::charges::{self, Charges};
+use crate::files::{self, Sum};
+use crate::input::{self, Scheme};
+use crate::{energy, positions};
+use std::f64::consts::PI;
+use std::fmt::Write as _;
+use wienx_core::fortran::{fixed_or_stars, scientific};
+use wienx_core::{Error, Result};
+use wienx_crystal::Structure;
+use wienx_math::mesh::integrate;
+use wienx_math::Complex64;
+
+/// The contents of the input files.
+#[derive(Debug, Clone, Copy)]
+pub struct Files<'a> {
+    /// `case.struct`.
+    pub structure: &'a str,
+    /// `case.inm`.
+    pub inm: &'a str,
+    /// `case.inc`.
+    pub inc: &'a str,
+    /// `case.scf`, with the lines of this iteration up to `lcore`.
+    pub scf: &'a str,
+    /// `case.clmval`.
+    pub valence: &'a str,
+    /// `case.clmcor`, if there is one.
+    pub core: Option<&'a str>,
+    /// `case.clmsc`, if there is one.
+    pub semicore: Option<&'a str>,
+    /// `case.clmsum_old`: the density this iteration started from, if there is one.
+    pub old: Option<&'a str>,
+}
+
+/// What `mixer` writes.
+#[derive(Debug, Clone)]
+pub struct Output {
+    /// `case.scfm`.
+    pub scf: String,
+    /// `case.clmsum`.
+    pub density: String,
+    /// `case.struct` with the positions at full precision, if the file did not have them yet.
+    pub structure: Option<String>,
+    /// Number of the iteration.
+    pub iteration: i32,
+    /// Total energy, Ry.
+    pub energy: f64,
+    /// Charge distance to the density of the iteration before (`:DIS`), if there is one.
+    pub distance: Option<f64>,
+    /// Share of the new density in the mixed one.
+    pub factor: f64,
+    /// Charges of the mixed density.
+    pub charges: Charges,
+}
+
+/// Regularization of the multisecant methods, which the line `:MIX` shows also for straight mixing.
+const REGULARIZATION: f64 = 2e-4;
+
+fn scale(values: &mut [Complex64], factor: f64) {
+    for v in values {
+        *v = Complex64::new(v.re * factor, v.im * factor);
+    }
+}
+
+/// Runs `mixer`.
+///
+/// # Errors
+/// If a file cannot be read, the files do not fit together, the charge is far from that of the nuclei, or the
+/// input asks for something that is not available.
+pub fn run(files: &Files<'_>) -> Result<Output> {
+    let structure: Structure = files.structure.parse()?;
+    let points: Vec<usize> = structure.sites.iter().map(|s| s.mesh_points).collect();
+    let multiplicity: Vec<usize> = structure.sites.iter().map(|s| s.positions.len()).collect();
+    let cell = Cell::new(&structure)?;
+    let inversion = cell::inversion(&structure);
+    let mut w = String::new();
+    let (mut warning, mut info) = (false, false);
+
+    let mut places = positions::read(files.structure, &structure)?;
+    if places.reset {
+        w.push_str(":INFO   : Resetting atomic positions\n");
+        info = true;
+    }
+    if places.precise {
+        positions::fix_precise(&structure, &mut places.list);
+    }
+    positions::symmetrize(&structure, &mut places.list);
+    let new_structure = (!places.precise).then(|| positions::write(files.structure, &places.list));
+
+    let summary = energy::read(files.scf, files.inc, &multiplicity)?;
+    warning |= summary.warning;
+    info |= summary.info;
+    let input = input::read(files.inm)?;
+    if files.semicore.is_some_and(files::present) {
+        return Err(Error::Invalid(
+            "case.clmsc holds a density: a separate semicore density is not available".into(),
+        ));
+    }
+    if !files::present(files.valence) {
+        return Err(Error::Invalid("case.clmval is empty".into()));
+    }
+    let valence = files::read(files.valence, &points, "case.clmval")?;
+    let core = files
+        .core
+        .filter(|t| files::present(t))
+        .map(|t| files::read(t, &points, "case.clmcor"))
+        .transpose()?;
+    let old = files
+        .old
+        .filter(|t| files::present(t))
+        .map(|t| files::read(t, &points, "case.clmsum_old"))
+        .transpose()?;
+    let factor = match (input.scheme, &old) {
+        (_, None) => 1.0,
+        (Scheme::Pratt(factor), Some(_)) => factor,
+        (Scheme::Multisecant, Some(_)) => {
+            return Err(Error::Invalid(format!(
+                "case.inm: the mixing scheme {} is not available, only PRATT",
+                input.word
+            )))
+        }
+    };
+
+    // The densities in the spheres: valence, with its spherical part brought to the norm of the core density,
+    // plus core.
+    let sqfp = (4.0 * PI).sqrt();
+    let mut clm = valence.values.clone();
+    let mut nucleus = Vec::new();
+    for (jatom, site) in structure.sites.iter().enumerate() {
+        let r0 = site.r0;
+        let valence_at = clm[jatom][0][0] / r0.powi(2) / sqfp;
+        for v in &mut clm[jatom][0] {
+            *v *= sqfp;
+        }
+        let mut core_at = 0.0;
+        if let Some(core) = &core {
+            let rho = &core.values[jatom][0];
+            core_at = rho[0] / r0.powi(2) / 4.0 / PI;
+            let (r, dx) = charges::mesh(r0, site.rmt, site.mesh_points);
+            let q = integrate(&r, dx, rho);
+            let _ = writeln!(
+                w,
+                ":CINT{:03} Core Integral Atom {:3} {}",
+                jatom + 1,
+                jatom + 1,
+                fixed_or_stars(q, 13, 8)
+            );
+            for (a, b) in clm[jatom][0].iter_mut().zip(rho) {
+                *a += b;
+            }
+        }
+        nucleus.push([valence_at, 0.0, core_at, clm[jatom][0][0] / r0.powi(2) / 4.0 / PI]);
+        if old.as_ref().is_some_and(|o| o.lm[jatom] != valence.lm[jatom]) {
+            return Err(Error::Invalid(format!(
+                "the lattice harmonics of atom {} differ between case.clmval and case.clmsum_old: a change of the \
+                 list is not available",
+                jatom + 1
+            )));
+        }
+    }
+    w.push_str(
+        "\n       DENSITY AT NUCLEUS\n        JATOM        VALENCE       SEMI-CORE          CORE           TOTAL\n",
+    );
+    for (jatom, values) in nucleus.iter().enumerate() {
+        let _ = write!(w, ":RTO{:03}: {:3}", jatom + 1, jatom + 1);
+        for v in values {
+            w.push_str(&fixed_or_stars(*v, 16, 6));
+        }
+        w.push('\n');
+    }
+
+    // The plane waves.
+    let (vectors, valence_waves) = valence
+        .waves
+        .as_ref()
+        .ok_or_else(|| Error::Invalid("case.clmval has no plane waves".into()))?;
+    let count = vectors.len();
+    let mut new = valence_waves.clone();
+    let mut before = vec![Complex64::new(0.0, 0.0); count];
+    if let Some(old) = &old {
+        let (k, c) = old
+            .waves
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("case.clmsum_old has no plane waves".into()))?;
+        if k != vectors {
+            return Err(Error::Invalid(
+                "the lists of plane waves of case.clmval and case.clmsum_old differ: a change of the list is not \
+                 available"
+                    .into(),
+            ));
+        }
+        before.clone_from(c);
+    }
+    let mut used = count;
+    while used > 0 && valence_waves[used - 1].norm() <= 1e-15 {
+        used -= 1;
+    }
+    if used == 0 {
+        return Err(Error::Invalid(
+            "case.clmval: all plane-wave coefficients are zero".into(),
+        ));
+    }
+    for v in new[used..].iter_mut().chain(&mut before[used..]) {
+        *v = Complex64::new(0.0, 0.0);
+    }
+    let _ = writeln!(w, ":K-LIST:Reduced k-vector list {count:8}{used:8}");
+
+    if !inversion {
+        // A star and the star of the opposite vectors hold conjugate coefficients (apart from the phase): both
+        // densities are made to obey that.
+        for i in 1..used {
+            let (members, phases) = cell::star(&structure, vectors[i]);
+            'search: for j in i.saturating_sub(50).max(1)..=i {
+                for (member, phase) in members.iter().zip(&phases) {
+                    if (0..3).all(|x| vectors[j][x] + member[x] == 0) {
+                        for list in [&mut new, &mut before] {
+                            let (a, b) = (list[i], list[j]);
+                            let (p, q) = (a + (b * phase).conj(), b + (a * phase).conj());
+                            list[i] = Complex64::new(0.5 * p.re, 0.5 * p.im);
+                            list[j] = Complex64::new(0.5 * q.re, 0.5 * q.im);
+                        }
+                        break 'search;
+                    }
+                }
+            }
+        }
+    }
+    for i in (0..used).rev() {
+        if new[i].norm() < 1e-16 {
+            new[i] = Complex64::new(0.0, 0.0);
+            before[i] = Complex64::new(0.0, 0.0);
+        } else if before[i].norm() < 1e-16 {
+            before[i] = Complex64::new(0.0, 0.0);
+        }
+        if !inversion && new[i].im.abs() < 1e-15 {
+            new[i].im = 0.0;
+            before[i].im = 0.0;
+        }
+    }
+
+    // Charges and normalisation of the new density.
+    let step = charges::step_function(&cell, &structure, &places.list, &vectors[..used], inversion);
+    w.push_str("     \n       CHARGES OF NEW CHARGE DENSITY\n");
+    let found = charges::charges(&cell, &structure, &step, &new, &clm, 'N', summary.pseudo_charge, &mut w);
+    if let Some(f) = charges::normalize_waves(
+        &structure,
+        &found,
+        input.background,
+        input.renormalize,
+        &mut w,
+        &mut warning,
+    )? {
+        scale(&mut new[..used], f);
+    }
+
+    // The density before, the distance to it, and the mixture.
+    let mut mixed = vec![Complex64::new(0.0, 0.0); count];
+    let mut distance = None;
+    if let Some(old) = &old {
+        let mut old_clm = old.values.clone();
+        w.push_str("     \n       CHARGES OF OLD CHARGE DENSITY\n");
+        let found = charges::charges(&cell, &structure, &step, &before, &old_clm, 'O', None, &mut w);
+        let f = charges::renormalize(&structure, &found, input.background, input.renormalize, 2, &mut w);
+        if (f - 1.0).abs() > 1e-14 {
+            let _ = writeln!(w, "\n:VSOld: Total Rescaling {}", fixed_or_stars(f, 12, 8));
+            for v in old_clm.iter_mut().flatten().flatten() {
+                *v *= f;
+            }
+            scale(&mut before[..used], f);
+        }
+        w.push_str("     \n       CONVERGENCE TEST\n");
+        distance = Some(charges::distance(&structure, &clm, &old_clm, &mut w));
+        let rest = 1.0 - factor;
+        for (new, old) in clm.iter_mut().flatten().zip(old_clm.iter().flatten()) {
+            for (a, b) in new.iter_mut().zip(old) {
+                *a = *a * factor + rest * b;
+            }
+        }
+        for i in 0..used {
+            mixed[i] = Complex64::new(
+                new[i].re * factor + rest * before[i].re,
+                new[i].im * factor + rest * before[i].im,
+            );
+        }
+    } else {
+        for i in 0..used {
+            mixed[i] = if inversion {
+                Complex64::new(new[i].re, 0.0)
+            } else {
+                new[i]
+            };
+        }
+    }
+    let _ = writeln!(
+        w,
+        ":MIX  :  PRATT  REGULARIZATION: {} GREED:{} {:16}",
+        scientific(REGULARIZATION, 9, 2),
+        fixed_or_stars(factor, 8, 5),
+        ""
+    );
+    w.push_str("     \n       CHARGES OF MIXED CHARGE DENSITY\n");
+    let found = charges::charges(&cell, &structure, &step, &mixed, &clm, 'C', None, &mut w);
+    let f = charges::renormalize(&structure, &found, input.background, input.renormalize, 3, &mut w);
+    if (f - 1.0).abs() > 1e-14 {
+        let _ = writeln!(w, "\n:VSNew: Total Rescaling {}", fixed_or_stars(f, 12, 8));
+        for v in clm.iter_mut().flatten().flatten() {
+            *v *= f;
+        }
+        scale(&mut mixed[..used], f);
+    }
+
+    // The first stars with a coefficient, for the eye.
+    w.push_str(if inversion {
+        "\nPW CHANGE     H    K    L      Current       Change    Residue\n"
+    } else {
+        "\nPW CHANGE     H    K    L             Current                    Change               Residue\n"
+    });
+    let mut shown = 0;
+    for j in 0..count.min(120) {
+        if mixed[j].norm() > 1e-12 {
+            shown += 1;
+            let k = vectors[j];
+            let (change, residue) = (mixed[j] - before[j], new[j] - before[j]);
+            let _ = write!(w, ":PTO{:03}:  {:5}{:5}{:5} ", j + 1, k[0], k[1], k[2]);
+            let small = |v: f64| scientific(v, 11, 3);
+            if inversion {
+                let _ = writeln!(
+                    w,
+                    "{}{}{}",
+                    scientific(mixed[j].re, 15, 8),
+                    small(change.re),
+                    small(residue.re)
+                );
+            } else {
+                let _ = writeln!(
+                    w,
+                    "{}{}{}{}{}{}",
+                    scientific(mixed[j].re, 15, 8),
+                    scientific(mixed[j].im, 15, 8),
+                    small(change.re),
+                    small(change.im),
+                    small(residue.re),
+                    small(residue.im)
+                );
+            }
+        }
+        if shown == 12 {
+            break;
+        }
+    }
+    for v in &mut mixed[..used] {
+        if v.norm() < 1e-16 {
+            *v = Complex64::new(0.0, 0.0);
+        }
+    }
+    let density = files::sum(&Sum {
+        iteration: summary.iteration,
+        title: &structure.title,
+        lattice: &structure.lattice,
+        lengths: structure.lengths,
+        points: points[0],
+        lm: &valence.lm,
+        values: &clm,
+        vectors,
+        mixed: &mixed,
+        old: &before,
+        new: &new,
+        used,
+        inversion,
+    });
+
+    // Energy and forces.
+    let stars = if warning {
+        "*WARNING**"
+    } else if info {
+        "**INFO****"
+    } else {
+        "**********"
+    };
+    if let Some(kinetic) = summary.kinetic {
+        let _ = writeln!(
+            w,
+            "\n:EKIN : {stars} KINETIC ENERGY (Ry)={}\n",
+            fixed_or_stars(kinetic, 22, 8)
+        );
+    }
+    let _ = writeln!(
+        w,
+        "\n:ENE  : {stars} TOTAL ENERGY IN Ry ={}\n",
+        fixed_or_stars(summary.total, 22, 8)
+    );
+    let brat = cell.force_matrix();
+    let mut lattice_forces = Vec::new();
+    for (jatom, (site, force)) in structure.sites.iter().zip(&summary.forces).enumerate() {
+        let Some(mut f) = *force else { continue };
+        // A component whose lattice harmonic the atom does not have must vanish.
+        let has = |l: i32, m: i32| valence.lm[jatom].contains(&(l, m));
+        for (component, present) in [(1, has(1, 1)), (2, has(-1, 1)), (3, has(1, 0))] {
+            if !present && f[component].abs() > 0.0001 {
+                f[component] = 0.0;
+            }
+        }
+        f[0] = (f[1].powi(2) + f[2].powi(2) + f[3].powi(2)).sqrt();
+        let _ = write!(w, ":FOR{:03}: {:3}.ATOM", jatom + 1, jatom + 1);
+        for v in f {
+            w.push_str(&fixed_or_stars(v, 15, 3));
+        }
+        w.push_str(" partial forces\n");
+        let mut local = site.local_rotation;
+        positions::snap(&mut local);
+        let inverse = cell::invert(&local)?;
+        let mut global = [0.0; 3];
+        for (i, g) in global.iter_mut().enumerate() {
+            for j in 0..3 {
+                *g += inverse[j][i] * f[j + 1];
+            }
+        }
+        let mut along = [0.0; 3];
+        for (i, a) in along.iter_mut().enumerate() {
+            for j in 0..3 {
+                *a += brat[j][i] * global[j];
+            }
+        }
+        lattice_forces.push((jatom + 1, along));
+    }
+    if !lattice_forces.is_empty() {
+        w.push_str("       TOTAL FORCE WITH RESPECT TO THE GLOBAL COORDINATE SYSTEM:\n");
+    }
+    for (number, f) in lattice_forces {
+        let _ = write!(w, ":FGL{number:03}: {number:3}.ATOM            ");
+        for v in f {
+            w.push_str(&fixed_or_stars(v, 16, 9));
+        }
+        w.push_str(" partial forces\n");
+    }
+
+    Ok(Output {
+        scf: w,
+        density,
+        structure: new_structure,
+        iteration: summary.iteration,
+        energy: summary.total,
+        distance,
+        factor,
+        charges: found,
+    })
+}

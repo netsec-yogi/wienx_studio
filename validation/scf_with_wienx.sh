@@ -3,7 +3,8 @@
 # WienX in place of the original programs named, and print the energies of both. Everything else (init_lapw,
 # lcore, mixer, the run_lapw script) is the original in ../.reference.
 # usage: scf_with_wienx.sh FILE.struct WORKDIR PROGRAMS [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
-#   PROGRAMS: a list of lapw0, lapw1, lapw2 with commas   (lapw1 stands for lapw1 and lapw1c, lapw2 likewise)
+#   PROGRAMS: a list of lapw0, lapw1, lapw2, lcore, mixer with commas   (lapw1 stands for lapw1 and lapw1c, lapw2
+#   likewise; with mixer both runs mix with PRATT, the only scheme of wienx mixer so far)
 #
 # The original programs depend in their last digits on the number of threads (DECISIONS D-017) and lapw1 leaves
 # sums to BLAS and the eigenvectors to LAPACK (D-021, D-022), so the two runs are compared as numbers, not as
@@ -12,7 +13,7 @@ set -e
 root=$(cd "$(dirname "$0")/../.." && pwd); n=$(basename "$1" .struct); src=$(realpath "$1"); w=$(realpath -m "$2"); programs=$3; t=${4:-1}
 ref=$root/wienx/.reference/wienroot; new=$root/wienx/target/release/wienx
 [ -x "$new" ] || { echo "build first: cargo build --release -p wienx-cli"; exit 2; }
-[ -n "$programs" ] || { echo "name the programs to replace: a list of lapw0, lapw1, lapw2 with commas"; exit 2; }
+[ -n "$programs" ] || { echo "name the programs to replace: a list of lapw0, lapw1, lapw2, lcore, mixer with commas"; exit 2; }
 # a copy of the program directory in which the programs named are wrappers around the new commands
 alt=$w/wienroot_wienx; rm -rf "$alt"; mkdir -p "$alt"
 for f in "$ref"/*; do ln -s "$f" "$alt/$(basename "$f")"; done
@@ -34,6 +35,8 @@ for p in ${programs//,/ }; do
     lapw0) wrapper lapw0 lapw0 "" output0 ;;
     lapw1) wrapper lapw1 lapw1 "" log1; wrapper lapw1c lapw1 "-c" log1 ;;
     lapw2) wrapper lapw2 lapw2 "" log2; wrapper lapw2c lapw2 "-c" log2 ;;
+    lcore) wrapper lcore lcore "" logc ;;
+    mixer) wrapper mixer mixer "" logm; pratt=1 ;;
     *) echo "cannot replace $p"; exit 2 ;;
   esac
 done
@@ -42,12 +45,15 @@ export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STAC
 # time (defect D-18, an undefined logical), so two initialisations cannot be compared.
 i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
 ( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b -numk 1000 -rkmax 7 -vxc PBE > init.log 2>&1 )
+# wienx mixer has straight mixing only: then both runs use it (PRATT with the factor of case.inm)
+# and more iterations are allowed, because straight mixing with the factor 0.2 needs many
+limit=40; [ -z "$pratt" ] || { sed -i '1s/^...../PRATT/' "$i/$n.inm"; limit=200; }
 for kind in original wienx; do
   d=$w/$kind/$n; rm -rf "$w/$kind"; mkdir -p "$w/$kind"; cp -r "$i" "$d"
   if [ $kind = original ]; then W=$ref; else W=$alt; fi
   start=$(date +%s)
   ( cd "$d"; export WIENROOT=$W PATH=$W:$PATH
-    run_lapw -ec 0.000001 -cc 0.00001 -NI > run.log 2>&1 || echo "run_lapw failed for $kind: $(tail -2 run.log | tr '\n' ' ')" )
+    run_lapw -ec 0.000001 -cc 0.00001 -i $limit -NI > run.log 2>&1 || echo "run_lapw failed for $kind: $(tail -2 run.log | tr '\n' ' ')" )
   echo "$kind: $(grep -c ':ITE' "$d/$n.scf") iterations in $(( $(date +%s) - start )) s, $(grep ':ENE' "$d/$n.scf" | tail -1), $(grep ':FER' "$d/$n.scf" | tail -1)"
 done
 python3 - "$w/original/$n/$n.scf" "$w/wienx/$n/$n.scf" <<'PY'

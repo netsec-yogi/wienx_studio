@@ -4667,6 +4667,7 @@ dependencies = [
  "wienx-density-functional",
  "wienx-electronic-structure",
  "wienx-geometry",
+ "wienx-mixing",
  "wienx-potential",
  "wienx-symmetry",
 ]
@@ -4774,6 +4775,15 @@ name = "wienx-math"
 version = "0.1.0"
 dependencies = [
  "num-complex",
+]
+
+[[package]]
+name = "wienx-mixing"
+version = "0.1.0"
+dependencies = [
+ "wienx-core",
+ "wienx-crystal",
+ "wienx-math",
 ]
 
 [[package]]

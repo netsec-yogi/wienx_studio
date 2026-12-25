@@ -21,4 +21,5 @@ wienx-electronic-structure.workspace = true
 wienx-atomic.workspace = true
 wienx-density.workspace = true
 wienx-potential.workspace = true
+wienx-mixing.workspace = true
 wienx-density-functional.workspace = true

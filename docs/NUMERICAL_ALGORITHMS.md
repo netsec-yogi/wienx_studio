@@ -211,6 +211,20 @@ Second variation in the basis of scalar-relativistic eigenstates, optionally wit
 
 A Rust mixer should reach the same converged result. It should not be expected to follow the same iteration path.
 
+### The bookkeeping of `mixer` as migrated (stage 1, crate `wienx-mixing`)
+
+Everything around the mixing scheme is reproduced to the byte, with straight mixing (PRATT) as the scheme:
+
+- **Positions.** `case.struct` gives positions with eight decimals. The original symmetrizes them (each atom of a set is the average of the images of the first one under all operations, taken modulo the lattice, if the image is within 0.01 bohr), snaps coordinates that the local rotation shows to be special, and appends a block `Precise positions` (`3F20.15`) to `case.struct`. A block that agrees with the rounded positions within 1.5e-8 is used as it is and the file is not written again.
+- **Total density.** `case.clmval` (its L = 0 parts times sqrt(4π)) plus `case.clmcor`; the plane-wave list of the new density is cut after the last star whose coefficient exceeds 1e-15 (`:K-LIST`). Without inversion the coefficients of G and −G are made conjugate.
+- **Charges.** Sphere charges by the radial rule of `charge.f`; the interstitial charge from the plane waves times the step function (`setn.f`: analytic transform of the spheres, summed over each star). Sums over plane waves use a compensated (Kahan) sum.
+- **Normalization.** The plane waves of the new density are scaled so that the cell holds the valence and core electrons (`:NEC01`); a leak above 0.005 electrons per atom gives a warning, above 0.1 an error. The old and the mixed density are scaled as a whole by Z/Q if that differs from one by more than 1e-14 (`YES` in `case.inm`; lines `:VSOld`, `:VSNew`).
+- **Mixing.** new·f + (1 − f)·old, element by element, without fused multiply-add (D-025). Without an old density (first iteration) the factor is 1. The charge distance `:DIS` is the square root of the integrated squared difference in the spheres, per atom.
+- **Total energy.** Read from the printed lines of the current iteration in `case.scf`: `:SUM` + `:DEN` + core eigenvalues (lines `:1S 001:` and so on) times the occupations of `case.inc` times the multiplicity. The precision of `:ENE` is therefore the precision of those printed lines.
+- **Output.** `case.clmsum` with the residue and the change of each plane wave in two more columns, and the lines of `case.scfm` (`:CINT`, `:RTO`, `:K-LIST`, `:NEC`, the charges of the new, old and mixed density `:NTO`/`:NPC`, `:OTO`/`:OPC`, `:CTO`/`:CPC`, `:DTO`, `:DIS`, `:MIX`, `:PTO`, `:ENE`).
+
+Not there yet: the multisecant schemes, a change of the lists of harmonics or plane waves between iterations, the semicore density, spin, density matrices and orbital potentials, the force terms that need `FOR` lines of `lapw2`, moving atoms.
+
 ## Total energy
 
 Assembled in `SRC_mixer/scfana.f` from labels in `case.scf`: the `:SUM` eigenvalue sum, the `:DEN` density integral, core eigenvalues times occupations, and optional orbital, van der Waals and dispersion terms. Hybrids and meta-GGAs add further terms.

@@ -1,0 +1,103 @@
+ Euler-Maclaurian Coulomb
+ Consistent 3/8+Simpson combinations at start/end
+ New Mode for Coulomb Integral
+ Extension of core to zero
+ LDM version in phi
+ Fifth-order quadrature in outwin
+ Lebedev-Laikov Grid in lapw0
+
+
+            ---------
+:ITE011: 11. ITERATION
+            ---------
+
+:NATO :    1 INDEPENDENT AND    2 TOTAL ATOMS IN UNITCELL
+       SUBSTANCE: Si diamond                                                  
+
+       LATTICE                      = F   
+:LAT  : LATTICE CONSTANTS= 10.26250 10.26250 10.26250    1.571    1.571    1.571
+:VOL  : UNIT CELL VOLUME =     270.20882
+:POT  : POTENTIAL OPTION EX_PBE EC_PBE VX_PBE VC_PBE
+       MODE OF CALCULATION IS       = RELA
+       NON-SPINPOLARIZED CALCULATION
+:IFFT  : FFT-parameters:  108  108  108 Factor: 2.00
+
+
+   CONVERGENCE PARAMETER FOR PSEUDOCHARGE: NCON=  9
+   MAXIMAL VALUE OF RMT(JATOM)*ABSK(NKK) : RK  =33.52744
+
+
+:VKCOUL :  VK-COUL convergence: 0.998E-08
+ Lebedev grid of          350
+ :rho_min:   2.0000000000000000E-008   1.0000000000000001E-009
+:VCOUL001 ATOMNUMBER=  1 Si      VCOUL-ZERO =  0.10738E+00
+:FIT001: LUSE= 13 SIGMA OF V-XC FIT FOR ATOM  1  0.2478848E-02
+:FIT001: LUSE= 13 SIGMA OF V-XC FIT FOR ATOM  1  0.2478848E-02
+:DEN  : DENSITY INTEGRAL  =          -526.32028160   (Ry)
+       ELS_POTENTIAL_AT Z=0 and Z=0.5:   0.44628   0.44628
+       ELS_POTENTIAL_AT Y=0 and Y=0.5:   0.00000   0.00000
+:VZERO:v0,v0c,v0x  -0.24042   0.44628  -0.68670 v5,v5c,v5x  -0.24042   0.44628  -0.68670
+:VZERY:v0,v0c,v0x  -0.67268   0.00000  -0.67268 v5,v5c,v5x  -0.67268   0.00000  -0.67268
+:VZERX:v0,v0c,v0x  -0.67268   0.00000  -0.67268 v5,v5c,v5x  -0.67268   0.00000  -0.67268
+:LMAX-WF:   10   Non-Spherical LMAX:   6
+
+          ATOMIC SPHERE DEPENDENT PARAMETERS FOR ATOM  Si        
+:e__0001: OVERALL ENERGY PARAMETER IS    0.1908
+          OVERALL BASIS SET ON ATOM IS LAPW
+:E0_0001: E( 0)=    0.1908
+             APW+lo
+:E1_0001: E( 1)=    0.1908
+             APW+lo
+
+       K=  0.000000  0.000000  0.000000            1
+:RKM  : MATRIX SIZE   177LOs:   8  RKM= 6.68  WEIGHT= 1.00  PGR:    
+       EIGENVALUES ARE:
+:EIG00001:      -0.4883242    0.3908401    0.3908401    0.3908401    0.5790341
+:EIG00006:       0.5790341    0.5790341    0.6374981    0.9595194    0.9595194
+:EIG00011:       0.9762360    1.2185015    1.2185015    1.2185015    1.5241174
+       ********************************************************
+
+:KPT   :      NUMBER OF K-POINTS:    47
+       Insulator, EF-inconsistency corrected
+:GAP (global)   :  0.042926 Ry =     0.584 eV (accurate value if proper k-mesh)
+         Bandranges (emin - emax) and occupancy:
+:BAN00001:   1   -0.488324   -0.173130  2.00000000
+:BAN00002:   2   -0.183885    0.390840  2.00000000
+:BAN00003:   3    0.072177    0.390840  2.00000000
+:BAN00004:   4    0.113430    0.390840  2.00000000
+:BAN00005:   5    0.433766    0.661113  0.00000000
+:BAN00006:   6    0.443278    0.813491  0.00000000
+:BAN00007:   7    0.579034    1.134096  0.00000000
+:BAN00008:   8    0.637498    1.134096  0.00000000
+:BAN00009:   9    0.841773    1.200132  0.00000000
+        Energy to separate low and high energystates: -999.00000
+
+
+:NOE  : NUMBER OF ELECTRONS          =    8.000
+
+:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.3908400558
+:GMA  : POTENTIAL AND CHARGE CUT-OFF  16.00 Ry**.5
+
+:POS001: ATOM    1 X,Y,Z = 0.12500 0.12500 0.12500  MULT= 2  ZZ= 14.000  Si        
+
+       LMMAX  6
+       LM=   0 0  4 0  4 4  6 0  6 4 -3 2
+
+:CHA001: TOTAL VALENCE CHARGE INSIDE SPHERE   1 =   2.0387    (RMT=  2.1000 )
+:PCS001: PARTIAL CHARGES SPHERE =  1 S,P,D,F,      D-EG,D-T2G 
+:QTL001: 0.8468 1.1087 0.0766 0.0053 0.0000 0.0000 0.0000 0.0127 0.0639 0.0000 0.0000 0.0000
+        Q-s-low E-s-low   Q-p-low E-p-low   Q-d-low E-d-low   Q-f-low E-f-low
+:EPL001:  0.0000 10.0000    0.0000 10.0000    0.0000 10.0000    0.0000 10.0000
+        Q-s-hi  E-s-hi    Q-p-hi  E-p-hi    Q-d-hi  E-d-hi    Q-f-hi  E-f-hi 
+:EPH001:  0.8468 -0.1894    1.1087  0.1543    0.0766  0.1454    0.0053  0.0333
+
+:CHA  : TOTAL VALENCE CHARGE INSIDE UNIT CELL =       8.000000
+
+:SUM  : SUM OF EIGENVALUES =           0.148229754
+
+
+        1.ATOM      Si                    4 CORE STATES
+:1S 001: 1S                -130.425137802 Ry
+:2S 001: 2S                  -9.440386383 Ry
+:2PP001: 2P*                 -6.240758089 Ry
+:2P 001: 2P                  -6.193276488 Ry
