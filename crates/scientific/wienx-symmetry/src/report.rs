@@ -161,3 +161,28 @@ pub fn in2_sy(a: &Analysis) -> String {
     let _ = writeln!(w, "NOFILE        FILE/NOFILE  write recprlist");
     w
 }
+
+/// `case.struct_st` as the original writes it: the struct file with the site symmetries, local rotation
+/// matrices and operations that were found. The original does not write the whole file anew: it copies the
+/// first three lines and the line of every atom with its name, sphere and atomic number from the file it
+/// read, each cut or filled with blanks to 79 characters. `original` is that file.
+///
+/// # Errors
+/// If a number does not fit the format of the file.
+pub fn struct_st(original: &[u8], a: &Analysis) -> Result<Vec<u8>> {
+    let text = a.structure.to_struct_file()?;
+    let old: Vec<&[u8]> = original.split(|b| *b == b'\n').collect();
+    let mut w = Vec::with_capacity(text.len() + 64);
+    for (n, line) in text.lines().enumerate() {
+        let copied = n < 3 || line.get(10..15) == Some(" NPT=");
+        match old.get(n).filter(|_| copied) {
+            Some(theirs) => {
+                let theirs = theirs.strip_suffix(b"\r").unwrap_or(theirs);
+                w.extend(theirs.iter().copied().chain(std::iter::repeat(b' ')).take(79));
+            }
+            None => w.extend_from_slice(line.as_bytes()),
+        }
+        w.push(b'\n');
+    }
+    Ok(w)
+}

@@ -33,6 +33,7 @@ wienx-atomic = { path = "crates/scientific/wienx-atomic" }
 wienx-density = { path = "crates/scientific/wienx-density" }
 wienx-potential = { path = "crates/scientific/wienx-potential" }
 wienx-mixing = { path = "crates/scientific/wienx-mixing" }
+wienx-init = { path = "crates/scientific/wienx-init" }
 wienx-scf = { path = "crates/scientific/wienx-scf" }
 
 [workspace.lints.rust]

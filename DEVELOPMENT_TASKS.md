@@ -45,6 +45,8 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | `lapw2` speed: k-points in parallel; the sums over plane waves use complex arithmetic also in the real version; one FFT plan per run | – |
 | `lapw2`: the other integration methods (`GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`), spin polarization, forces (`FOR`), modes `QTL` and `EFG`, `case.output2`, `ISPLIT` 88/99, `OCTAH`/`TRIGO`, density matrices | – |
 | `mixer` stage 2: multisecant scheme `MSR1` with the template settings (`qmix9.f` and its helpers, GPL, see D-024): first step, steps with history, rejection and step back, restart from a converged density, state files in the binary layout of the original | Done and compared (D-026): first step byte-identical on 100 cases; 62 recorded calls and 156 stress calls on Si, GaAs, MoS2, Te; Si and GaAs cycles by WienX alone take the same iterations as unmodified WIEN2k |
+| Initialisation: `wienx init` (`init_lapw -b` with `instgen_lapw`; crate `wienx-init`; `case.struct_nn` and `case.struct_st` written as the originals do) | done: 139 of 162 cases byte-identical to `init_lapw -b` (`validation/compare_init.py`); Si and GaAs run from the struct file alone |
+| Initialisation: `-prec 2`/`3`, spin (`-sp`), reduction of the spheres (`setrmt`, `-red`), `sgroup`, day file | – |
 | `mixer`: `MSR1` with other factors, option lines of `case.inm` and the steering files; `MSEC3` and the other schemes; `MSR1a` (atoms) | – |
 | `mixer`: changing lists of plane waves and harmonics, semicore density, spin | – |
 | SCF cycle behind the job manager (events of `wienx-scf` to the API, progress, cancel through `.stop`), results in the application | – (`wienx scf` runs Si and GaAs on the command line) |

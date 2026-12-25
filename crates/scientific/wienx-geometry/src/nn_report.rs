@@ -322,3 +322,72 @@ pub fn shells(a: &Analysis) -> String {
     }
     w
 }
+
+/// `case.struct_nn` as the original writes it. The file always begins with the title of the struct file, cut
+/// or filled to 79 characters, and without a new grouping of the atoms that is all of it. With one, the
+/// struct file follows in the short form of `nn`: lattice type and number of atoms without their labels, the
+/// four characters of the mode, positions without `ATOM` and `X=`, and names made of the first two characters
+/// of the old name and the number of the atom.
+#[must_use]
+pub fn struct_nn(original: &[u8], regrouped: Option<&Structure>) -> Vec<u8> {
+    let mut lines = original.split(|b| *b == b'\n');
+    let mut field = |skip: usize, width: usize| -> Vec<u8> {
+        let line = lines.next().unwrap_or(&[]);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        (line.iter().copied().skip(skip).chain(std::iter::repeat(b' ')))
+            .take(width)
+            .collect()
+    };
+    let mut w = field(0, 79);
+    w.push(b'\n');
+    let Some(new) = regrouped else { return w };
+    let lattice = field(0, 4);
+    let mode = field(13, 4);
+    w.extend(lattice);
+    w.extend(format!("{}{}\n", " ".repeat(22), int_or_stars(new.sites.len() as i64, 4)).bytes());
+    w.extend(mode);
+    w.push(b'\n');
+    let mut t = String::new();
+    for v in new.lengths.iter().chain(&new.angles) {
+        t.push_str(&f(*v, 10, 6));
+    }
+    t.push('\n');
+    for (j, site) in new.sites.iter().enumerate() {
+        for (m, p) in site.positions.iter().enumerate() {
+            let _ = writeln!(
+                t,
+                "   {}    {}   {}   {}",
+                int_or_stars(-(j as i64 + 1), 5),
+                f(p[0], 10, 8),
+                f(p[1], 10, 8),
+                f(p[2], 10, 8)
+            );
+            if m == 0 {
+                let _ = writeln!(
+                    t,
+                    "{}{}{} 8",
+                    " ".repeat(15),
+                    int_or_stars(site.positions.len() as i64, 2),
+                    " ".repeat(17)
+                );
+            }
+        }
+        let element: String = format!("{:<2}", site.name).chars().take(2).collect();
+        let number = (j + 1).to_string();
+        let _ = writeln!(
+            t,
+            "{element}{number}{} NPT={}  R0={} RMT={}   Z:{}",
+            " ".repeat(8usize.saturating_sub(number.len())),
+            int_or_stars(site.mesh_points as i64, 5),
+            f(site.r0, 10, 8),
+            f(site.rmt, 10, 4),
+            f(site.z, 5, 1)
+        );
+        for row in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+            let _ = writeln!(t, "{}{}", " ".repeat(20), row.map(|x| f(x, 10, 7)).concat());
+        }
+    }
+    t.push_str("           0\n");
+    w.extend(t.bytes());
+    w
+}

@@ -4667,6 +4667,7 @@ dependencies = [
  "wienx-density-functional",
  "wienx-electronic-structure",
  "wienx-geometry",
+ "wienx-init",
  "wienx-mixing",
  "wienx-potential",
  "wienx-scf",
@@ -4753,6 +4754,13 @@ version = "0.1.0"
 dependencies = [
  "wienx-core",
  "wienx-crystal",
+]
+
+[[package]]
+name = "wienx-init"
+version = "0.1.0"
+dependencies = [
+ "wienx-core",
 ]
 
 [[package]]

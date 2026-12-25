@@ -1,0 +1,361 @@
+//! `wienx init`: the initialisation of a calculation, in the order of `init_lapw` in its batch mode.
+
+use crate::programs::{self, Flags};
+use std::path::Path;
+use wienx_core::{Error, Result};
+use wienx_electronic_structure::kmesh::{self, Density, Reduction};
+use wienx_init::choices::{self, Wishes};
+use wienx_init::decimal::Decimal;
+use wienx_init::{configurations, edits};
+
+fn read(case: &str, extension: &str) -> Result<String> {
+    std::fs::read_to_string(format!("{case}.{extension}"))
+        .map_err(|e| Error::Invalid(format!("{case}.{extension}: {e}")))
+}
+
+fn write(case: &str, extension: &str, text: &str) -> Result<()> {
+    Ok(std::fs::write(format!("{case}.{extension}"), text)?)
+}
+
+/// True if the file exists and is not empty.
+fn filled(case: &str, extension: &str) -> bool {
+    std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0)
+}
+
+fn copy(case: &str, from: &str, to: &str) -> Result<()> {
+    std::fs::copy(format!("{case}.{from}"), format!("{case}.{to}"))?;
+    Ok(())
+}
+
+/// The words of all lines that hold `pattern`, as the script gets them from `grep` in backquotes.
+fn words<'a>(text: &'a str, pattern: &str) -> Vec<&'a str> {
+    text.lines()
+        .filter(|l| l.contains(pattern))
+        .flat_map(str::split_whitespace)
+        .collect()
+}
+
+/// How many k-points are asked for.
+enum Mesh {
+    /// Chosen from the cell: one point per 0.1 bohr⁻¹ along each reciprocal vector, times the factor of the
+    /// precision.
+    Automatic,
+    Total(String),
+    Divisions([u32; 3]),
+    Spacing(f64),
+}
+
+/// Takes `-numk N`, `-numk 0 N1 N2 N3` or `-numk -1 SPACING` out of the options.
+fn mesh_wish(options: &mut Vec<&str>) -> Result<Mesh> {
+    let Some(at) = options.iter().position(|o| *o == "-numk") else {
+        return Ok(Mesh::Automatic);
+    };
+    let bad = || Error::Invalid("-numk needs a number, or 0 and three divisions, or -1 and a spacing".into());
+    let first = *options.get(at + 1).ok_or_else(bad)?;
+    let taken = match first {
+        "0" => 5,
+        "-1" => 3,
+        _ => 2,
+    };
+    if options.len() < at + taken {
+        return Err(bad());
+    }
+    let values: Vec<&str> = options.drain(at..at + taken).skip(2).collect();
+    Ok(match first {
+        "0" => {
+            let n: Vec<u32> = values.iter().filter_map(|v| v.parse().ok()).collect();
+            Mesh::Divisions(<[u32; 3]>::try_from(n).map_err(|_| bad())?)
+        }
+        "-1" => Mesh::Spacing(values[0].parse().map_err(|_| bad())?),
+        _ => Mesh::Total(first.to_string()),
+    })
+}
+
+/// `init_lapw -b`. Returns false if a program reports that it did not finish properly.
+#[allow(clippy::too_many_lines)]
+pub fn init(case: &str, options: &[&str]) -> Result<bool> {
+    let mut options = options.to_vec();
+    let mesh = mesh_wish(&mut options)?;
+    let mut flags = Flags(options);
+    flags.switch("-b");
+    let mut no_metal = flags.switch("-nometal");
+    let precision = match flags.value::<String>("-prec")? {
+        None => None,
+        Some(text) => {
+            // as the script: the first character is the level, an n after it stands for -nometal
+            no_metal |= text.chars().nth(1) == Some('n');
+            let level = text.chars().next().and_then(|c| c.to_digit(10));
+            Some(level.ok_or_else(|| Error::Invalid(format!("-prec: cannot use '{text}'")))? as u8)
+        }
+    };
+    let functional: String = flags.value("-vxc")?.unwrap_or_else(|| "13".into());
+    let mut core_limit: f64 = flags.value("-ecut")?.unwrap_or(-6.0);
+    if core_limit > 1.01 {
+        println!("ecut value invalid, reset to -6.0 Ry");
+        core_limit = -6.0;
+    }
+    if core_limit < -12.0 {
+        println!("ecut value lower than -12., reset to -6.0 Ry");
+        core_limit = -6.0;
+    }
+    let wishes = Wishes {
+        precision,
+        rkmax: flags.value("-rkmax")?,
+        lvns: flags.value::<u32>("-lvns")?.map(|l| l.clamp(4, 10)),
+        gmax: flags.value("-gmax")?,
+        fftfac: flags.value("-fftfac")?,
+    };
+    let lmax = flags.value::<u32>("-lmax")?.map(|l| l.clamp(8, 12));
+    let fourier: Option<[String; 3]> = flags.three::<u32>("-fft")?.map(|m| m.map(|n| n.to_string()));
+    let automatic_fourier = flags.switch("-autofft");
+    let mixing: Option<String> = flags.value("-mix")?;
+    let fermi: Option<String> = flags.value("-fermit")?;
+    let fermi_entropy: Option<String> = flags.value("-fermits")?;
+    for width in [&fermi, &fermi_entropy].into_iter().flatten() {
+        if width.parse::<f64>().map_or(true, |w| w > 0.020) {
+            return Err(Error::Invalid(
+                "the Fermi smearing must be a number not above 0.02 Ry".into(),
+            ));
+        }
+    }
+    let shift = !flags.switch("-nokshift");
+    let (wanted, unwanted) = (flags.switch("-hdlo"), flags.switch("-nohdlo"));
+    let high_los = wanted && !unwanted;
+    for missing in ["-sp", "-red", "-nodstart", "-s", "-e", "-m", "-bw", "-f"] {
+        if flags.switch(missing) {
+            return Err(Error::Invalid(format!("init {missing} is not available")));
+        }
+    }
+    flags.finish()?;
+    if wishes.precision.is_some_and(|p| p > 1) {
+        return Err(Error::Invalid(
+            "-prec 2 and 3 are not available (they change sphere radii and core states); use 0 or 1".into(),
+        ));
+    }
+
+    // nn, with the bond factor 2; atoms that are grouped wrongly are regrouped and nn runs again
+    let mut rounds = 0;
+    loop {
+        println!("init: nn");
+        programs::nn(case, &["-factor", "2"])?;
+        let report = read(case, "outputnn")?;
+        if report.contains("UNPHYSICAL RMT of") {
+            return Err(Error::Invalid(format!(
+                "the sphere sizes are unphysically small, see {case}.outputnn"
+            )));
+        }
+        if report.contains("WARNING:") {
+            rounds += 1;
+            if !Path::new(&format!("{case}.struct_nn")).exists() || rounds > 5 {
+                return Err(Error::Invalid(format!(
+                    "nn warns and gives no new struct file that ends the warning, see {case}.outputnn (init_lapw \
+                     would run nn without end here)"
+                )));
+            }
+            copy(case, "struct", "struct_init")?;
+            copy(case, "struct_nn", "struct")?;
+            println!("init: atoms regrouped by nn, the struct file before is kept as {case}.struct_init");
+            continue;
+        }
+        if report.contains("ERROR") {
+            return Err(Error::Invalid(format!("nn reports an error, see {case}.outputnn")));
+        }
+        break;
+    }
+
+    // symmetry
+    println!("init: symmetry");
+    let _ = std::fs::remove_file(format!("{case}.in2_sy"));
+    programs::symmetry(case, &[])?;
+    let report = read(case, "outputs")?;
+    if words(&report, "SHIFTED").len() == 9 {
+        return Err(Error::Invalid(format!(
+            "the structure has an inversion centre that is not at the origin; shift the atoms as {case}.outputs \
+             says (struct file with the shift: {case}.struct_st is not it; use x sgroup of WIEN2k or shift by hand)"
+        )));
+    }
+    let orders: Vec<&str> = report
+        .lines()
+        .filter(|l| l.contains("nsym found by symmetry differs"))
+        .flat_map(|l| l.get(55..).unwrap_or("").split_whitespace())
+        .collect();
+    if let [found, given] = orders[..] {
+        if found.parse::<i64>().unwrap_or(0) < given.parse::<i64>().unwrap_or(0) {
+            return Err(Error::Invalid(format!(
+                "the struct file lists {given} symmetry operations but only {found} are symmetries of the structure"
+            )));
+        }
+    }
+    if report.contains("ERROR") {
+        return Err(Error::Invalid(format!("symmetry reports an error, see {case}.outputs")));
+    }
+
+    // lstart, with the configurations of instgen_lapw unless the case has its own
+    println!("init: lstart");
+    if !Path::new(&format!("{case}.inst")).exists() {
+        write(case, "inst", &configurations::inst(&read(case, "struct")?)?)?;
+    }
+    let limit = core_limit.to_string();
+    let mut lstart = vec!["-xc", functional.as_str(), "-ecut", limit.as_str()];
+    if high_los {
+        lstart.push("-hdlo");
+    }
+    // As the script, the run goes on if an atom did not become self-consistent; lstart has said so.
+    programs::lstart(case, &lstart)?;
+    let _ = std::fs::remove_file(".lcore");
+    let warnings = read(case, "outputst")?
+        .lines()
+        .filter(|l| l.contains("WARNING") && !l.contains("R0"))
+        .flat_map(str::split_whitespace)
+        .count();
+    let leaking = warnings > 2;
+    if leaking {
+        std::fs::write(".lcore", "")?;
+        println!("init: core charge leaks out of a sphere: file .lcore created");
+    }
+    write(
+        case,
+        "in2_st",
+        &format!("{}{}", read(case, "in2_ls")?, read(case, "in2_sy")?),
+    )?;
+
+    // the cutoffs
+    let chosen = choices::choose(&read(case, "struct")?, &wishes)?;
+    println!(
+        "init: smallest sphere {} (Z = {}); RKmax {}, LVNS {}, GMAX {}, IFFT factor {}",
+        chosen.smallest_radius, chosen.its_number, chosen.rkmax, chosen.lvns, chosen.gmax, chosen.fftfac
+    );
+    if chosen.large_sphere {
+        println!("init: there are spheres above 2.35 bohr: consider high-derivative local orbitals (-hdlo) or smaller spheres");
+    }
+    let mut in1 = edits::rkmax(&read(case, "in1_st")?, &chosen.rkmax);
+    if let Some(l) = lmax {
+        in1 = edits::lmax(&in1, l);
+    }
+    in1 = edits::lvns(&in1, chosen.lvns);
+    write(case, "in1_st", &in1)?;
+    let mut in2 = read(case, "in2_st")?;
+    if let Some(width) = &fermi {
+        in2 = edits::smearing(&in2, &format!("TEMP   {width}  "));
+    }
+    if let Some(width) = &fermi_entropy {
+        in2 = edits::smearing(&in2, &format!("TEMPS  {width}   "));
+    }
+    in2 = edits::gmax(&in2, &chosen.gmax);
+    write(case, "in2_st", &in2)?;
+    if let Some(factor) = &mixing {
+        write(case, "inm_st", &edits::mixing(&read(case, "inm_st")?, factor))?;
+    }
+
+    // the input files
+    if Path::new(&format!("{case}.struct_st")).exists() {
+        copy(case, "struct", "struct_orig")?;
+        copy(case, "struct_st", "struct")?;
+    }
+    for (from, to) in [
+        ("in0_st", "in0"),
+        ("in1_st", "in1"),
+        ("in2_st", "in2"),
+        ("inc_st", "inc"),
+        ("inm_st", "inm"),
+        ("inq_st", "inq"),
+    ] {
+        if Path::new(&format!("{case}.{from}")).exists() {
+            copy(case, from, to)?;
+        }
+    }
+    if words(&report, "INVERSION").len() == 7 {
+        println!("init: no inversion symmetry: input files for the complex versions");
+        std::fs::rename(format!("{case}.in1"), format!("{case}.in1c"))?;
+        std::fs::rename(format!("{case}.in2"), format!("{case}.in2c"))?;
+    } else if filled(case, "in1c") {
+        return Err(Error::Invalid(format!(
+            "{case}.in1c is left from another structure without inversion symmetry; remove {case}.in1c and {case}.in2c"
+        )));
+    }
+    let complex = if filled(case, "in1c") { "c" } else { "" };
+
+    // the k-mesh
+    println!("init: kgen");
+    let structure = crate::load(&format!("{case}.struct"))?;
+    let density = match mesh {
+        Mesh::Divisions(n) => Density::Divisions(n),
+        Mesh::Spacing(d) => Density::Spacing(d),
+        Mesh::Total(text) => {
+            let whole = text.split('.').next().unwrap_or("");
+            Density::Total(
+                whole
+                    .parse()
+                    .map_err(|_| Error::Invalid(format!("-numk: cannot use '{text}'")))?,
+            )
+        }
+        Mesh::Automatic => {
+            // the lengths of the reciprocal vectors as kgen prints them, with three decimals
+            let probe = kmesh::generate(&structure, Density::Total(1), true, Reduction::WithTimeReversal)?;
+            let mut points: u128 = 1;
+            let mut basic = [0u128; 3];
+            for (i, g) in probe.reciprocal.iter().enumerate() {
+                let length = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+                let printed = wienx_core::fortran::fixed_or_stars(length, 8, 3);
+                let shown = Decimal::parse(printed.trim())?;
+                basic[i] = shown.with_scale(3).digits / 100 + 1;
+                points *= basic[i];
+            }
+            let level = wishes.precision.unwrap_or(1);
+            // factor 1 at precision 1, 0.1 at precision 0, a tenth of that for insulators
+            let tenths = u32::from(level == 0) + u32::from(no_metal);
+            let total = (points / 10u128.pow(tenths)).max(1);
+            println!(
+                "init: basic k-mesh {} {} {} = {points}, factor 1e-{tenths}: {total} k-points asked for",
+                basic[0], basic[1], basic[2]
+            );
+            Density::Total(u32::try_from(total).map_err(|_| Error::Invalid("too many k-points".into()))?)
+        }
+    };
+    let k = kmesh::generate(&structure, density, shift, Reduction::WithTimeReversal)?;
+    write(
+        case,
+        "klist",
+        &wienx_electronic_structure::kmesh_files::klist(&k, density),
+    )?;
+    write(case, "kgen", &wienx_electronic_structure::kmesh_files::tetrahedra(&k))?;
+    write(case, "outputkgen", &wienx_electronic_structure::kmesh_files::log(&k))?;
+    println!(
+        "init: {} k-points, divisions {} {} {}",
+        k.points.len(),
+        k.divisions[0],
+        k.divisions[1],
+        k.divisions[2]
+    );
+    if fermi.is_none() && fermi_entropy.is_none() && k.divisions[2] == 1 {
+        let name = if filled(case, "in2c") { "in2c" } else { "in2" };
+        write(case, name, &edits::smearing(&read(case, name)?, "TEMP   0.002  "))?;
+        println!("init: two-dimensional k-mesh: {case}.{name} set to TEMP 0.002");
+    }
+
+    // the starting density
+    println!("init: dstart");
+    if !filled(case, &format!("in1{complex}")) {
+        return Err(Error::Invalid(format!("{case}.in1{complex} is missing or empty")));
+    }
+    programs::dstart(case, &[])?;
+    if filled(case, "in0_std") {
+        let mut in0 = read(case, "in0_std")?;
+        if let Some([a, b, c]) = &fourier {
+            in0 = edits::mesh(&in0, Some([a, b, c]));
+        }
+        if automatic_fourier {
+            in0 = edits::mesh(&in0, None);
+        }
+        in0 = edits::enhancement(&in0, &chosen.fftfac);
+        write(case, "in0_std", &in0)?;
+        copy(case, "in0_std", "in0")?;
+    }
+    std::fs::copy(format!("{case}.clmsum"), "new_super.clmsum")?;
+
+    // without spin polarization half the bands
+    write(case, "in1_st", &edits::half_the_bands(&read(case, "in1_st")?))?;
+    copy(case, "in1_st", &format!("in1{complex}"))?;
+    println!("init: done; next: wienx scf {case}");
+    Ok(true)
+}

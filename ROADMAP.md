@@ -22,4 +22,4 @@ evidence is in [STATUS.md](STATUS.md).
 2. `lapw0`: Coulomb potential first (compared through `case.vcoul`), then exchange-correlation in the spheres and on the FFT mesh, then the potential files, the energy terms, field gradients and `case.scf0` (all done without spin polarization); spin polarization later.
 3. `lapw2`: Fermi energy and weights (done, identical to the original); valence density (done without spin polarization: 100 cases against the original, and inside the SCF cycle on Si and GaAs).
 4. `lapw1` with k-points in parallel (its eigensolver runs on `faer` kernels and is as fast as the original on one thread).
-5. `mixer` (straight mixing and MSR1 done) and the SCF driver (done: silicon and GaAs run by WienX alone, compared iteration by iteration with the reference).
+5. `mixer` (straight mixing and MSR1 done) and the SCF driver (done: silicon and GaAs run by WienX alone, compared iteration by iteration with the reference), and the initialisation from a struct file (`wienx init`, done for batch mode without spin).

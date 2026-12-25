@@ -1,0 +1,12 @@
+[package]
+name = "wienx-init"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Initialisation of a calculation: configurations of the free atoms, choice of the cutoffs, preparation of the input files (init_lapw and instgen_lapw of WIEN2k)"
+
+[lints]
+workspace = true
+
+[dependencies]
+wienx-core.workspace = true

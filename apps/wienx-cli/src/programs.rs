@@ -17,15 +17,15 @@ use wienx_geometry::{neighbours, nn_report};
 use wienx_symmetry::report;
 
 /// Options of the form `-name` or `-name value`.
-struct Flags<'a>(Vec<&'a str>);
+pub(crate) struct Flags<'a>(pub(crate) Vec<&'a str>);
 
 impl<'a> Flags<'a> {
-    fn switch(&mut self, name: &str) -> bool {
+    pub(crate) fn switch(&mut self, name: &str) -> bool {
         let found = self.0.iter().position(|a| *a == name);
         found.map(|i| self.0.remove(i)).is_some()
     }
 
-    fn value<T: FromStr>(&mut self, name: &str) -> Result<Option<T>> {
+    pub(crate) fn value<T: FromStr>(&mut self, name: &str) -> Result<Option<T>> {
         let Some(i) = self.0.iter().position(|a| *a == name) else {
             return Ok(None);
         };
@@ -40,7 +40,7 @@ impl<'a> Flags<'a> {
         }
     }
 
-    fn three<T: FromStr + Copy>(&mut self, name: &str) -> Result<Option<[T; 3]>> {
+    pub(crate) fn three<T: FromStr + Copy>(&mut self, name: &str) -> Result<Option<[T; 3]>> {
         let Some(i) = self.0.iter().position(|a| *a == name) else {
             return Ok(None);
         };
@@ -58,7 +58,7 @@ impl<'a> Flags<'a> {
         Ok(Some([a, b, c]))
     }
 
-    fn finish(self) -> Result<()> {
+    pub(crate) fn finish(self) -> Result<()> {
         match self.0.first() {
             Some(a) => Err(Error::Invalid(format!("unknown option {a}"))),
             None => Ok(()),
@@ -106,8 +106,12 @@ pub fn nn(case: &str, options: &[&str]) -> Result<bool> {
             j + 1
         );
     }
-    if let Some(new) = &a.regrouped {
-        write(case, "struct_nn", &new.to_struct_file()?)?;
+    let original = std::fs::read(format!("{case}.struct"))?;
+    std::fs::write(
+        format!("{case}.struct_nn"),
+        nn_report::struct_nn(&original, a.regrouped.as_ref()),
+    )?;
+    if a.regrouped.is_some() {
         println!("atoms are grouped wrongly: created {case}.struct_nn, see {case}.outputnn");
     }
     Ok(a.regrouped.is_none())
@@ -120,7 +124,8 @@ pub fn symmetry(case: &str, options: &[&str]) -> Result<bool> {
     let a = wienx_symmetry::analyse(&s)?;
     write(case, "outputs", &report::outputs(&s, &a)?)?;
     write(case, "in2_sy", &report::in2_sy(&a))?;
-    write(case, "struct_st", &a.structure.to_struct_file()?)?;
+    let original = std::fs::read(format!("{case}.struct"))?;
+    std::fs::write(format!("{case}.struct_st"), report::struct_st(&original, &a)?)?;
     let g = &a.space_group;
     println!("{} symmetry operations", g.operations.len());
     match g.inversion_shift {
@@ -886,6 +891,13 @@ pub fn scf(case: &str, options: &[&str]) -> Result<bool> {
     let iterations: Option<u32> = flags.value("-i")?;
     let keep_history = flags.switch("-NI");
     flags.finish()?;
+    if Path::new(".lcore").exists() {
+        return Err(Error::Invalid(
+            "the file .lcore asks for the superposition of core densities in every iteration (core charge leaks out \
+             of a sphere), which is not available; use larger spheres or a lower -ecut in the initialisation"
+                .into(),
+        ));
+    }
     if !keep_history && Path::new(&format!("{case}.broyd1")).exists() {
         // As run_lapw: a history of the mixer from an earlier run is not continued, unless -NI is given.
         let prefix = format!("{case}.broyd");

@@ -1,5 +1,6 @@
 //! Command-line entry point.
 
+mod init;
 mod programs;
 
 use std::process::ExitCode;
@@ -79,6 +80,15 @@ const USAGE: &str = "usage:
                                     CASE.inm, the files that steer single steps (.pratt, .msec, ...)
                                     (.pratt, .msec and so on), semicore density, density matrices, orbital
                                     potentials, moving atoms
+  wienx init CASE [-prec 0|1[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
+             [-ecut RY] [-rkmax X] [-lvns L] [-lmax L] [-gmax G] [-fftfac F] [-fft N1 N2 N3] [-autofft]
+             [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo]
+                                    the initialisation of a calculation from CASE.struct alone (init_lapw in
+                                    batch mode with instgen_lapw): nn, symmetry, atomic configurations,
+                                    lstart, the inputs of the cycle with the choices of the precision,
+                                    kgen and dstart; then: wienx scf CASE
+                                    not available: sgroup (it changes no file in batch mode), -prec 2 and 3,
+                                    spin polarisation (-sp), reduction of the spheres (-red), the day file
   wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
                                     mixer in turn until the total energy (-ec, default 0.0001 Ry; not tested
@@ -141,6 +151,7 @@ fn main() -> ExitCode {
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         ["mixer", case, ref options @ ..] => programs::mixer(case, options),
+        ["init", case, ref options @ ..] => init::init(case, options),
         ["scf", case, ref options @ ..] => programs::scf(case, options),
         ["testconv", case, ref options @ ..] => programs::testconv(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),

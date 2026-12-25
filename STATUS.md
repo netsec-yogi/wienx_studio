@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX runs a self-consistent calculation on its own from an initialised case (`wienx scf`), for structures without spin polarization, with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation (`init_lapw`) is not migrated as a whole, and nothing of this is connected to the application yet. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), for structures without spin polarization, with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at precision 0 and 1. Nothing of this is connected to the application yet. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -20,11 +20,11 @@ WienX runs a self-consistent calculation on its own from an initialised case (`w
 | Run numerical verification tests | yes | 12 tests, all pass; a deliberately wrong backend fails 5 (SCIENTIFIC_VALIDATION.md) |
 | No fake results | yes | Calculation Studio, Job Manager, Visualization and Results show the feature list and no numbers; end-to-end step 9 |
 
-## Test counts (run on 2026-12-24)
+## Test counts (run on 2026-12-24; Rust tests again on 2026-12-25)
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 183 passed, 0 failed |
+| `cargo test --workspace` | 252 passed, 0 failed |
 | `npm test` (frontend unit tests) | 54 passed, 0 failed |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -35,8 +35,12 @@ WienX runs a self-consistent calculation on its own from an initialised case (`w
 | `validation/compare_potential.py` | 72 of 72 dense cases (4 of them on self-consistent densities) and 4 vacuum cases: `vcoul`, `vsp` byte-identical; spheres of `r2v`, `vtotal`, `vns` identical as printed, plane waves within 1e-11 (largest 9.7e-13); `scf0` identical up to a unit of the last digit in plane-wave sums, including 107 field gradients and 104 force lines |
 | `validation/compare_energy.py` | 89 of 89 dense cases within 1e-11 (largest relative difference 8.7e-14); 4 vacuum cases within 3e-14 |
 
-`nn`, `symmetry` and `kgen` were last compared with the originals before the folders were renamed; their unit
-tests pass, their full comparisons were not rerun since.
+`nn`, `symmetry` and `kgen` were compared with the originals again on 2026-12-25, after `wienx nn` and
+`wienx symmetry` began to write `case.struct_nn` and `case.struct_st` as the originals do: `compare_nn.sh` 87
+same (`struct_nn` now byte for byte), 5 refused, 2 in which the original does not finish, 0 different;
+`compare_symmetry.py` 83 same, 2 with equivalent translations, 3 explained, 4 refused by both, 1 refused by
+WienX (lattice constants zero), 1 in which the original fails, 0 different; `compare_kgen.py` 609 same, 6
+without symmetry, 7 in which the original fails.
 
 ## Not done in v0.1
 
@@ -230,6 +234,31 @@ tests pass, their full comparisons were not rerun since.
     `run_lapw` does, `-NI` keeps them.
   - **Not migrated:** all other options of `run_lapw` (spin, spin-orbit coupling, forces, moving atoms,
     k-points in parallel, hybrid functionals, iterative diagonalization).
+- **Initialisation** (`wienx init CASE [options]`, crate `wienx-init`): `init_lapw` in batch mode with
+  `instgen_lapw`, as one command over the migrated programs: `nn` (regrouped atoms taken over from
+  `case.struct_nn`), `symmetry`, the table of atomic configurations (119 elements), `lstart`, the choice of
+  RKmax, `LVNS`, GMAX and the mesh factor from the smallest sphere and its element (precision 0 and 1), the edits of the input
+  files, the real or complex version, `kgen` with the automatic mesh, `dstart`. `wienx nn` now writes
+  `case.struct_nn` always and `wienx symmetry` writes `case.struct_st`, both in the layout of the originals.
+  - Against `init_lapw -b` of WIEN2k 24.1 (`validation/compare_init.py`; the example struct files of WIEN2k,
+    the test materials and every fourth synthetic structure, nine sets of options in turn): **139 of
+    162 cases identical in all files** (35,545,148 lines; 81 without inversion, 3 with `.lcore`); in
+    3 of them the struct files differ in the sign of translations that are zero. 19 cases are stopped by
+    both (overlapping spheres, atom names without an element symbol), 4 differ by recorded defects of
+    the original `symmetry`, none differs otherwise.
+  - **From the struct file to the converged energy** with no original program: Si (`-numk 1000 -rkmax 7 -vxc
+    PBE`) 10 iterations, −1160.14339288 Ry, 27 s. GaAs with all defaults against `init_lapw -b` and `run_lapw
+    -ec 0.000001 -cc 0.00001` of WIEN2k (with the `dstart` whose `tau_mode` is defined): 12 iterations in both,
+    −8410.43950962 Ry in both; over the cycle one `:ENE`, two `:FER` and one `:DIS` line differ in the last
+    digit, `:GAP` in none.
+  - Test: `apps/wienx-cli/tests/init.rs` runs the command on GaAs and compares 17 files with those recorded
+    from `init_lapw -b -prec 0`.
+  - **Not migrated** (refused with a message): `-prec 2` and `3`, spin polarization (`-sp`), reduction of the
+    spheres (`-red`, `setrmt`), the interactive mode; `sgroup` is not run and no day file is written (D-027).
+    `wienx scf` refuses a case with `.lcore` (superposition of core densities in every iteration).
+  - Found on the way (docs/NUMERICAL_ALGORITHMS.md): D-25 (`instgen_lapw`, seaborgium unreadable), D-26
+    (`latsym.f`, translations of `CXZ` lattices), platform-dependent rounding of RKmax, an endless loop after
+    `nn`, success reported for atom names such as `O1`.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -241,5 +270,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-The cycle behind the job manager of the application (events, progress, cancel); the six materials of the roadmap
+The initialisation and the cycle behind the job manager of the application (events, progress, cancel); the six materials of the roadmap
 (Fe needs spin polarization); `lapw1` with k-points in parallel.

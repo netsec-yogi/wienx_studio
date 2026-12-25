@@ -5,7 +5,7 @@
 //! translation that maps the atoms onto equal atoms. The order of the result is the same.
 
 use wienx_crystal::{Structure, SymmetryOperation};
-use wienx_geometry::lattice::{apply, dual, mul, transpose, Matrix3};
+use wienx_geometry::lattice::{apply, dual, mul, transpose, Kind, Matrix3};
 use wienx_geometry::Lattice;
 
 const TOLERANCE: f64 = 1e-4;
@@ -139,7 +139,16 @@ impl SpaceGroup {
                 let w = in_fractions(&c.rotation);
                 SymmetryOperation {
                     rotation: w.map(|r| r.map(|x| x.round() as i32)),
-                    translation: apply(&to_fraction, c.translation).map(|x| if x < -1e-4 { x + 1.0 } else { x }),
+                    // As latsym.f: with right angles the Cartesian translation is divided by the lattice
+                    // constants. The original does the same for the lattice CXZ with an angle γ other than
+                    // 90°, where it is not the translation in the coordinates of the positions (defect
+                    // D-26); reproduced, because this is what goes into case.struct.
+                    translation: if lattice.orthogonal || lattice.kind == Kind::BaseXz {
+                        std::array::from_fn(|i| c.translation[i] / lattice.lengths[i])
+                    } else {
+                        apply(&to_fraction, c.translation)
+                    }
+                    .map(|x| if x < -1e-4 { x + 1.0 } else { x }),
                 }
             })
             .collect();
