@@ -10,5 +10,6 @@
 
 pub mod blas;
 pub mod pack;
+pub mod pseudo;
 pub mod state;
 pub mod trust;

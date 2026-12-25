@@ -2,7 +2,7 @@
 //!
 //! Order of the vector: the plane-wave coefficients (real parts only with inversion symmetry, else real and
 //! imaginary part of each), then for each atom and each lattice harmonic the radial values. Scaling: a plane
-//! wave is multiplied by `sqrt(V_interstitial) * sqrt(4 pi)` and divided by the square root of the size of its
+//! wave is multiplied by `sqrt(V_cell) * sqrt(4 pi)` and divided by the square root of the size of its
 //! star; a radial value is multiplied by the square root of the multiplicity of the atom and of the weight of
 //! its mesh point in the radial integral, harmonics above the first also by `sqrt(4 pi)`. Only what a
 //! calculation without spin polarization, density matrices and moving atoms needs is here.
@@ -100,7 +100,7 @@ impl Sphere {
 impl Layout {
     /// The layout for `vectors` (the plane waves in the order of the density file) and the atoms. `star_size`
     /// gives the number of members of the star of a vector, `squared_length` its squared length in bohr^-2
-    /// (`BR1` applied); `volume` is the volume between the spheres.
+    /// (`BR1` applied); `volume` is the volume of the unit cell (`VI` of the original when it packs).
     #[must_use]
     pub fn new(
         inversion: bool,
