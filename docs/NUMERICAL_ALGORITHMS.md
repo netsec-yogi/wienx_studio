@@ -225,6 +225,17 @@ Everything around the mixing scheme is reproduced to the byte, with straight mix
 
 Not there yet: the multisecant schemes, a change of the lists of harmonics or plane waves between iterations, the semicore density, spin, density matrices and orbital potentials, the force terms that need `FOR` lines of `lapw2`, moving atoms.
 
+## Control of the cycle (`run_lapw`, `x`, `testconv`)
+
+The cycle of WIEN2k is a shell script. What it does to the numbers, as migrated in `wienx-scf`:
+
+- **Order.** `lapw0`, `lapw1`, `lapw2`, `lcore`, `mixer`. Before `lapw0` the potentials are copied to `case.vsp_old`, `vns_old`, `r2v_old`; before `mixer` the density is copied to `case.clmsum_old`, which `mixer` reads as the old density. After `lcore` the files `case.scf0`, `scf1`, `scf2`, `scfc` are added to `case.scf`, after `mixer` `case.scfm`. `mixer` reads the energies of the iteration from `case.scf`, so this order is part of the total energy.
+- **Fermi energy in `case.in1`.** After every `lapw2` the script `x` rewrites the first line of `case.in1`: `EF` = 0.6666666666667 × the Fermi energy just printed + (1 − 0.6666666666667) × the value in the file, limited to ±0.6 Ry around the value in the file. `lapw1` places the linearization energies of the next iteration relative to it, so without this step the cycle converges to another energy (1e-4 Ry for silicon). The arithmetic is `bc -l`: decimal, 20 digits after the point, cut and not rounded; the value is written with 20 digits and read back from columns 11 to 27, that is with 16. `wienx-scf::in1` does the same with integers and writes the same text.
+- **Convergence** (`testconv`). Energy: half the sum of the distances of the last `:ENE` value from the two before it, below the limit (`-ec`, default 0.0001 Ry). Charge: the last `:DIS` value (columns 33 to 43) below the limit (`-cc`). Both need three values in `case.scf`, which keeps the lines of earlier runs. With `-cc` alone the energy is not tested. Decimal arithmetic of `bc`; equal to the limit does not count as below.
+- **End.** All tests that were asked for met, or the iterations used up (`-i`, default 40), or a file `.stop`.
+
+Not migrated: everything else of `run_lapw` (spin, spin-orbit coupling, hybrid functionals, forces and the switch of `case.in2` to `FOR`, moving atoms, `-p`, iterative diagonalization, `-in1new`, restart of the mixer after `riter` iterations, removal of `case.broyd*`).
+
 ## Total energy
 
 Assembled in `SRC_mixer/scfana.f` from labels in `case.scf`: the `:SUM` eigenvalue sum, the `:DEN` density integral, core eigenvalues times occupations, and optional orbital, van der Waals and dispersion terms. Hybrids and meta-GGAs add further terms.
@@ -287,6 +298,7 @@ Found while migrating programs. These were **reproduced by running the original*
 | `SRC_lapw0/ykav.f`, `cart_2_kugel` | The second scaling takes the maximum of `1/max(|x|,|y|)` and `|z|` | None: only the scaling against overflow is affected. Copied as is |
 | D-21 `SRC_lapw1/hamilt.F:413`, `make_alblH.F` | Bessel functions are reused if the sphere radius differs from the previous atom's by less than 1e-10, but the radii are `R0 exp(DX (N-1))` and differ in the last digits for equal `RMT` with different `R0` | Matching coefficients of the later atom are evaluated at the earlier atom's radius: elements of H and S change by about 1e-15 (CsCl with `R0` 1e-5 and 1e-4). With several threads the state is per thread, so the last digits depend on the schedule. Copied as is |
 | D-22 `SRC_lapw2/getfft.F:25-27` | When a member of a star lies outside the Fourier mesh the loop over its members is left (`GOTO 22`) without counting the members that remain, so the values of all later stars are stored at places that are too low by that number, while `fourir` reads them at their proper places | Coefficients of stars after the first one that leaves the mesh are built from values of other stars or from what the array held before. It happens only when `GMAX` reaches beyond twice the plane-wave range of the first k-point, where the density built from the bands is zero up to rounding; the size of the effect was not measured separately. Copied as is, so that the files agree |
+| D-23 `SRC/x_lapw`, after `lapw2` (`if(! (-e $file.inm && ! -z $file.inm))`) | The share of the new Fermi energy in `case.in1` is meant to be 0.5 for the mixing schemes that move atoms (`MSR1a`, `MSECa`), but the test asks for `case.inm` to be missing, so it is never applied (and `head` would fail if it were) | The share is always 0.6666666666667. Copied as is |
 | `SRC_lapw1/inilpw.f:563,576` | 200 Ry is added to the energies of APW+lo for the file headers and subtracted again in place | The energies used afterwards differ from those of `ATPAR` by about 1e-14 Ry. Copied as is |
 | `SRC_lapw1/hamilt.F:811,1166` | The factor `i^l` of the local-orbital part is reset for every atom and turned once after all `l` instead of per `l` | None: it cancels in every product. Copied as is |
 | `SRC_lapw1/hns.F` | Arrays of the local-orbital part keep the values of the atom before | None found. Copied as is |

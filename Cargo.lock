@@ -4669,6 +4669,7 @@ dependencies = [
  "wienx-geometry",
  "wienx-mixing",
  "wienx-potential",
+ "wienx-scf",
  "wienx-symmetry",
 ]
 
@@ -4819,6 +4820,13 @@ version = "0.1.0"
 dependencies = [
  "rustix",
  "serde",
+]
+
+[[package]]
+name = "wienx-scf"
+version = "0.1.0"
+dependencies = [
+ "wienx-core",
 ]
 
 [[package]]

@@ -1,0 +1,47 @@
+#!/bin/bash
+# Run a complete SCF cycle twice from a struct file: with WIEN2k (run_lapw and its programs, unchanged) and with
+# WienX alone (wienx scf: its own control, lapw0, lapw1, lapw2, lcore and mixer), and compare the records.
+# Only the initialisation (init_lapw of WIEN2k) is shared. Both runs mix with PRATT, the only scheme of
+# wienx mixer so far, so both need many iterations.
+# usage: scf_alone.sh FILE.struct WORKDIR [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
+#
+# The unchanged programs of WIEN2k differ from WienX in last digits (DECISIONS D-017, D-021, D-022, D-025), so
+# the records are compared as numbers; the count of differing lines of case.scf is printed as well.
+set -e
+root=$(cd "$(dirname "$0")/../.." && pwd); n=$(basename "$1" .struct); src=$(realpath "$1"); w=$(realpath -m "$2"); t=${3:-1}
+ref=$root/wienx/.reference/wienroot; new=$root/wienx/target/release/wienx
+[ -x "$new" ] || { echo "build first: cargo build --release -p wienx-cli"; exit 2; }
+export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STACKSIZE=256M; ulimit -s unlimited
+i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
+( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b -numk 1000 -rkmax 7 -vxc PBE > init.log 2>&1 )
+sed -i '1s/^...../PRATT/' "$i/$n.inm"
+for kind in original wienx; do
+  d=$w/$kind/$n; rm -rf "$w/$kind"; mkdir -p "$w/$kind"; cp -r "$i" "$d"
+  start=$(date +%s)
+  if [ $kind = original ]; then
+    ( cd "$d"; export WIENROOT=$ref PATH=$ref:$PATH
+      run_lapw -ec 0.000001 -cc 0.00001 -i 200 -NI > run.log 2>&1 || echo "run_lapw ended with an error: $(tail -2 run.log | tr '\n' ' ')" )
+  else
+    ( cd "$d"; "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i 200 > run.log 2>&1 || echo "wienx scf did not converge: $(tail -1 run.log)" )
+  fi
+  echo "$kind: $(grep -c ':ITE' "$d/$n.scf") iterations in $(( $(date +%s) - start )) s, $(grep ':ENE' "$d/$n.scf" | tail -1), $(grep ':FER' "$d/$n.scf" | tail -1)"
+done
+python3 - "$w/original/$n/$n.scf" "$w/wienx/$n/$n.scf" <<'PY'
+import sys
+def values(path, label):
+    return [float(l.split("=")[-1].split()[0]) for l in open(path, errors="replace") if l.startswith(label)]
+def lines(path):
+    return [l for l in open(path, errors="replace") if ":LABEL" not in l]
+a, b = sys.argv[1:3]
+for label in (":ENE", ":FER", ":DEN", ":SUM", ":GAP"):
+    x, y = values(a, label), values(b, label)
+    m = min(len(x), len(y))
+    if not m: continue
+    print(f"{label}: {len(x)} and {len(y)} values; first iteration differs by {abs(x[0] - y[0]):.1e}, "
+          f"largest difference over the common iterations {max(abs(p - q) for p, q in zip(x[:m], y[:m])):.1e}, last values differ by {abs(x[-1] - y[-1]):.1e}")
+x, y = lines(a), lines(b)
+import difflib
+changed = sum(1 for l in difflib.unified_diff(x, y, lineterm="", n=0) if l.startswith("-") and not l.startswith("---"))
+print(f"case.scf: {len(x)} and {len(y)} lines without the labels; {changed} lines of the original are not in the other record as they stand")
+PY
+head -1 "$w/original/$n/$n.in1"* "$w/wienx/$n/$n.in1"* | grep EF=

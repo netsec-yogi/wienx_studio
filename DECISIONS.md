@@ -33,4 +33,4 @@
 1. Written terms of the WIEN2k permission: may a derived Rust engine be distributed, and under which licence? (D-002)
 2. The mixer of WIEN2k contains GPL code; how it may be reused is undecided (see docs/EXTERNAL_DEPENDENCIES.md).
 3. Three defects found in `dstart` (uninitialised `tau_mode`, a wrong coefficient of the L = 7 cubic harmonic, a wrong index for L = 8 and 10) should be reported to the WIEN2k authors; whether WienX fixes the last two depends on their answer (D-016).
-4. Defect D-20 (`sphbes` for order 1 in `lapw0`) and D-21 (reuse of Bessel functions in `hamilt.F` of `lapw1`) should be reported with the `dstart` defects, and D-22 (`getfft.F` of `lapw2`: star values misplaced once a star leaves the Fourier mesh) too.
+4. Defect D-20 (`sphbes` for order 1 in `lapw0`) and D-21 (reuse of Bessel functions in `hamilt.F` of `lapw1`) should be reported with the `dstart` defects, and D-22 (`getfft.F` of `lapw2`: star values misplaced once a star leaves the Fourier mesh) and D-23 (`x_lapw`: inverted test for the share of the new Fermi energy in `case.in1`) too.

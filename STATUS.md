@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX cannot run a DFT calculation on its own yet: the SCF driver is missing and `mixer` has straight mixing only. All five programs of the cycle (`lapw0`, `lapw1`, `lapw2`, `lcore`, `mixer`) are there for calculations without spin polarization and run in place of the originals inside WIEN2k's `run_lapw` script. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX runs a self-consistent calculation on its own from an initialised case (`wienx scf`), for structures without spin polarization and with straight mixing only, so it needs several times the iterations of WIEN2k's default mixer; the initialisation (`init_lapw`) is not migrated as a whole, and nothing of this is connected to the application yet. The interface says so wherever a calculation would appear. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -179,6 +179,26 @@ tests pass, their full comparisons were not rerun since.
     refuses these.
   - **Licence:** parts of this crate are written from files that carry the GPL (v3 or later, L. D. Marks);
     they are kept in named modules (DECISIONS D-024). To be settled with the terms of the permission.
+- **SCF cycle** (`wienx scf CASE [-ec] [-cc] [-i]`, crate `wienx-scf`; `wienx testconv`): the control of
+  `run_lapw` for calculations without spin polarization: order of the five programs, files kept between
+  iterations, `case.scf`, the Fermi energy worked into `case.in1` after `lapw2` as the script `x` does it, the
+  convergence tests of `testconv` in decimal arithmetic, a day file, stop by a file `.stop`. The cycle is a
+  library that reports events; the command line is its first user.
+  - `wienx testconv` against `testconv` of WIEN2k (`validation/compare_testconv.py`): the same words in
+    **1,584 of 1,584** tests on six recorded cycles (each cut after every iteration, six limits for energy and
+    charge each).
+  - **Silicon and GaAs run by WienX alone** (`validation/scf_alone.sh`; same initialisation, PRATT 0.2,
+    `-ec 0.000001 -cc 0.00001`): Si converges in 44 iterations as unmodified WIEN2k does, with `:ENE`, `:FER`,
+    `:DEN`, `:GAP` equal as printed in every iteration (`:ENE` −1160.14339284 Ry); `case.scf` is identical
+    line for line (6,803 lines without the date labels) to the run in which WIEN2k's script drives the WienX
+    programs, and differs from unmodified WIEN2k in 24 lines (last digits of one `:SUM`, one `:PTO`, two
+    `:FIT`, and the notes on rescaling by 1.00000000 with their empty lines). The first line of `case.in1`, 20 digits carried through
+    44 updates, is the same in all three runs. GaAs (complex version): 45 iterations in
+    both runs, `:ENE`, `:FER`, `:DEN`, `:SUM`, `:GAP` equal as printed in every iteration (`:ENE` −8410.46549271
+    Ry), 63 of 9,674 lines of `case.scf` different (last digits of `:RTO`, `:PTO` and two core eigenvalues,
+    rescaling notes); 344 s against 637 s.
+  - **Not migrated:** all other options of `run_lapw` (spin, spin-orbit coupling, forces, moving atoms,
+    k-points in parallel, hybrid functionals, iterative diagonalization, restart rules of the mixer).
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -190,5 +210,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`mixer` with the multisecant scheme MSR1 (same converged result as the original, not the same path), then the SCF driver:
-first SCF cycle on silicon run by WienX alone, compared iteration by iteration with the reference. `lapw1` with k-points in parallel.
+`mixer` with the multisecant scheme MSR1 (same converged result as the original, not the same path), so that the
+cycle needs as few iterations as WIEN2k's; the cycle behind the job manager of the application; the six materials of the roadmap. `lapw1` with k-points in parallel.

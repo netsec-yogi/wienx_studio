@@ -232,7 +232,7 @@ fn system_settings_and_unknown_routes() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|x| x["id"] == "engine.scf" && x["status"] == "planned"));
+        .any(|x| x["id"] == "engine.forces" && x["status"] == "planned"));
     assert_eq!(f.call("GET", "/jobs", Value::Null).0, 404);
     assert_eq!(f.call("DELETE", "/settings", Value::Null).0, 405);
     assert_eq!(f.call("POST", "/projects", json!("text")).0, 400);

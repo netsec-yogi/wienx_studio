@@ -71,7 +71,20 @@ const USAGE: &str = "usage:
                                     writes CASE.clmsum, CASE.scfm, and CASE.struct when its positions get the
                                     block of precise positions
                                     not available: MSR1, MSEC and the other multisecant schemes, semicore
-                                    density, density matrices, orbital potentials, moving atoms";
+                                    density, density matrices, orbital potentials, moving atoms
+  wienx scf CASE [-ec RY] [-cc E] [-i N]
+                                    the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
+                                    mixer in turn until the total energy (-ec, default 0.0001 Ry; not tested
+                                    if only -cc is given) and the charge distance (-cc, default not tested)
+                                    have settled, at most N iterations (default 40); a file .stop next to
+                                    the case ends the run after the current iteration
+                                    adds to CASE.scf, writes CASE.dayfile and the files of the five programs
+                                    not available: everything the five programs refuse (spin polarization,
+                                    mixing schemes other than PRATT, ...), spin-orbit coupling, k-points in
+                                    parallel, forces, the other options of run_lapw
+  wienx testconv CASE -p :ENE|:DIS -c LIMIT
+                                    the convergence test of the cycle on CASE.scf: prints 1 or 0, the limit,
+                                    the difference and the last value";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -120,6 +133,8 @@ fn main() -> ExitCode {
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         ["mixer", case, ref options @ ..] => programs::mixer(case, options),
+        ["scf", case, ref options @ ..] => programs::scf(case, options),
+        ["testconv", case, ref options @ ..] => programs::testconv(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

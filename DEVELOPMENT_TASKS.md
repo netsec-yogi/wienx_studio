@@ -45,7 +45,8 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | `lapw2` speed: k-points in parallel; the sums over plane waves use complex arithmetic also in the real version; one FFT plan per run | – |
 | `lapw2`: the other integration methods (`GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`), spin polarization, forces (`FOR`), modes `QTL` and `EFG`, `case.output2`, `ISPLIT` 88/99, `OCTAH`/`TRIGO`, density matrices | – |
 | `mixer` stage 2: multisecant schemes (`MSR1`, `MSEC*`; `qmix9.f` and its helpers, GPL, see D-024), changing lists of plane waves and harmonics, semicore density, spin | – (stage 1, straight mixing, is done and identical to the original) |
-| SCF driver | – (`lapw0`, `lapw1`, `lapw2`, `lcore`, `mixer` with PRATT are done without spin polarization) |
+| SCF cycle behind the job manager (events of `wienx-scf` to the API, progress, cancel through `.stop`), results in the application | – (`wienx scf` runs Si and GaAs on the command line) |
+| SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel, spin | – |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
 | Job manager, checkpoints, HDF5 results | SCF driver |

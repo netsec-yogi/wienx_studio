@@ -787,3 +787,83 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
     }
     Ok(true)
 }
+
+/// The five programs of the cycle, each on the files of the case.
+struct Cycle;
+
+impl wienx_scf::cycle::Programs for Cycle {
+    fn run(&mut self, step: wienx_scf::cycle::Step, case: &str, complex: bool) -> Result<()> {
+        use wienx_scf::cycle::Step;
+        let version: &[&str] = if complex { &["-c"] } else { &[] };
+        let done = match step {
+            Step::Lapw0 => lapw0(case, &[]),
+            Step::Lapw1 => lapw1(case, version),
+            Step::Lapw2 => lapw2(case, version),
+            Step::Lcore => lcore(case, &[]),
+            Step::Mixer => mixer(case, &[]),
+        }?;
+        if done {
+            Ok(())
+        } else {
+            Err(Error::Invalid(format!("{} did not finish", step.name())))
+        }
+    }
+}
+
+pub fn scf(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_scf::cycle::{self, End, Event, Settings};
+    let mut flags = Flags(options.to_vec());
+    let energy: Option<String> = flags.value("-ec")?;
+    let charge: Option<String> = flags.value("-cc")?;
+    let iterations: Option<u32> = flags.value("-i")?;
+    flags.finish()?;
+    let defaults = Settings::with_limits(energy, charge);
+    let settings = Settings {
+        iterations: iterations.unwrap_or(defaults.iterations),
+        command: format!("wienx scf {case} {}", options.join(" ")).trim_end().to_string(),
+        version: format!("WienX {}", env!("CARGO_PKG_VERSION")),
+        ..defaults
+    };
+    let mut observe = |event: &Event| match event {
+        Event::Cycle { number, left } => println!("\ncycle {number} ({left} to go)"),
+        Event::Iteration(i) => println!(
+            "cycle {}: energy {} Ry, charge distance {}; energy test {}, charge test {}",
+            i.number,
+            i.energy.as_deref().unwrap_or("-"),
+            i.distance.as_deref().unwrap_or("-"),
+            i.energy_test.words(),
+            i.charge_test.words()
+        ),
+        Event::Started(_) | Event::Finished(..) => {}
+    };
+    let summary = cycle::run(case, &settings, &mut Cycle, &mut observe)?;
+    let count = summary.iterations.len();
+    match summary.end {
+        End::Converged => println!("\nconverged after {count} iterations"),
+        End::Stopped => println!("\nstopped by the file .stop after {count} iterations"),
+        End::EnergyNotConverged => println!("\nenergy in SCF NOT CONVERGED after {count} iterations"),
+        End::ChargeNotConverged => println!("\ncharge in SCF NOT CONVERGED after {count} iterations"),
+    }
+    Ok(matches!(summary.end, End::Converged))
+}
+
+pub fn testconv(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_scf::convergence;
+    let mut flags = Flags(options.to_vec());
+    let label: String = flags.value("-p")?.unwrap_or_else(|| ":ENE".into());
+    let limit: String = flags.value("-c")?.unwrap_or_else(|| "0.0001".into());
+    flags.finish()?;
+    let scf = String::from_utf8_lossy(&std::fs::read(format!("{case}.scf"))?).into_owned();
+    let test = match label.as_str() {
+        ":ENE" => convergence::energy(&scf, &limit)?,
+        ":DIS" => convergence::charge(&scf, &limit)?,
+        other => {
+            return Err(Error::Invalid(format!(
+                "testconv -p {other} is not available, only :ENE and :DIS"
+            )))
+        }
+    };
+    // Without any value in the record the original prints the limit in the place of the last value.
+    println!("{} {}", test.words(), test.last.as_deref().unwrap_or(&limit));
+    Ok(true)
+}
