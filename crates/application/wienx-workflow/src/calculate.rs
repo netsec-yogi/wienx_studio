@@ -14,7 +14,7 @@ struct Record(Option<std::fs::File>);
 impl Record {
     fn open(path: Option<&str>) -> Result<Self> {
         let file = match path {
-            Some(p) => Some(std::fs::OpenOptions::new().create(true).append(true).open(p)?),
+            Some(p) => Some(wienx_core::files::append(p)?),
             None => None,
         };
         Ok(Self(file))
@@ -170,12 +170,12 @@ fn stages(
         let _ = std::fs::remove_file(initialised(case));
         if earlier.is_some() && std::path::Path::new(&given).exists() {
             // the steps before had changed the struct file: back to the one that was given
-            programs::replace(&structure, &std::fs::read(&given)?)?;
+            programs::replace(&structure, &wienx_core::files::read(&given)?)?;
         } else {
-            programs::replace(&given, &std::fs::read(&structure)?)?;
+            programs::replace(&given, &wienx_core::files::read(&structure)?)?;
         }
         prepare(case, (find_symmetry, exact, set_radii), for_init)?;
-        std::fs::write(initialised(case), "")?;
+        wienx_core::files::write(initialised(case), "")?;
     }
     // what the cycle will hold, for the memory check of the job manager; a calculation does not depend on it
     match crate::estimate::memory(case) {
@@ -226,12 +226,12 @@ fn prepare(case: &str, (find_symmetry, exact, set_radii): (bool, Option<&str>, b
                  may be rounded too coarsely for its tolerance of 0.00001"
             ))
         })?;
-        std::fs::copy(format!("{case}.struct_sgroup"), format!("{case}.struct"))?;
+        wienx_core::files::copy(format!("{case}.struct_sgroup"), format!("{case}.struct"))?;
     }
     if set_radii {
         // as by hand: setrmt_lapw case; cp case.struct_setrmt case.struct
         programs::setrmt(case, &[])?;
-        std::fs::copy(format!("{case}.struct_setrmt"), format!("{case}.struct"))?;
+        wienx_core::files::copy(format!("{case}.struct_setrmt"), format!("{case}.struct"))?;
     }
     if !init::init(case, for_init)? {
         return Err(Error::Invalid("the initialisation did not finish".into()));

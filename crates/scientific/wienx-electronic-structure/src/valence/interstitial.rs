@@ -8,7 +8,7 @@
 use super::bands::Bands;
 use super::fermi::Occupation;
 use super::lattice::Geometry;
-use super::vector::Reader;
+use super::vector::{Reader, Source};
 use num_complex::Complex64;
 use std::fmt::Write as _;
 use wienx_core::fortran::scientific;
@@ -127,7 +127,7 @@ impl Stars {
 pub fn density(
     geometry: &Geometry,
     stars: &Stars,
-    vector: &[u8],
+    vector: Source,
     atoms: usize,
     complex: bool,
     orbitals: usize,

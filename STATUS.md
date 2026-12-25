@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 301 passed, 0 failed (2026-12-25, with the memory estimate) |
+| `cargo test --workspace` | 304 passed, 0 failed (2026-12-25, with the reduced memory of the engine) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 15 steps passed (2026-12-25; eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -376,42 +376,60 @@ without symmetry, 7 in which the original fails.
     alone, waiting for the machine with a memory reading given by the test). End-to-end step 14 with the
     real engine: with a limit of one and a half times the measured peak of a silicon job, the second of two
     jobs waits with the reason shown and starts when the first has ended, both converge as usual (7
-    iterations, −1159.95500608 Ry); with a limit of 64 MiB a job is ended with "does not fit into the limit".
+    iterations, −1159.95500608 Ry); with a limit of 32 MiB a job is ended with "does not fit into the limit".
   - **Limits:** displacement was exercised with the stand-in engine only, not with the real one; a displaced
     job was killed, so it starts the history of its mixer anew; the guess for a job that never ran can be
     wrong in both directions until its initialisation has finished (then its estimate decides, and it is put
     back if it does not fit); starts beside others are spaced by the initialisation of the job before; a waiting job is not overtaken by smaller ones behind it; resident memory is what is
     counted (not swap, not the page cache of the files); with no limit set a job alone is left to the
     machine; nothing is reserved for other programs beyond the floor.
+- **Memory of the engine** (D-039). The cycle holds about half of what it held before 2026-12-25, with the
+  same arithmetic: `lapw0` 42 instead of 80 bytes for each point of its Fourier mesh (the density kept real,
+  two numbers a point instead of the whole result of the functional, meshes freed before the next is made);
+  `lapw1` three matrices of the matrix size for a moment and two after it instead of five, and the
+  eigenvectors written to `case.vector` k-point by k-point instead of all at the end; `lapw2` reads
+  `case.vector` k-point by k-point instead of whole.
+  - **Checked:** `case.clmsum` after the initialisation and one iteration is bit for bit that of the engine
+    before the change, and `case.scf` the same but for its labels, on 9 calculations (Si, GaAs, Cr2O3 with
+    44 k-points, B12 with RKmax 5, FeF2 with 400 k-points asked for, CaB6, Cd16Te15Sb, FeCl2, Te). Peaks
+    before and after in MiB: Si 102 and 54, GaAs 139 and 72, Cr2O3 92 and 47, Cd16Te15Sb 1309 and 669,
+    FeCl2 1065 and 537, Te 545 and 279. Tests: the solver with both matrices in one array gives bit for bit
+    what it gave with two (1 test, real and complex, three orders); the vector file written k-point by
+    k-point is the same bytes and is read back from the file as from memory (in the two tests of the
+    complete `lapw1` for silicon).
+  - **Limits:** compared with the engine before, not anew with the original (the tests against the original's
+    files pass as before). The process must be started with `MALLOC_MMAP_THRESHOLD_` as a job is, else the
+    allocator keeps freed arrays (next item). `lapw0` still holds the step function through the integrals;
+    `lapw1` collects the text of `case.energy` and `case.output1` for all k-points.
 - **Memory estimate** (`wienx estimate CASE`, module `estimate` of `wienx-workflow`; event `estimate` of
   `wienx calculate`; row "Memory expected" on the page of a job; D-038). From the files of the
-  initialisation it counts what each program of the cycle allocates: `lapw0` 80 bytes for each point of its
-  Fourier mesh; `lapw1` up to five matrices of the matrix size (the plane waves are counted for every
-  k-point as `lapw1` lists them, plus the local orbitals) and the eigenvectors of all k-points; `lapw2` the
-  vector file; the mixer its history. Megabytes that are not counted array by array (tables of the spheres,
-  the program itself) are allowances fitted to measurements. The estimate is the largest of the four.
+  initialisation it counts what each program of the cycle allocates: `lapw0` 40 bytes for each point of its
+  Fourier mesh; `lapw1` three matrices of the matrix size (the plane waves are counted for every k-point as
+  `lapw1` lists them, plus the local orbitals) and the eigenvectors of one k-point; `lapw2` the eigenvectors
+  of one k-point; the mixer its history. What is not counted array by array (tables of the spheres and of
+  the plane waves, the program itself, 2 bytes a mesh point) are allowances fitted to measurements. The
+  estimate is the largest of the four.
   - **Checked:** matrix size, mesh and complex flag against the reference calculations of the original
     for Si and GaAs (1 test: the matrix size equals the largest of the original `lapw1`, 184 and 203).
     `validation/validate_memory.py` on the example struct files of WIEN2k in three settings (8 k-points; 400
     k-points; RKmax 5 with 30 k-points), each a whole calculation with one iteration started as a job is:
-    47 calculations compared, measured peaks 23 MiB to 1.35 GiB, estimate over measurement **0.98 to 1.11**,
-    median 1.03, 46 within 10 %. `lapw1` and `lapw2` run alone: where they hold 64 MiB or more (5 and 4
-    runs, up to 923 MiB) 0.97 to 1.14 and 0.99 to 1.15. End-to-end: the estimate of a real silicon job is
+    47 calculations compared, measured peaks 15 to 715 MiB, estimate over measurement **0.93 to 1.21**,
+    median 1.03, 42 within 10 %. `lapw1` and `lapw2` run alone: where they hold 64 MiB or more (4 and 2
+    runs, up to 577 MiB) 1.00 to 1.04 and 0.98 to 0.99. End-to-end: the estimate of a real silicon job is
     within 0.75 to 1.35 of its measured peak and shown on its page.
-  - **Limits:** in 46 of the 47 calculations `lapw0` is the largest program, so the whole-calculation figure
-    tests mostly its term; the terms of `lapw1` and `lapw2` are tested by the 9 runs alone named above and
-    nowhere above 1 GiB. Where these programs hold little, their fixed allowances overestimate them (up to
-    2.8 times at 16 MiB), which does not matter while `lapw0` is larger. The allowances were fitted to the
-    same structures (other settings), so the test is not independent of the fit; no structure outside the
-    examples was measured. Not measured at all: calculations estimated above 1.5 GiB (ferrocene: 6 to 24
-    GiB; Cd8Te7Sb with 400 k-points 1.7 GiB; one took longer than the test allows), 25 cases the engine
-    refuses (no `TEMP` method, core density superposed every iteration, old struct format, one refusal of
-    the tetrahedron count), spin-polarized calculations (not migrated). The number of eigenvalues is assumed,
-    within a third on Si and GaAs; it enters the eigenvectors, the dominant term of `lapw1` with many
-    k-points. The figures hold for the engine started as a job is (`MALLOC_MMAP_THRESHOLD_=1048576`): started
-    by hand without it, the same calculations held up to 1.5 times the estimate (0.66), because the
-    allocator keeps the arrays of one program while the next runs. There is no estimate before the
-    initialisation. Linux with glibc only.
+  - **Limits:** in 41 of the 47 calculations `lapw0` is the largest program, so the whole-calculation figure
+    tests mostly its term; the terms of `lapw1` and `lapw2` are tested by the 6 runs alone named above and
+    nowhere above 600 MiB. Where these programs hold little, their fixed allowances are off in both
+    directions (0.69 to 2.4 below 30 MiB); where `lapw1` is taken as the largest on a small cell the
+    estimate was up to 1.21. The allowances were fitted to the same structures (other settings), so the
+    test is not independent of the fit; no structure outside the examples was measured. Not measured at
+    all: calculations estimated above 1.5 GiB (ferrocene: 4 to 12 GiB), two that took longer than the test
+    allows, 20 cases the engine refuses (no `TEMP` method, core density superposed every iteration, old
+    struct format, one refusal of the tetrahedron count that the original shares), spin-polarized
+    calculations (not migrated). The number of eigenvalues is assumed, within a third on Si and GaAs. The
+    figures hold for the engine started as a job is (`MALLOC_MMAP_THRESHOLD_=1048576`): without it the
+    allocator keeps the arrays of one program while the next runs (measured before the reduction: up to 1.5
+    times the estimate). There is no estimate before the initialisation. Linux with glibc only.
 - **Space group and conventional cell** (`wienx sgroup CASE [-tol T]`, crate `wienx-sgroup`): the program
   `sgroup` as `x sgroup` uses it. From a struct file it finds the true translations, the Bravais lattice
   (Niggli reduction, the 44 cases of International Tables), the operations, the point group and the space

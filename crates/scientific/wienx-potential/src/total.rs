@@ -77,7 +77,7 @@ pub fn potential(system: &System, density: &Density, request: &Request) -> Resul
         found = Some(i);
     }
     let total: Vec<Complex64> = coulomb.waves.iter().zip(&mesh.potential).map(|(c, x)| x + c).collect();
-    let stepped = times_step(system, &density.vectors, &total, &step)?;
+    let stepped = times_step(system, &density.vectors, &total, step)?;
     Ok(Potential {
         gradients: gradients(system, density, &coulomb)?,
         forces: forces(system, density, &coulomb),

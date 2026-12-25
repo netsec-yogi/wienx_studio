@@ -40,3 +40,31 @@ fn weights_of_a_metal_are_identical_to_the_original() {
     let electrons: f64 = out.weights.iter().sum();
     assert!((electrons - 7.3).abs() < 1e-6, "{electrons}");
 }
+
+/// CoS2 with a mesh of one k-point (`-numk 8`), eigenvalues of this `lapw1`: states 54 and 55 are degenerate
+/// there, so no Fermi energy holds the 54 states. The original `lapw2`, given the same files, stops with the
+/// numbers in `lapw2_cos2_one_k.error`; so does this one, and says what to do.
+#[test]
+fn a_mesh_too_coarse_for_the_fermi_energy_is_refused_as_by_the_original() {
+    let input = input::read(&reference("golden/lapw2_cos2_one_k.in2"), 2).expect("in2");
+    let bands = bands::read(&reference("golden/lapw2_cos2_one_k.energy"), 2).expect("energy");
+    assert_eq!(bands.points(), 1);
+    let tetrahedra = tetrahedron::read(&reference("golden/lapw2_cos2_one_k.kgen"), 1).expect("kgen");
+    let error = fermi::occupation(&input, &bands, &tetrahedra)
+        .expect_err("no Fermi energy")
+        .to_string();
+    let original = reference("golden/lapw2_cos2_one_k.error");
+    assert!(
+        original.contains("RESULT OF INTEGRATION:    53.0000000; SHOULD BE:    54.0000000"),
+        "{original}"
+    );
+    assert!(
+        error.contains("gives 53.0000000 states instead of 54.0000000"),
+        "{error}"
+    );
+    assert!(
+        error.contains("with 1 k-point no Fermi energy holds the electrons"),
+        "{error}"
+    );
+    assert!(error.contains("use more k-points"), "{error}");
+}

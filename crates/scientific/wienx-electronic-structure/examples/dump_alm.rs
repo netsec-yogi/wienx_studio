@@ -68,7 +68,15 @@ fn main() {
         let relativistic = !structure.mode.starts_with("NREL");
         let spheres = match &occupation {
             Some((_, occupation, input, _)) if rho => Some(density::spheres(
-                &structure, &system, &geometry, &basis, input, occupation, &bytes, complex, &vsp,
+                &structure,
+                &system,
+                &geometry,
+                &basis,
+                input,
+                occupation,
+                (&bytes).into(),
+                complex,
+                &vsp,
             )?),
             _ => None,
         };
@@ -191,7 +199,7 @@ fn main() {
                 let coefficients = interstitial::density(
                     &geometry,
                     &stars,
-                    &bytes,
+                    (&bytes).into(),
                     points.len(),
                     complex,
                     orbitals,

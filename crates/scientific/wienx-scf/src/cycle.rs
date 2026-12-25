@@ -182,7 +182,7 @@ fn now() -> String {
 }
 
 fn append(path: &str, text: &str) -> Result<()> {
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut file = wienx_core::files::append(path)?;
     file.write_all(text.as_bytes())?;
     Ok(())
 }
@@ -195,7 +195,7 @@ fn present(path: &str) -> bool {
 fn keep(case: &str, name: &str) -> Result<()> {
     let from = format!("{case}.{name}");
     if Path::new(&from).exists() {
-        std::fs::copy(&from, format!("{from}_old"))?;
+        wienx_core::files::copy(&from, format!("{from}_old"))?;
     }
     Ok(())
 }
@@ -261,12 +261,13 @@ pub fn run(
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
         _ => Path::new(".").to_path_buf(),
     };
-    let place = std::fs::canonicalize(&directory)?;
+    let place = std::fs::canonicalize(&directory)
+        .map_err(|e| Error::Invalid(format!("the directory {}: {e}", directory.display())))?;
     let (scf, dayfile) = (format!("{case}.scf"), format!("{case}.dayfile"));
 
     let mut head = format!("\nCalculating {name} in {}\n", place.display());
     let _ = writeln!(head, "using {}", settings.version);
-    std::fs::write(&dayfile, head)?;
+    wienx_core::files::write(&dayfile, head)?;
     let mut label = format!("\n:LABEL1: Calculations in {}\n", place.display());
     let _ = writeln!(label, ":LABEL2: at {} UTC", now());
     let _ = writeln!(label, ":LABEL3: using {}\n", settings.version);
@@ -282,7 +283,7 @@ pub fn run(
             append(&dayfile, &format!("{why}\n"))?;
             return Err(Error::Invalid(why));
         }
-        std::fs::copy(&old, &density)?;
+        wienx_core::files::copy(&old, &density)?;
     }
     let complex = present(&format!("{case}.in1c"));
     let stop = directory.join(".stop");
@@ -321,27 +322,27 @@ pub fn run(
             format!("{case}.in1")
         };
         let printed = std::fs::read_to_string(format!("{case}.scf2")).unwrap_or_default();
-        if let Some(new) = crate::in1::update(&std::fs::read_to_string(&input)?, &printed)? {
+        if let Some(new) = crate::in1::update(&wienx_core::files::read_to_string(&input)?, &printed)? {
             // old or new, never a part: the file lives on into the next iteration and into a run continued
             let beside = format!("{input}.writing");
-            std::fs::write(&beside, new)?;
-            std::fs::rename(&beside, &input)?;
+            wienx_core::files::write(&beside, new)?;
+            wienx_core::files::rename(&beside, &input)?;
         }
         if present(&format!("{case}.inc")) {
             run.step(Step::Lcore)?;
         }
         for part in ["scf0", "scf1", "scf2", "scfc"] {
             if let Ok(text) = std::fs::read(format!("{case}.{part}")) {
-                let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&scf)?;
+                let mut file = wienx_core::files::append(&scf)?;
                 file.write_all(&text)?;
             }
         }
         keep(case, "clmsum")?;
         run.step(Step::Mixer)?;
-        append(&scf, &std::fs::read_to_string(format!("{case}.scfm"))?)?;
+        append(&scf, &wienx_core::files::read_to_string(format!("{case}.scfm"))?)?;
 
         // The tests read the whole record, also what earlier runs left in it, as the original does.
-        let record = String::from_utf8_lossy(&std::fs::read(&scf)?).into_owned();
+        let record = String::from_utf8_lossy(&wienx_core::files::read(&scf)?).into_owned();
         let energy_test = convergence::energy(&record, settings.energy.as_deref().unwrap_or("0"))?;
         let charge_test = convergence::charge(&record, settings.charge.as_deref().unwrap_or("0.0000"))?;
         let energy_done = settings.energy.is_none() || energy_test.converged;
@@ -363,7 +364,7 @@ pub fn run(
         left -= 1;
 
         if stop.exists() {
-            std::fs::remove_file(&stop)?;
+            wienx_core::files::remove(&stop)?;
             append(&dayfile, "\n>   stop due to .stop file\n")?;
             break End::Stopped;
         }

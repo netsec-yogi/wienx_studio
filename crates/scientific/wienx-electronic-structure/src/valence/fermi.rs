@@ -149,8 +149,14 @@ pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Resu
             fixed_or_stars(per_spin, 13, 7)
         );
         if (sum - per_spin).abs() > 0.1 {
+            // The original stops here too (`FERMI - Error`, "INTEGRATION FAILED"). It happens when states at
+            // the Fermi energy are degenerate at all corners of the tetrahedra, which a mesh of one or very few
+            // k-points makes likely: the number of states then jumps past the electrons.
             return Err(Error::Invalid(format!(
-                "the tetrahedron integration gives {sum:.7} states instead of {per_spin:.7}"
+                "the tetrahedron integration gives {sum:.7} states instead of {per_spin:.7}: with {points} \
+                 k-point{} no Fermi energy holds the electrons (states at the Fermi energy are degenerate); \
+                 use more k-points. lapw2 of WIEN2k stops in the same way",
+                if points == 1 { "" } else { "s" }
             )));
         }
     }

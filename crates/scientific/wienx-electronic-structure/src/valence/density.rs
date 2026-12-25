@@ -6,7 +6,7 @@ use super::fermi::Occupation;
 use super::input::Input;
 use super::lattice::Geometry;
 use super::matching::{coefficients, window, Bessel};
-use super::vector::Reader;
+use super::vector::{Reader, Source};
 use wienx_core::{Error, Result};
 use wienx_crystal::Structure;
 use wienx_potential::System;
@@ -40,7 +40,7 @@ pub fn spheres(
     basis: &Basis,
     input: &Input,
     occupation: &Occupation,
-    vector: &[u8],
+    vector: Source,
     complex: bool,
     vsp: &[Vec<f64>],
 ) -> Result<Spheres> {

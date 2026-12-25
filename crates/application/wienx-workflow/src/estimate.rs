@@ -6,12 +6,13 @@
 //! fitted to measurements. `validation/validate_memory.py` compares the estimate with the measured peak.
 //!
 //! The quantities that decide:
-//! - `lapw0`: the points of its Fourier mesh, 80 bytes each (density, four exchange-correlation values, two
-//!   potentials and the complex copy that is transformed).
-//! - `lapw1`: the matrix size `n` (Hamiltonian and overlap, the factor, the reduced matrix and its copy:
-//!   up to five matrices of `n²` numbers of 8 or 16 bytes), and the eigenvectors of all k-points, which
-//!   stay in memory until the vector file is written.
-//! - `lapw2`: the vector file, read as a whole, and the radial products of every inequivalent atom.
+//! - `lapw0`: the points of its Fourier mesh, 40 bytes each (where the integrals between the spheres are
+//!   taken: the step function and a product, both complex, and the real density).
+//! - `lapw1`: the matrix size `n` (both matrices in one array, the factor of the overlap and the Hermitian
+//!   matrix that is reduced: three matrices of `n²` numbers of 8 or 16 bytes for a moment, two after it), and
+//!   the eigenvectors of one k-point; they are written to the vector file k-point by k-point.
+//! - `lapw2`: the eigenvectors of one k-point, read from the vector file, and the radial products of every
+//!   inequivalent atom.
 //!
 //! The number of eigenvalues per k-point is not known before `lapw1` has run; it is taken as half the valence
 //! electrons plus 0.05 states per cubic bohr of the primitive cell (the window of 1.5 Ry above the Fermi
@@ -164,13 +165,20 @@ pub fn memory(case: &str) -> Result<Estimate> {
         .min(lapw::run::NUME as f64);
     // one k-point in the vector file: the plane waves, and for every eigenvalue its vector and a header
     let record = 12.0 * n + eigenvalues * (width * n + 28.0) + 58.0;
-    let vectors = k_points as f64 * record;
+    // the text of case.energy and case.output1 is collected for all k-points: some 60 bytes an eigenvalue
+    let text = k_points as f64 * eigenvalues * 60.0;
 
-    let lapw0 = 8.0 * MIB + (80.0 + 1.5) * points + 32.0 * radial;
-    // the real matrices are zeroed lazily and one triangle stays untouched: fewer than five are resident
-    let matrices = (4.6 * width * n * n).max(4.0 * width * n * n + (8.0 + 2.0 * width) * n * eigenvalues);
-    let lapw1 = 9.0 * MIB + vectors + matrices + 0.25 * width * points + atoms as f64 * width * 0.25 * MIB;
-    let lapw2 = 10.0 * MIB + vectors + 16.0 * n * eigenvalues + atoms as f64 * 4.5 * MIB;
+    // 40 bytes a point are counted; 2 more and the megabytes were measured
+    let lapw0 = 6.0 * MIB + 42.0 * points + 32.0 * radial;
+    // three matrices while the array of both is copied, then two and the eigenvectors: as the solver found
+    // them (real), with their phases, transformed back, and as they are written
+    let matrices = (3.0 * width * n * n).max(2.0 * width * n * n + (8.0 + 2.0 * width) * n * eigenvalues);
+    // fitted: megabytes for every inequivalent atom and bytes for every basis function (the tables of the
+    // spheres and of the plane waves, which are not counted one by one)
+    let tables = atoms as f64 * width * 0.45 * MIB + 800.0 * width * n;
+    let lapw1 = 7.0 * MIB + record + text + matrices + tables;
+    // the vectors of a k-point are complex in lapw2 whatever they are in the file
+    let lapw2 = 6.0 * MIB + 16.0 * n * eigenvalues + atoms as f64 * 5.0 * MIB;
     // the mixer: two memories of eight vectors and about fifteen more, over the spheres and the plane waves
     let mixer = 8.0 * MIB + 8.0 * radial * 31.0;
 
@@ -258,11 +266,11 @@ mod tests {
                 "{name}: {} assumed, {eigenvalues} found",
                 estimate.eigenvalues
             );
-            // on these small cells lapw0 holds the most: 80 bytes for each point of its mesh and little else
+            // on these small cells lapw0 holds the most: 40 bytes for each point of its mesh and little else
             let points = mesh.iter().product::<usize>() as f64;
             assert_eq!(estimate.bytes, estimate.programs[0].1, "{name}");
             assert!(
-                (80.0 * points..90.0 * points + 16.0 * MIB).contains(&(estimate.bytes as f64)),
+                (40.0 * points..45.0 * points + 16.0 * MIB).contains(&(estimate.bytes as f64)),
                 "{name}"
             );
         }

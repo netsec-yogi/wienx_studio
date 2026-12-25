@@ -48,7 +48,7 @@ fn valence_density_of_silicon_agrees_with_the_original() {
         energy: &bands.energy,
         kgen: &reference("reference/si/si.kgen"),
         vsp: &vsp,
-        vector: &bands.vector,
+        vector: (&bands.vector).into(),
         complex: false,
     };
     let out = valence::total(&structure, &input, &files).expect("lapw2");
@@ -131,7 +131,7 @@ fn other_modes_are_refused() {
         energy: "",
         kgen: "",
         vsp: "",
-        vector: &[],
+        vector: wienx_electronic_structure::valence::vector::Source::Bytes(&[]),
         complex: false,
     };
     let error = valence::total(&structure, &input, &files).expect_err("refused");

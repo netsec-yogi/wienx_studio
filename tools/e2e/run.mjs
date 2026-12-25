@@ -324,7 +324,7 @@ try {
     // what such a calculation holds at most was measured in the steps before
     const known = (await api("GET", `/projects/${project.id}/jobs`)).body.map((entry) => entry.job.usage.peak_memory_bytes);
     const peak = Math.max(...known);
-    assert.ok(peak > 96 * 1024 * 1024, `the largest memory measured so far is ${peak} bytes`);
+    assert.ok(peak > 32 * 1024 * 1024, `the largest memory measured so far is ${peak} bytes`);
     // room for one and a half: two may run at the same time, but the second must wait for the first
     assert.equal((await api("PUT", "/settings", { ...before, concurrent_jobs: 2, memory_limit_bytes: Math.round(peak * 1.5) })).status, 200);
     const first = await submit("fits");
@@ -338,11 +338,11 @@ try {
     }
     assert.ok(other.job.started_at >= one.job.finished_at, "the second started when the first had ended");
     // far less than one needs: alone it cannot wait for anything, it is ended and says why
-    assert.equal((await api("PUT", "/settings", { ...before, memory_limit_bytes: 64 * 1024 * 1024 })).status, 200);
+    assert.equal((await api("PUT", "/settings", { ...before, memory_limit_bytes: 32 * 1024 * 1024 })).status, 200);
     const large = await submit("too large");
     const failed = await ended(large.id);
     assert.equal(failed.job.state, "failed");
-    assert.match(failed.job.message, /^ended by the memory check: the calculations used \d+ MiB, the memory limit is 64 MiB; the calculation does not fit into the limit$/);
+    assert.match(failed.job.message, /^ended by the memory check: the calculations used \d+ MiB, the memory limit is 32 MiB; the calculation does not fit into the limit$/);
     assert.equal((await api("PUT", "/settings", before)).status, 200);
   });
 

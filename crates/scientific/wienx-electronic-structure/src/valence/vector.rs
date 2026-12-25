@@ -1,4 +1,5 @@
-//! `case.vector`: the eigenvectors that `lapw1` writes, read one k-point at a time.
+//! `case.vector`: the eigenvectors that `lapw1` writes, read one k-point at a time. From a file only the
+//! k-point that is worked on is in memory.
 
 use num_complex::Complex64;
 use wienx_core::{Error, Result};
@@ -30,10 +31,30 @@ pub struct KPoint {
     pub vectors: Vec<Vec<Complex64>>,
 }
 
+/// Where the contents of `case.vector` are.
+#[derive(Debug, Clone, Copy)]
+pub enum Source<'a> {
+    /// In memory.
+    Bytes(&'a [u8]),
+    /// In a file, which is read as far as the k-point that is asked for.
+    File(&'a std::path::Path),
+}
+
+impl<'a> From<&'a [u8]> for Source<'a> {
+    fn from(bytes: &'a [u8]) -> Self {
+        Source::Bytes(bytes)
+    }
+}
+
+impl<'a> From<&'a Vec<u8>> for Source<'a> {
+    fn from(bytes: &'a Vec<u8>) -> Self {
+        Source::Bytes(bytes)
+    }
+}
+
 /// Reads the records of a file that holds `atoms` inequivalent atoms.
 pub struct Reader<'a> {
-    data: &'a [u8],
-    at: usize,
+    input: Box<dyn std::io::Read + 'a>,
     complex: bool,
 }
 
@@ -63,13 +84,20 @@ impl<'a> Reader<'a> {
     ///
     /// # Errors
     /// If the head of the file does not have the expected records.
-    pub fn new(data: &'a [u8], atoms: usize, complex: bool) -> Result<(Self, Energies)> {
-        let mut reader = Self { data, at: 0, complex };
+    pub fn new(source: impl Into<Source<'a>>, atoms: usize, complex: bool) -> Result<(Self, Energies)> {
+        let input: Box<dyn std::io::Read + 'a> = match source.into() {
+            Source::Bytes(bytes) => Box::new(bytes),
+            Source::File(path) => {
+                let file = std::fs::File::open(path).map_err(|e| bad(&format!("{}: {e}", path.display())))?;
+                Box::new(std::io::BufReader::with_capacity(1 << 20, file))
+            }
+        };
+        let mut reader = Self { input, complex };
         let (mut e, mut elo, mut slots) = (Vec::new(), Vec::new(), 0);
         for _ in 0..atoms {
             let first = reader.record()?.ok_or_else(|| bad("the file is cut off in its head"))?;
-            e.push(reals(first));
-            let second = reals(reader.record()?.ok_or_else(|| bad("the file is cut off in its head"))?);
+            e.push(reals(&first));
+            let second = reals(&reader.record()?.ok_or_else(|| bad("the file is cut off in its head"))?);
             if second.is_empty() || !second.len().is_multiple_of(4) {
                 return Err(bad("the record of the local-orbital energies has an unexpected length"));
             }
@@ -84,16 +112,27 @@ impl<'a> Reader<'a> {
     }
 
     /// The payload of the next unformatted record, `None` at the end of the file.
-    fn record(&mut self) -> Result<Option<&'a [u8]>> {
-        if self.at >= self.data.len() {
+    fn record(&mut self) -> Result<Option<Vec<u8>>> {
+        use std::io::Read;
+        let failed = |e: std::io::Error| bad(&e.to_string());
+        let mut length = Vec::with_capacity(4);
+        self.input.by_ref().take(4).read_to_end(&mut length).map_err(failed)?;
+        if length.is_empty() {
             return Ok(None);
         }
-        let n = integer(self.data, self.at)? as usize;
-        let payload = self
-            .data
-            .get(self.at + 4..self.at + 4 + n)
-            .ok_or_else(|| bad("a record is cut off"))?;
-        self.at += n + 8;
+        let n = integer(&length, 0)? as usize;
+        // read as far as the file goes: a length that is not one must not be believed before it is read
+        let mut payload = Vec::new();
+        self.input
+            .by_ref()
+            .take(n as u64)
+            .read_to_end(&mut payload)
+            .map_err(failed)?;
+        if payload.len() < n {
+            return Err(bad("a record is cut off"));
+        }
+        // the length once more, behind the record
+        self.input.by_ref().take(4).read_to_end(&mut length).map_err(failed)?;
         Ok(Some(payload))
     }
 
@@ -106,11 +145,12 @@ impl<'a> Reader<'a> {
         if head.len() < 42 {
             return Err(bad("the record of a k-point is too short"));
         }
-        let k = reals(&head[..24]);
+        let (head, k) = (head.as_slice(), reals(&head[..24]));
         let name = String::from_utf8_lossy(&head[24..34]).into_owned();
         let (n, ne) = (integer(head, 34)? as usize, integer(head, 38)? as usize);
         let cut = || bad("the file is cut off inside a k-point");
         let list = self.record()?.ok_or_else(cut)?;
+        let list = list.as_slice();
         if list.len() < 12 * n {
             return Err(bad("the list of plane waves is too short"));
         }
@@ -128,7 +168,7 @@ impl<'a> Reader<'a> {
         let width = if self.complex { 16 } else { 8 };
         loop {
             let label = self.record()?.ok_or_else(cut)?;
-            let num = integer(label, 0)? as usize;
+            let num = integer(&label, 0)? as usize;
             if num == 0 || num > ne || label.len() < 12 {
                 return Err(bad("an eigenvalue has a number outside the range of its k-point"));
             }

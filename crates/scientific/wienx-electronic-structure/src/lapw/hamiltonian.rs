@@ -51,6 +51,13 @@ impl<T: Element> Matrices<T> {
         }
     }
 
+    /// The array of both matrices, by columns: the Hamiltonian in the lower triangle with the diagonal, and
+    /// the element of row `i` and column `j > i` of the overlap at row `i` of column `j`; and the diagonal of the
+    /// overlap.
+    pub fn into_parts(self) -> (Vec<T>, Vec<T>) {
+        (self.hs, self.overlap_diagonal)
+    }
+
     fn store(&mut self, column: usize, hpanel: &[T], spanel: &[T]) {
         let n = self.size;
         for j in 0..column {

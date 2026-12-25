@@ -50,6 +50,62 @@ pub fn generalized<T: Field>(
         return reference::generalized(n, h, s, lower, upper);
     }
     let zero = T::from_parts(0.0, 0.0);
+    // The lower triangle of S is the conjugate of the stored upper one.
+    let l = Mat::<T>::from_fn(n, n, |i, j| if i >= j { s[i * n + j].conjugate() } else { zero });
+    let x = hermitian(n, h);
+    solve(n, l, x, lower, upper, par)
+}
+
+/// The same for both matrices in one array, as `lapw1` sets them up, which is given away so that no more than
+/// three matrices of order `n` exist at any time (two but for the moment the array is copied).
+///
+/// `hs` holds, by columns, the Hermitian matrix in its lower triangle with the diagonal and above the diagonal
+/// the lower triangle of the positive definite one, mirrored: its element of row `i` and column `j < i` is at
+/// row `j` of column `i`. `diagonal` is the diagonal of the positive definite matrix.
+///
+/// # Errors
+/// As [`generalized`].
+pub fn generalized_packed<T: Field>(
+    n: usize,
+    hs: Vec<T>,
+    diagonal: &[T],
+    lower: f64,
+    upper: f64,
+    par: Par,
+) -> Result<Eigen<T>, Failure> {
+    let zero = T::from_parts(0.0, 0.0);
+    if n < SMALL {
+        let (mut h, mut s) = (vec![zero; n * n], vec![zero; n * n]);
+        for j in 0..n {
+            for i in j..n {
+                h[j * n + i] = hs[j * n + i];
+                s[i * n + j] = if i == j { diagonal[i] } else { hs[i * n + j] }.conjugate();
+            }
+        }
+        return reference::generalized(n, &mut h, &mut s, lower, upper);
+    }
+    let l = Mat::<T>::from_fn(n, n, |i, j| match i.cmp(&j) {
+        std::cmp::Ordering::Greater => hs[i * n + j],
+        std::cmp::Ordering::Equal => diagonal[i],
+        std::cmp::Ordering::Less => zero,
+    });
+    let x = hermitian(n, &hs);
+    drop(hs);
+    solve(n, l, x, lower, upper, par)
+}
+
+/// The full Hermitian matrix whose lower triangle is in `h`.
+fn hermitian<T: Field>(n: usize, h: &[T]) -> Mat<T> {
+    Mat::<T>::from_fn(
+        n,
+        n,
+        |i, j| if i >= j { h[j * n + i] } else { h[i * n + j].conjugate() },
+    )
+}
+
+/// The eigenvalues in `(lower, upper]` for the positive definite matrix whose lower triangle is in `l` and the
+/// Hermitian matrix `x`.
+fn solve<T: Field>(n: usize, mut l: Mat<T>, x: Mat<T>, lower: f64, upper: f64, par: Par) -> Result<Eigen<T>, Failure> {
     let block = recommended_block_size::<T>(n, n);
     let mut buffer = MemBuffer::new(StackReq::any_of(&[
         cholesky_in_place_scratch::<T>(n, par, Default::default()),
@@ -58,13 +114,12 @@ pub fn generalized<T: Field>(
     ]));
     let stack = MemStack::new(&mut buffer);
 
-    // S = L Lᴴ; the lower triangle of S is the conjugate of the stored upper one.
-    let mut l = Mat::<T>::from_fn(n, n, |i, j| if i >= j { s[i * n + j].conjugate() } else { zero });
+    // S = L Lᴴ
     match cholesky_in_place(l.as_mut(), Default::default(), par, stack, Default::default()) {
         Ok(_) => {}
         Err(LltError::NonPositivePivot { index }) => return Err(Failure::NotPositiveDefinite(index + 1)),
     }
-    let mut c = reduced(n, h, &l, par);
+    let mut c = reduced(n, x, &l, par);
 
     // C = Q T Qᴴ with T Hermitian and tridiagonal; a diagonal matrix of phases makes T real.
     let mut factors = Mat::<T>::zeros(block, n - 1);
@@ -116,17 +171,20 @@ pub fn generalized<T: Field>(
     })
 }
 
-/// `C = L⁻¹ H L⁻ᴴ` for the Hermitian matrix in the lower triangle of `h`: `X = L⁻¹ H`, then `C = L⁻¹ Xᴴ` because
-/// `C` is Hermitian.
-fn reduced<T: Field>(n: usize, h: &[T], l: &Mat<T>, par: Par) -> Mat<T> {
-    let mut x = Mat::<T>::from_fn(
-        n,
-        n,
-        |i, j| if i >= j { h[j * n + i] } else { h[i * n + j].conjugate() },
-    );
+/// `C = L⁻¹ H L⁻ᴴ` for the Hermitian matrix `x`: `X = L⁻¹ H`, then `C = L⁻¹ Xᴴ` because `C` is Hermitian. All in
+/// the place of `x`.
+fn reduced<T: Field>(n: usize, mut x: Mat<T>, l: &Mat<T>, par: Par) -> Mat<T> {
     solve_lower_triangular_in_place(l.as_ref(), x.as_mut(), par);
-    let mut c = x.adjoint().to_owned();
-    drop(x);
+    // Xᴴ in the place of X
+    for j in 0..n {
+        x[(j, j)] = x[(j, j)].conjugate();
+        for i in j + 1..n {
+            let (below, above) = (x[(i, j)], x[(j, i)]);
+            x[(i, j)] = above.conjugate();
+            x[(j, i)] = below.conjugate();
+        }
+    }
+    let mut c = x;
     solve_lower_triangular_in_place(l.as_ref(), c.as_mut(), par);
     // The diagonal of a Hermitian matrix is real. The two solves leave imaginary parts of the size of the rounding
     // errors, which grow with the condition of the overlap, and the tridiagonalization below does not ignore them
@@ -185,6 +243,35 @@ mod tests {
             }
         }
         (lower, upper, h, s)
+    }
+
+    /// Both matrices in one array, as `lapw1` stores them, give the same numbers bit for bit.
+    fn packed_is_the_same<T: Field + PartialEq + std::fmt::Debug>(n: usize, seed: u64) {
+        let (lower, upper, ..) = problem::<T>(n, seed);
+        let mut hs = lower.clone();
+        let mut diagonal = Vec::with_capacity(n);
+        for i in 0..n {
+            diagonal.push(upper[i * n + i].conjugate());
+            for j in 0..i {
+                hs[i * n + j] = upper[i * n + j].conjugate();
+            }
+        }
+        let (mut h, mut s) = (lower, upper);
+        let apart = generalized(n, &mut h, &mut s, -1.5, 0.5, Par::Seq).expect("apart");
+        let packed = generalized_packed(n, hs, &diagonal, -1.5, 0.5, Par::Seq).expect("packed");
+        assert!(apart.values.len() > 3);
+        assert_eq!(packed.values, apart.values);
+        assert_eq!(packed.vectors, apart.vectors);
+        assert_eq!(packed.below, apart.below);
+    }
+
+    #[test]
+    fn the_packed_form_changes_nothing() {
+        // below and above the order at which the reference solver is used directly
+        for n in [6, 40, 133] {
+            packed_is_the_same::<f64>(n, 11 + n as u64);
+            packed_is_the_same::<Complex64>(n, 12 + n as u64);
+        }
     }
 
     fn agrees_with_the_reference<T: Field>(n: usize, seed: u64) {
@@ -249,7 +336,7 @@ mod tests {
             Default::default(),
         )
         .expect("factor");
-        let c = reduced(n, &h, &l, Par::Seq);
+        let c = reduced(n, hermitian(n, &h), &l, Par::Seq);
         assert!((0..n).all(|i| c[(i, i)].im == 0.0));
         assert!((0..n).any(|i| c[(i, i)].re != 0.0));
     }

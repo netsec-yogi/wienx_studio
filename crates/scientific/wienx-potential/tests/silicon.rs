@@ -153,7 +153,7 @@ fn potential_between_the_spheres_and_energy_are_those_of_the_original() {
     // case.vns: the spheres as printed, the plane waves to rounding
     let total: Vec<_> = v.waves.iter().zip(&m.potential).map(|(c, x)| x + c).collect();
     let u = step::step_function(&system, m.size).expect("step function");
-    let stepped = step::times_step(&system, &rho.vectors, &total, &u).expect("product");
+    let stepped = step::times_step(&system, &rho.vectors, &total, u.clone()).expect("product");
     let ours = files::vns(&system, &rho, &v, &x, &stepped);
     let theirs = root("golden/lapw0_si.vns");
     let split = |text: &str| -> (String, Vec<(f64, f64)>) {

@@ -75,8 +75,8 @@ pub(crate) fn write(case: &str, extension: &str, text: &str) -> Result<()> {
 /// As [`write`], for any path.
 pub(crate) fn replace(path: &str, bytes: &[u8]) -> Result<()> {
     let beside = format!("{path}.writing");
-    std::fs::write(&beside, bytes)?;
-    Ok(std::fs::rename(&beside, path)?)
+    wienx_core::files::write(&beside, bytes)?;
+    wienx_core::files::rename(&beside, path)
 }
 
 /// `nn`. Returns false if the equivalent atoms had to be regrouped.
@@ -93,7 +93,7 @@ pub fn nn(case: &str, options: &[&str]) -> Result<bool> {
     flags.finish()?;
     let calibration = Path::new(".latcalib");
     if calibration.exists() {
-        let text = std::fs::read_to_string(calibration)?;
+        let text = wienx_core::files::read_to_string(calibration)?;
         o.length_scale = text
             .split_whitespace()
             .next()
@@ -115,8 +115,8 @@ pub fn nn(case: &str, options: &[&str]) -> Result<bool> {
             j + 1
         );
     }
-    let original = std::fs::read(format!("{case}.struct"))?;
-    std::fs::write(
+    let original = wienx_core::files::read(format!("{case}.struct"))?;
+    wienx_core::files::write(
         format!("{case}.struct_nn"),
         nn_report::struct_nn(&original, a.regrouped.as_ref()),
     )?;
@@ -215,8 +215,8 @@ pub fn symmetry(case: &str, options: &[&str]) -> Result<bool> {
     let a = wienx_symmetry::analyse(&s)?;
     write(case, "outputs", &report::outputs(&s, &a)?)?;
     write(case, "in2_sy", &report::in2_sy(&a))?;
-    let original = std::fs::read(format!("{case}.struct"))?;
-    std::fs::write(format!("{case}.struct_st"), report::struct_st(&original, &a)?)?;
+    let original = wienx_core::files::read(format!("{case}.struct"))?;
+    wienx_core::files::write(format!("{case}.struct_st"), report::struct_st(&original, &a)?)?;
     let g = &a.space_group;
     println!("{} symmetry operations", g.operations.len());
     match g.inversion_shift {
@@ -686,7 +686,7 @@ pub fn dstart(case: &str, options: &[&str]) -> Result<bool> {
                 format!("clm{spin}")
             }
         );
-        std::fs::write(&path, density).map_err(Error::Io)?;
+        wienx_core::files::write(&path, density)?;
     } else {
         write(case, &extension, density)?;
     }
@@ -738,14 +738,23 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
         klist: &read(case, "klist")?,
         nohns,
     };
-    let out = run::run(&request, complex)?;
+    // The eigenvectors go to the file k-point by k-point: in memory they would be the largest thing lapw1
+    // holds when there are many k-points.
+    let vector_path = format!("{case}.vector");
+    let named = |e: std::io::Error| {
+        Error::Io(std::io::Error::new(
+            e.kind(),
+            format!("{vector_path}: cannot be written: {e}"),
+        ))
+    };
+    let mut vector = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&vector_path).map_err(named)?);
+    let out = run::run_into(&request, complex, &mut vector)?;
+    std::io::Write::flush(&mut vector).map_err(named)?;
+    drop(vector);
     write(case, "output1", &out.output)?;
     write(case, "scf1", &out.scf)?;
     write(case, "energy", &out.energy)?;
-    for (extension, bytes) in [("vector", &out.vector), ("nsh", &out.nsh)] {
-        let path = format!("{case}.{extension}");
-        std::fs::write(&path, bytes)?;
-    }
+    wienx_core::files::write(format!("{case}.nsh"), &out.nsh)?;
     let total: usize = out.eigenvalues.iter().sum();
     println!(
         "lapw1: {} k-points, {} eigenvalues ({} to {} per k-point)",
@@ -794,7 +803,7 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         report(&out);
         return Ok(true);
     }
-    let vector = std::fs::read(format!("{case}.vector")).map_err(|e| Error::Invalid(format!("{case}.vector: {e}")))?;
+    let vector = format!("{case}.vector");
     let (in1, energy, kgen, vsp) = (
         read(case, if complex { "in1c" } else { "in1" })?,
         read(case, "energy")?,
@@ -806,7 +815,7 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         energy: &energy,
         kgen: &kgen,
         vsp: &vsp,
-        vector: &vector,
+        vector: wienx_electronic_structure::valence::vector::Source::File(Path::new(&vector)),
         complex,
     };
     let out = run::total(&structure, &input, &files)?;
@@ -907,25 +916,25 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
     })?;
     if out.clear_history {
         // As the original: without an old density a history of the multisecant mixer ends here.
-        std::fs::write(format!("{case}.broyd1"), b"")?;
+        wienx_core::files::write(format!("{case}.broyd1"), b"")?;
     }
     if let Some(state) = &out.state {
-        std::fs::write(format!("{case}.broyd1"), &state.main)?;
-        std::fs::write(format!("{case}.broyd2"), &state.histories)?;
+        wienx_core::files::write(format!("{case}.broyd1"), &state.main)?;
+        wienx_core::files::write(format!("{case}.broyd2"), &state.histories)?;
         if let Some((number, bytes)) = &state.step {
-            std::fs::write(format!("{case}.broyd2{number:03}"), bytes)?;
+            wienx_core::files::write(format!("{case}.broyd2{number:03}"), bytes)?;
         }
         if let Some(number) = state.delete {
             let _ = std::fs::remove_file(format!("{case}.broyd2{number:03}"));
         }
         if restart_mark {
-            std::fs::remove_file(".Restart")?;
+            wienx_core::files::remove(".Restart")?;
         }
         if state.used_step_limit && step_limit.is_some() {
-            std::fs::remove_file(".BLim")?;
+            wienx_core::files::remove(".BLim")?;
         }
         for (name, text) in &state.marks {
-            std::fs::write(name, text)?;
+            wienx_core::files::write(name, text)?;
         }
         if let Some((complex, text)) = &state.in1 {
             write(case, if *complex { "in1c" } else { "in1" }, text)?;
@@ -1006,7 +1015,7 @@ pub(crate) fn scf_reporting(
         let prefix = format!("{case}.broyd");
         for entry in std::fs::read_dir(".")?.flatten() {
             if entry.file_name().to_string_lossy().starts_with(&prefix) {
-                std::fs::remove_file(entry.path())?;
+                wienx_core::files::remove(entry.path())?;
             }
         }
         println!("{case}.broyd* files of an earlier run removed (use -NI to continue their history)");
@@ -1050,7 +1059,7 @@ pub fn testconv(case: &str, options: &[&str]) -> Result<bool> {
     let label: String = flags.value("-p")?.unwrap_or_else(|| ":ENE".into());
     let limit: String = flags.value("-c")?.unwrap_or_else(|| "0.0001".into());
     flags.finish()?;
-    let scf = String::from_utf8_lossy(&std::fs::read(format!("{case}.scf"))?).into_owned();
+    let scf = String::from_utf8_lossy(&wienx_core::files::read(format!("{case}.scf"))?).into_owned();
     let test = match label.as_str() {
         ":ENE" => convergence::energy(&scf, &limit)?,
         ":DIS" => convergence::charge(&scf, &limit)?,

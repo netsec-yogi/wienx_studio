@@ -68,6 +68,21 @@ fn record(out: &mut Vec<u8>, payload: &[u8]) {
     out.extend_from_slice(&n);
 }
 
+/// A record of `case.vector`, written where the caller wants the file.
+fn put(out: &mut dyn std::io::Write, payload: &[u8]) -> Result<()> {
+    let n = (payload.len() as u32).to_le_bytes();
+    let written = out
+        .write_all(&n)
+        .and_then(|()| out.write_all(payload))
+        .and_then(|()| out.write_all(&n));
+    written.map_err(|e| {
+        Error::Io(std::io::Error::new(
+            e.kind(),
+            format!("case.vector: cannot be written: {e}"),
+        ))
+    })
+}
+
 fn reals(values: impl IntoIterator<Item = f64>) -> Vec<u8> {
     values.into_iter().flat_map(f64::to_le_bytes).collect()
 }
@@ -158,7 +173,7 @@ fn force_file(basis: &Basis) -> Vec<u8> {
 
 /// The headers of `case.vector` and `case.energy`: linearization energies of every atom, those of APW+lo marked
 /// by 200 Ry added.
-fn headers(basis: &Basis, vector: &mut Vec<u8>, energy: &mut String) {
+fn headers(basis: &Basis, vector: &mut dyn std::io::Write, energy: &mut String) -> Result<()> {
     let (width, decimals) = if basis.slots > 3 { (12, 5) } else { (9, 5) };
     for atom in &basis.atoms {
         let e: Vec<f64> = (0..LMAX)
@@ -174,8 +189,8 @@ fn headers(basis: &Basis, vector: &mut Vec<u8>, energy: &mut String) {
             .flat_map(|k| (0..=LOMAX).map(move |l| (l, k)))
             .map(|(l, k)| atom.local_energy[l][k])
             .collect();
-        record(vector, &reals(e.iter().copied()));
-        record(vector, &reals(elo.iter().copied()));
+        put(vector, &reals(e.iter().copied()))?;
+        put(vector, &reals(elo.iter().copied()))?;
         for v in e.iter().chain(&[0.0]) {
             energy.push_str(&fixed_or_stars(*v, width, decimals));
         }
@@ -185,6 +200,7 @@ fn headers(basis: &Basis, vector: &mut Vec<u8>, energy: &mut String) {
         }
         energy.push('\n');
     }
+    Ok(())
 }
 
 /// Everything that depends on the number type.
@@ -198,6 +214,7 @@ fn k_points<T: Element + Field>(
     points: &[KPoint],
     write_vectors: bool,
     out: &mut Output,
+    vector: &mut dyn std::io::Write,
 ) -> Result<()> {
     let warp = Warp::<T>::new(request.structure, &read_coefficients(request.vns)?);
     out.output.push_str(&warp.output);
@@ -227,17 +244,12 @@ fn k_points<T: Element + Field>(
         // and conjugates the vectors when it writes them. The vectors written are therefore those of the
         // Hermitian matrix whose lower triangle is the stored one and the conjugate of the stored overlap
         // (confirmed with the vectors of the original for GaAs, which has no inversion symmetry).
-        let mut h = vec![T::default(); n * n];
-        let mut s = vec![T::default(); n * n];
-        for j in 0..n {
-            for i in j..n {
-                h[j * n + i] = m.h(i, j);
-                s[i * n + j] = m.s(j, i).conj();
-            }
-        }
-        drop(m);
-        let mut eigen = wienx_faer::interval::generalized(n, &mut h, &mut s, el, eu, wienx_faer::Par::Seq)
-            .map_err(|e| Error::Invalid(format!("k-point {} ({}): {e}", index + 1, point.name.trim())))?;
+        // The solver takes the array as it is and gives it up when it has copied it: no more than three
+        // matrices of this order exist at any time.
+        let (hs, overlap_diagonal) = m.into_parts();
+        let mut eigen =
+            wienx_faer::interval::generalized_packed(n, hs, &overlap_diagonal, el, eu, wienx_faer::Par::Seq)
+                .map_err(|e| Error::Invalid(format!("k-point {} ({}): {e}", index + 1, point.name.trim())))?;
         if window.1 < 9.0e9 {
             below = eigen.below;
         }
@@ -325,7 +337,7 @@ fn k_points<T: Element + Field>(
             bytes.extend((n as i32).to_le_bytes());
             bytes.extend((ne as i32).to_le_bytes());
             bytes.extend(point.weight.to_le_bytes());
-            record(&mut out.vector, &bytes);
+            put(vector, &bytes)?;
             let _ = writeln!(
                 out.energy,
                 "{}{}{}{:<10.10}{:6}{:6}{}{:<3.3}",
@@ -339,7 +351,7 @@ fn k_points<T: Element + Field>(
                 point.group
             );
             let indices: Vec<u8> = w.indices.iter().flatten().flat_map(|i| i.to_le_bytes()).collect();
-            record(&mut out.vector, &indices);
+            put(vector, &indices)?;
             if ne < 1 {
                 return Err(Error::Invalid(format!(
                     "no eigenvalues found at k-point {}: increase emax in case.in1",
@@ -349,7 +361,7 @@ fn k_points<T: Element + Field>(
             for (i, e) in eigen.values.iter().enumerate() {
                 let mut bytes = (i as i32 + 1).to_le_bytes().to_vec();
                 bytes.extend(e.to_le_bytes());
-                record(&mut out.vector, &bytes);
+                put(vector, &bytes)?;
                 let _ = writeln!(out.energy, "{:12}{}", i + 1, list_real(*e));
                 let z = &eigen.vectors[i * n..(i + 1) * n];
                 let mut bytes = Vec::with_capacity(16 * n);
@@ -359,7 +371,7 @@ fn k_points<T: Element + Field>(
                         bytes.extend(Element::im(*x).to_le_bytes());
                     }
                 }
-                record(&mut out.vector, &bytes);
+                put(vector, &bytes)?;
             }
         }
     }
@@ -386,6 +398,18 @@ fn k_points<T: Element + Field>(
 /// is not positive definite, or the input asks for something that is not migrated (see the module documentation
 /// of [`super`]).
 pub fn run(request: &Request, complex: bool) -> Result<Output> {
+    let mut vector = Vec::new();
+    let mut out = run_into(request, complex, &mut vector)?;
+    out.vector = vector;
+    Ok(out)
+}
+
+/// The same, with `case.vector` written to `vector` k-point by k-point as the eigenvectors are found, so that
+/// only those of one k-point are in memory; `vector` of the result stays empty.
+///
+/// # Errors
+/// As [`run`], and if `vector` cannot be written.
+pub fn run_into(request: &Request, complex: bool, vector: &mut dyn std::io::Write) -> Result<Output> {
     let structure = request.structure;
     let geometry = Geometry::new(structure)?;
     geometry.check_spheres()?;
@@ -445,7 +469,7 @@ pub fn run(request: &Request, complex: bool) -> Result<Output> {
             "case.in1: printing the wave functions (WFPRI) is not available; use WFFIL".into(),
         ));
     }
-    headers(&basis, &mut out.vector, &mut out.energy);
+    headers(&basis, vector, &mut out.energy)?;
     basis.round_apw_energies();
     let rnn = geometry.rmt.iter().copied().fold(f64::INFINITY, f64::min);
     let rkm = given.rkmax / rnn;
@@ -460,6 +484,7 @@ pub fn run(request: &Request, complex: bool) -> Result<Output> {
             &points,
             write_vectors,
             &mut out,
+            vector,
         )?;
     } else {
         if !structure.has_inversion() {
@@ -476,6 +501,7 @@ pub fn run(request: &Request, complex: bool) -> Result<Output> {
             &points,
             write_vectors,
             &mut out,
+            vector,
         )?;
     }
     Ok(out)

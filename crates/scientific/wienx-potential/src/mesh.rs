@@ -19,7 +19,7 @@ use wienx_core::{Error, Result};
 use wienx_density::stars::fft_size;
 use wienx_density::superposition::in_parallel;
 use wienx_density_functional::crystal::{available, evaluate, Spin};
-use wienx_density_functional::{Functional, Xc};
+use wienx_density_functional::Functional;
 use wienx_fft::{Direction, Fast, Grid, Transform};
 use wienx_math::Complex64;
 
@@ -141,10 +141,13 @@ fn from_mesh(
     system: &System,
     stars: &[Vec<([i32; 3], Complex64)>],
     vectors: &[[i32; 3]],
-    values: Vec<f64>,
+    values: impl Iterator<Item = f64>,
     size: [usize; 3],
 ) -> Vec<Complex64> {
-    let data = values.into_iter().map(|v| Complex64::new(v, 0.0)).collect();
+    // room for all at once: the iterator does not tell its length, and a vector that grows would be copied
+    // while both copies exist
+    let mut data = Vec::with_capacity(size[0] * size[1] * size[2]);
+    data.extend(values.map(|v| Complex64::new(v, 0.0)));
     let mut grid = Grid::from_values(size, data).expect("values for every mesh point");
     Fast.transform(&mut grid, Direction::Backward);
     grid.scale(1.0 / (size[0] * size[1] * size[2]) as f64);
@@ -320,18 +323,24 @@ pub fn interstitial(
     let stars: Vec<Vec<([i32; 3], Complex64)>> = density.vectors.iter().map(|g| stern(*g, system)).collect();
     let size = mesh_size(system, &stars, request)?;
     let half: Vec<Complex64> = density.coefficients.iter().map(|c| c * 0.5).collect();
-    let rho = to_mesh(system, &stars, &half, size)?;
+    // What is held from here on decides the memory of lapw0: the density as real numbers (it is real; the
+    // imaginary parts of the transform are rounding errors that were never used), then two numbers for every
+    // point, then one complex mesh for a transform back: 32 bytes for every point at most.
+    let values: Vec<f64> = {
+        let rho = to_mesh(system, &stars, &half, size)?;
+        rho.values().iter().map(|c| c.re).collect()
+    };
     let [n1, n2, n3] = size;
-    let values = rho.values();
     let gradients = functional.uses_gradient();
     let fit = if gradients { Some(stencil(system, size)?) } else { None };
     // neighbours, with the mesh continued periodically
     let wrap = |i: usize, d: i32, n: usize| (i as i64 + i64::from(d)).rem_euclid(n as i64) as usize;
-    let planes: Vec<Vec<Xc>> = in_parallel(n3, |i3| {
+    // potential and energy density of every point
+    let mut planes: Vec<Vec<[f64; 2]>> = in_parallel(n3, |i3| {
         let mut plane = Vec::with_capacity(n1 * n2);
         for i2 in 0..n2 {
             for i1 in 0..n1 {
-                let du0 = values[i1 + n1 * (i2 + n2 * i3)].re.max(0.0);
+                let du0 = values[i1 + n1 * (i2 + n2 * i3)].max(0.0);
                 let mut up = Spin {
                     density: du0,
                     ..Spin::default()
@@ -342,7 +351,7 @@ pub fn interstitial(
                     for (offset, row) in fit.offsets.iter().zip(&fit.rows) {
                         let at =
                             wrap(i1, offset[0], n1) + n1 * (wrap(i2, offset[1], n2) + n2 * wrap(i3, offset[2], n3));
-                        let dup = values[at].re.max(0.0) - du0;
+                        let dup = values[at].max(0.0) - du0;
                         for (b, t) in bv.iter_mut().zip(row) {
                             *b += dup * t;
                         }
@@ -351,21 +360,18 @@ pub fn interstitial(
                     let total: [f64; 10] = std::array::from_fn(|i| bv[i] + bv[i]);
                     total_dot = from_fit(&total, 0.0).gradient_dot;
                 }
-                plane.push(evaluate(functional, &up, &up, total_dot, CUT_MESH));
+                let xc = evaluate(functional, &up, &up, total_dot, CUT_MESH);
+                plane.push([xc.potential[0], xc.energy[0]]);
             }
         }
         plane
     });
-    let mut vxc: Vec<f64> = Vec::with_capacity(values.len());
-    let mut exc: Vec<f64> = Vec::with_capacity(values.len());
     let mut count = 0usize;
     let mut sum = 0.0;
-    for (xc, rho) in planes.iter().flatten().zip(values) {
-        vxc.push(xc.potential[0]);
-        exc.push(xc.energy[0]);
-        if rho.re < RHO_MIN0 && rho.re > RHO_MIN1 {
+    for (xc, rho) in planes.iter().flatten().zip(&values) {
+        if *rho < RHO_MIN0 && *rho > RHO_MIN1 {
             count += 1;
-            sum += xc.potential[0];
+            sum += xc[0];
         }
     }
     let mut low_density_points = 0;
@@ -373,17 +379,19 @@ pub fn interstitial(
     if count > 0 {
         let average = sum / count as f64;
         window = Some((count, average));
-        for (v, rho) in vxc.iter_mut().zip(values) {
-            if rho.re < RHO_MIN0 {
-                *v = average;
+        for (xc, rho) in planes.iter_mut().flatten().zip(&values) {
+            if *rho < RHO_MIN0 {
+                xc[0] = average;
                 low_density_points += 1;
             }
         }
     }
+    drop(values);
+    let part = |which: usize| planes.iter().flatten().map(move |xc| xc[which]);
     Ok(MeshXc {
         size,
-        potential: from_mesh(system, &stars, &density.vectors, vxc, size),
-        energy: from_mesh(system, &stars, &density.vectors, exc, size),
+        potential: from_mesh(system, &stars, &density.vectors, part(0), size),
+        energy: from_mesh(system, &stars, &density.vectors, part(1), size),
         low_density_points,
         window,
         stencil: fit.map_or(0, |f| f.offsets.len()),

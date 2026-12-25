@@ -14,7 +14,7 @@ fn read(case: &str, extension: &str) -> Result<String> {
 }
 
 fn write(case: &str, extension: &str, text: &str) -> Result<()> {
-    Ok(std::fs::write(format!("{case}.{extension}"), text)?)
+    wienx_core::files::write(format!("{case}.{extension}"), text)
 }
 
 /// True if the file exists and is not empty.
@@ -23,7 +23,7 @@ fn filled(case: &str, extension: &str) -> bool {
 }
 
 fn copy(case: &str, from: &str, to: &str) -> Result<()> {
-    std::fs::copy(format!("{case}.{from}"), format!("{case}.{to}"))?;
+    wienx_core::files::copy(format!("{case}.{from}"), format!("{case}.{to}"))?;
     Ok(())
 }
 
@@ -210,7 +210,7 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
         .count();
     let leaking = warnings > 2;
     if leaking {
-        std::fs::write(".lcore", "")?;
+        wienx_core::files::write(".lcore", "")?;
         println!("init: core charge leaks out of a sphere: file .lcore created");
     }
     write(
@@ -266,8 +266,8 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
     }
     if words(&report, "INVERSION").len() == 7 {
         println!("init: no inversion symmetry: input files for the complex versions");
-        std::fs::rename(format!("{case}.in1"), format!("{case}.in1c"))?;
-        std::fs::rename(format!("{case}.in2"), format!("{case}.in2c"))?;
+        wienx_core::files::rename(format!("{case}.in1"), format!("{case}.in1c"))?;
+        wienx_core::files::rename(format!("{case}.in2"), format!("{case}.in2c"))?;
     } else if filled(case, "in1c") {
         return Err(Error::Invalid(format!(
             "{case}.in1c is left from another structure without inversion symmetry; remove {case}.in1c and {case}.in2c"
@@ -351,7 +351,7 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
         write(case, "in0_std", &in0)?;
         copy(case, "in0_std", "in0")?;
     }
-    std::fs::copy(format!("{case}.clmsum"), "new_super.clmsum")?;
+    wienx_core::files::copy(format!("{case}.clmsum"), "new_super.clmsum")?;
 
     // without spin polarization half the bands
     write(case, "in1_st", &edits::half_the_bands(&read(case, "in1_st")?))?;

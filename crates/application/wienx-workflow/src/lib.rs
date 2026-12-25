@@ -153,7 +153,7 @@ const USAGE: &str = "usage:
                                     the difference and the last value";
 
 fn load(path: &str) -> Result<Structure> {
-    let s: Structure = std::fs::read_to_string(path)?.parse()?;
+    let s: Structure = wienx_core::files::read_to_string(path)?.parse()?;
     s.validate()?;
     Ok(s)
 }
@@ -162,7 +162,7 @@ fn load(path: &str) -> Result<Structure> {
 /// `P` (or `H`), every atom on its own, provisional sphere radii.
 fn expand(path: &str, names: wienx_structure::wien2k::AtomNames) -> Result<String> {
     let invalid = |e: wienx_structure::Error| Error::Invalid(e.to_string());
-    let import = wienx_structure::wien2k::read_struct(&std::fs::read_to_string(path)?).map_err(invalid)?;
+    let import = wienx_structure::wien2k::read_struct(&wienx_core::files::read_to_string(path)?).map_err(invalid)?;
     Ok(wienx_structure::wien2k::write_struct(&import.structure, names)
         .map_err(invalid)?
         .text)

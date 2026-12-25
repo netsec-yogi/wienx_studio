@@ -229,6 +229,37 @@ fn complete_run_agrees<T: wienx_electronic_structure::lapw::element::Element>(go
     };
     let out = run(&request, T::COMPLEX).expect("lapw1");
     assert_eq!((out.k_points, out.eigenvalues.clone()), (2, vec![15, 17]));
+    // Written to a file k-point by k-point, the vectors are the same bytes; and read from the file one k-point
+    // at a time, the same k-points as from memory.
+    {
+        use wienx_electronic_structure::lapw::run::run_into;
+        use wienx_electronic_structure::valence::vector::{Reader, Source};
+        let path = std::env::temp_dir().join(format!(
+            "wienx-lapw1-vector-{}-{}",
+            std::process::id(),
+            if T::COMPLEX { "complex" } else { "real" }
+        ));
+        let mut file = std::fs::File::create(&path).expect("file");
+        let streamed = run_into(&request, T::COMPLEX, &mut file).expect("lapw1 to a file");
+        drop(file);
+        assert!(streamed.vector.is_empty());
+        assert_eq!(streamed.energy, out.energy);
+        assert!(std::fs::read(&path).expect("read") == out.vector, "case.vector differs");
+        let (mut memory, head) = Reader::new(&out.vector, 1, T::COMPLEX).expect("memory");
+        let (mut disk, head_of_file) = Reader::new(Source::File(&path), 1, T::COMPLEX).expect("disk");
+        assert_eq!(head, head_of_file);
+        let mut points = 0;
+        loop {
+            let (a, b) = (memory.next_point().expect("memory"), disk.next_point().expect("disk"));
+            assert_eq!(a, b);
+            if a.is_none() {
+                break;
+            }
+            points += 1;
+        }
+        assert_eq!(points, 2);
+        let _ = std::fs::remove_file(&path);
+    }
     assert_eq!(out.scf, reference("golden/lapw1_si_rk4.scf1"));
     let path = format!(
         "{}/../../../validation/golden/lapw1_si_rk4.nsh",

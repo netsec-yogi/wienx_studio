@@ -1,6 +1,7 @@
 //! Base types shared by every crate: physical constants and the error type.
 #![doc = "Energies are in Rydberg and lengths in bohr unless a name says otherwise."]
 
+pub mod files;
 pub mod fortran;
 pub mod radial_file;
 

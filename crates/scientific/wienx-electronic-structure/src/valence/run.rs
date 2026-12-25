@@ -24,8 +24,8 @@ pub struct Files<'a> {
     pub kgen: &'a str,
     /// `case.vsp`.
     pub vsp: &'a str,
-    /// `case.vector`.
-    pub vector: &'a [u8],
+    /// `case.vector`: in memory, or the file, of which only one k-point at a time is read.
+    pub vector: super::vector::Source<'a>,
     /// True if `lapw1c` wrote the vectors (no inversion symmetry).
     pub complex: bool,
 }

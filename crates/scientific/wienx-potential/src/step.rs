@@ -79,7 +79,12 @@ pub fn step_function(system: &System, size: [usize; 3]) -> Result<Grid> {
         }
         plane
     });
-    let mut data: Vec<Complex64> = planes.into_iter().flatten().collect();
+    // plane by plane into a vector that has its room already: each plane is freed when it is copied, and
+    // nothing grows (a vector that grows exists twice while it is copied)
+    let mut data: Vec<Complex64> = Vec::with_capacity(n1 * n2 * n3);
+    for plane in planes {
+        data.extend(plane);
+    }
     if let Some(first) = data.first_mut() {
         *first = Complex64::new(interstitial_volume(system), 0.0);
     }
@@ -143,18 +148,24 @@ pub fn times_step(
     system: &System,
     vectors: &[[i32; 3]],
     coefficients: &[Complex64],
-    step: &Grid,
+    step: Grid,
 ) -> Result<Vec<Complex64>> {
     let size = step.size();
     let stars: Vec<Vec<([i32; 3], Complex64)>> = vectors.iter().map(|g| stern(*g, system)).collect();
+    // The step function in real space, in the place of the one that was given, and of it the real parts,
+    // which are all that is used: so two meshes are held and not three.
+    let mut theta = step;
+    for t in theta.values_mut() {
+        *t = t.conj();
+    }
+    Fast.transform(&mut theta, Direction::Forward);
+    let theta: Vec<f64> = theta.values().iter().map(|t| t.re).collect();
     let mut function = place(&stars, coefficients, size)?;
     Fast.transform(&mut function, Direction::Forward);
-    let conjugate: Vec<Complex64> = step.values().iter().map(Complex64::conj).collect();
-    let mut theta = Grid::from_values(size, conjugate).map_err(|e| Error::Invalid(e.to_string()))?;
-    Fast.transform(&mut theta, Direction::Forward);
-    for (f, t) in function.values_mut().iter_mut().zip(theta.values()) {
-        *f = Complex64::new(f.re * t.re, 0.0);
+    for (f, t) in function.values_mut().iter_mut().zip(&theta) {
+        *f = Complex64::new(f.re * t, 0.0);
     }
+    drop(theta);
     Fast.transform(&mut function, Direction::Backward);
     function.scale(1.0 / (size[0] * size[1] * size[2]) as f64);
     Ok(collect(system, &stars, &function))
@@ -222,14 +233,18 @@ pub fn integrals(
     let scale = 1.0 / (size[0] * size[1] * size[2]) as f64;
     let stars: Vec<Vec<([i32; 3], Complex64)>> = density.vectors.iter().map(|g| stern(*g, system)).collect();
     let half: Vec<Complex64> = density.coefficients.iter().map(|c| c * 0.5).collect();
-    let mut rho = place(&stars, &half, size)?;
-    Fast.transform(&mut rho, Direction::Forward);
+    // of the density on the mesh only the real parts are used
+    let rho: Vec<f64> = {
+        let mut rho = place(&stars, &half, size)?;
+        Fast.transform(&mut rho, Direction::Forward);
+        rho.values().iter().map(|r| r.re).collect()
+    };
     // density of one spin times a potential, summed over both spins, as mesh coefficients
     let product = |coefficients: &[Complex64]| -> Result<Grid> {
         let mut u = place(&stars, coefficients, size)?;
         Fast.transform(&mut u, Direction::Forward);
-        for (u, r) in u.values_mut().iter_mut().zip(rho.values()) {
-            *u = Complex64::new(r.re * u.re, 0.0);
+        for (u, r) in u.values_mut().iter_mut().zip(&rho) {
+            *u = Complex64::new(r * u.re, 0.0);
         }
         Fast.transform(&mut u, Direction::Backward);
         u.scale(scale);
@@ -321,7 +336,7 @@ mod tests {
             Complex64::new(0.0, 0.0),
             Complex64::new(0.0, 0.0),
         ];
-        let product = times_step(&system, &vectors, &one, &step).unwrap();
+        let product = times_step(&system, &vectors, &one, step.clone()).unwrap();
         for (k, c) in vectors.iter().zip(&product) {
             let expected = step.values()[step.index_of(k.map(i64::from))];
             assert!((c - expected).norm() < 1e-12 * 336.0, "{k:?}: {c} and {expected}");
@@ -337,7 +352,7 @@ mod tests {
         let vectors = [[0, 0, 0], [1, 0, 0], [2, 1, -1], [-1, 3, 2]];
         let zero = Complex64::new(0.0, 0.0);
         let wave = [zero, zero, Complex64::new(1.0, 0.0), zero];
-        let product = times_step(&system, &vectors, &wave, &step).unwrap();
+        let product = times_step(&system, &vectors, &wave, step.clone()).unwrap();
         // taking the real part of both factors on the mesh adds the wave with -G
         for (k, c) in vectors.iter().zip(&product) {
             let plus = step.values()[step.index_of([0, 1, 2].map(|d| i64::from(k[d] - vectors[2][d])))];

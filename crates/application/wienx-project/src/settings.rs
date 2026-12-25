@@ -99,9 +99,10 @@ impl Settings {
                 "the number of calculations at the same time must be 1 to {MOST_CONCURRENT_JOBS}"
             )));
         }
-        if self.memory_limit_bytes.is_some_and(|m| m < 64 << 20) {
+        // a bound against slips of the hand; the smallest calculations hold some 30 MiB
+        if self.memory_limit_bytes.is_some_and(|m| m < 16 << 20) {
             return Err(Error::Invalid(
-                "the memory limit must be at least 64 MiB, or empty for automatic".into(),
+                "the memory limit must be at least 16 MiB, or empty for automatic".into(),
             ));
         }
         Ok(())
