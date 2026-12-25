@@ -55,8 +55,24 @@ fn a_structure_without_a_space_group_within_the_tolerance_is_refused_as_by_the_o
     let case = cases().into_iter().find(|c| c.ends_with("x_yfe2_noise")).unwrap();
     let text = std::fs::read_to_string(case.join("c.struct")).unwrap();
     let message = std::fs::read_to_string(case.join("c.error")).unwrap();
-    assert_eq!(
-        run(&text, WIEN2K_TOLERANCE).unwrap_err(),
-        Error::Refused(message.trim_end().to_string())
+    // the message of the original, followed by the reason: here four operations that are no group
+    let Error::Refused(ours) = run(&text, WIEN2K_TOLERANCE).unwrap_err();
+    assert!(ours.starts_with(message.trim_end()), "{ours}");
+    assert!(ours.contains("The 4 operations found are not a point group"), "{ours}");
+}
+
+/// Not as the original: it takes the two operations found here (the identity and one more, which are no
+/// group) as point group 1, reads past the table of that group and writes P1 with two operations.
+#[test]
+fn operations_that_are_not_a_group_are_refused() {
+    let case = cases()
+        .into_iter()
+        .find(|c| c.ends_with("gc97_48b_noise_not_a_group"))
+        .unwrap();
+    let text = std::fs::read_to_string(case.join("c.struct")).unwrap();
+    let Error::Refused(message) = run(&text, WIEN2K_TOLERANCE).unwrap_err();
+    assert!(
+        message.starts_with("Error in find_space_group(), space group not found. The 2 operations found are not"),
+        "{message}"
     );
 }

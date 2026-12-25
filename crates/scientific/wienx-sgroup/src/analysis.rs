@@ -344,6 +344,17 @@ pub fn analyse(given: Given, tol: f64) -> Result<Analysis, Error> {
     conjugate(&mut ops, &tel);
     rotate_translations(&mut ops, &tprel, tol);
     let point_group = identify(&mut ops, tol);
+    if POINT_GROUPS[point_group].matrices.len() != ops.len() {
+        // The operations found are not a group: with a tolerance too large for the structure one rotation
+        // is accepted and its square is not. The original goes on with the first point group and the wrong
+        // number of operations, reads past the table of that group and ends, in every case seen, with this
+        // message of find_space_group(); here it is the answer by rule.
+        return Err(Error::Refused(format!(
+            "Error in find_space_group(), space group not found. The {} operations found are not a point group: \
+             the tolerance is too large for this structure or too small for the accuracy of its positions.",
+            ops.len()
+        )));
+    }
 
     // space group, its axes and origin
     let found = space_group::find(lat_new, point_group, &mut ops, primitive, tol)?;

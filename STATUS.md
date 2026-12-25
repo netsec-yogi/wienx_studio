@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 284 passed, 0 failed (2026-12-25, with sgroup and calculations from the structure of a project) |
+| `cargo test --workspace` | 285 passed, 0 failed (2026-12-25, with sgroup and calculations from the structure of a project) |
 | `npm test` (frontend unit tests) | 62 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 12 steps passed (2026-12-25; two of them silicon calculations in the real engine, one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -289,8 +289,8 @@ without symmetry, 7 in which the original fails.
     `symmetry`, 0 different. End-to-end step 11 stores silicon as 8 atoms in a project and starts it in the
     browser: the engine computes the face-centred cell with one atom, 7 iterations, −1159.95500608 Ry, equal
     to the command line. A structure that `sgroup` refuses ends the job with its message.
-  - **Limits:** `sgroup` needs positions and cell parameters exact to 0.00001 (as in WIEN2k; no tolerance
-    setting yet); one job at a time; cancel ends the process and nothing can be continued; no
+  - **Limits:** `sgroup` needs positions and cell parameters exact to 0.00001 (as in WIEN2k; positions are
+    not made exact for the user, see the paragraph on `sgroup`); one job at a time; cancel ends the process and nothing can be continued; no
     resource figures per job; the LDA and PBEsol paths were validated program by program (lapw0), not as whole
     cycles against WIEN2k; the desktop program was not started with a job (only the server was).
 - **Space group and conventional cell** (`wienx sgroup CASE [-tol T]`, crate `wienx-sgroup`): the program
@@ -300,9 +300,21 @@ without symmetry, 7 in which the original fails.
   report `case.outputsgroup` and the struct file `case.struct_sgroup` (rhombohedral lattices in the primitive
   basis, centred monoclinic ones B-centred, as WIEN2k wants them).
   - Against the original (`validation/compare_sgroup.py`, 5435 struct files, see SCIENTIFIC_VALIDATION.md):
-    **5104 cases with both files byte for byte identical** (1,479,109 lines), **331 refused by both with the
-    same message**, none different. All 230 space groups occur; every structure generated from a space
-    group is found as that group.
+    **5103 cases with both files byte for byte identical** (1,478,336 lines), **331 refused by both with the
+    same message**, 1 refused by WienX alone on purpose (below), none different otherwise. All 230 space
+    groups occur; every structure generated from a space group is found as that group.
+  - Other tolerances (`TOL=… compare_sgroup.py`, `-set-TOL` against `wienx sgroup -tol`): at 0.0001, 0.001
+    and 0.01 every case is identical or refused by both (5089, 5089 and 4690 identical; 343, 332 and 557
+    refused), none different.
+  - **Deviation from the original** (D-032): operations found within the tolerance that are not a group
+    (one rotation accepted, its square not) are refused. The original goes on with them as point group 1
+    and reads past the table of that group (defect D-28); it then mostly stops with "space group not
+    found" and in one case of the comparison writes P1 with two operations.
+  - A larger tolerance does not make an inexact structure usable: `sgroup` names the group but keeps the
+    positions as given, and `symmetry` then finds fewer operations than the file lists and the
+    initialisation stops (tried: silicon with positions moved by 3e-5, tolerance 0.001: Fd-3m found, 12 of
+    48 operations confirmed). The tolerance is therefore an option of the command only, not of a
+    calculation in the application.
   - The reference is the original built without optimisation; the optimised build of WIEN2k 24.1 with
     gcc 13 stops on every cubic structure (defect D-27 in docs/NUMERICAL_ALGORITHMS.md).
   - Not taken over: the generic input format of the program and its options `-prim`, `-noeq` (D-030).

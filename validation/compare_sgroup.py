@@ -18,7 +18,10 @@ Every struct file the programs write is given to both once more ("+again"): that
 centred settings (F, B, CXY, CYZ, CXZ, R, H), and a file that agrees with its space group.
 The original is called as
 `x sgroup` calls it (tolerance 0.00001): once for the report, once for the struct file. Both files must
-be the same byte for byte. Where the original stops, WienX must stop with the same message.
+be the same byte for byte. Where the original stops, WienX must stop with the same message. One difference is
+accepted and counted as "explained": operations that are not a group, which WienX refuses and the original
+writes as P1 with more than one operation.
+With TOL=NUMBER in the environment both use that tolerance instead (`-set-TOL=NUMBER`, `wienx sgroup -tol NUMBER`).
 
 With GOLDEN=DIRECTORY in the environment the input and the files of the original are kept for the cases
 named in GOLDEN_CASES (the test `golden` of the crate wienx-sgroup reads them).
@@ -29,6 +32,7 @@ import compare_dstart as ds
 
 work, here, new = ds.work, ds.here, ds.new
 only = sys.argv[2] if len(sys.argv) > 2 else ""
+TOL = os.environ.get("TOL", "0.00001")  # as text: both programs read it themselves
 original = os.environ.get("SGROUP_REF", f"{here}/../.reference/sgroup_O0/sgroup")
 
 def sources():
@@ -65,9 +69,9 @@ def one(job, text):
     o, w = f"{top}/o", f"{top}/w"
     for d in (o, w):
         os.makedirs(d); open(f"{d}/c.struct", "w", encoding="latin-1").write(text)
-    a = subprocess.run([original, "-wi", "c.struct", "-set-TOL=0.00001", "c.outputsgroup"], cwd=o, capture_output=True, timeout=600)
-    a2 = subprocess.run([original, "-wi", "c.struct", "-wo", "c.struct_sgroup", "-set-TOL=0.00001"], cwd=o, capture_output=True, timeout=600)
-    b = subprocess.run([new, "sgroup", "c"], cwd=w, capture_output=True, timeout=600)
+    a = subprocess.run([original, "-wi", "c.struct", f"-set-TOL={TOL}", "c.outputsgroup"], cwd=o, capture_output=True, timeout=600)
+    a2 = subprocess.run([original, "-wi", "c.struct", "-wo", "c.struct_sgroup", f"-set-TOL={TOL}"], cwd=o, capture_output=True, timeout=600)
+    b = subprocess.run([new, "sgroup", "c", "-tol", TOL], cwd=w, capture_output=True, timeout=600)
     said = lambda r: ((r.stderr + r.stdout).decode(errors="replace").strip().splitlines() or [""])[-1][:110]
     if a.returncode != 0 or a2.returncode != 0:
         theirs = said(a if a.returncode else a2)
@@ -76,7 +80,15 @@ def one(job, text):
         ours = said(b)
         if theirs and theirs not in (b.stderr + b.stdout).decode(errors="replace"): return job, "DIFFERENT MESSAGE", f"{theirs} / {ours}"
         shutil.rmtree(top); return job, "stopped", theirs
-    if b.returncode != 0: return job, "DIFFERENT END", f"wienx stops: {said(b)}"
+    if b.returncode != 0:
+        # Operations that are not a group (tolerance too large for the structure): the original goes on as point
+        # group 1 with all of them, reads past the table of that group and writes P1 with several operations if
+        # the memory there happens to fit; WienX refuses (finding D-28 in docs/NUMERICAL_ALGORITHMS.md).
+        report = open(f"{o}/c.outputsgroup", encoding="latin-1").read()
+        count = re.search(r"Number of symmetry operations: (\d+)", report)
+        if b"are not a point group" in b.stderr + b.stdout and "space group: 1 (P 1)" in report and count and int(count.group(1)) > 1:
+            return job, "explained", f"not a group: the original writes P1 with {count.group(1)} operations, wienx refuses"
+        return job, "DIFFERENT END", f"wienx stops: {said(b)}"
     if os.environ.get("GOLDEN") and job in GOLDEN_CASES: keep(job, text, o, None)
     bad, lines = [], 0
     for name in ("outputsgroup", "struct_sgroup"):
@@ -148,6 +160,6 @@ def main():
     print("lattice types of the struct files given once more: " + ", ".join(f"{k} {v}" for k, v in sorted(lattices.items())))
     print(f"space groups found in all identical cases: {len({d[2] for _, k, d in results if k == 'identical'})} of 230")
     print(f"{len(results)} cases: " + ", ".join(f"{len(v)} {k}" for k, v in sorted(kinds.items())) + f"; {lines} lines compared in the identical cases")
-    sys.exit(0 if set(kinds) <= {"identical", "stopped"} else 1)
+    sys.exit(0 if set(kinds) <= {"identical", "stopped", "explained"} else 1)
 
 if __name__ == "__main__": main()
