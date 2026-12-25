@@ -7,13 +7,16 @@ compare_dstart.py; potential from `wienx dstart` and `wienx lapw0`, k-points and
 matrices stay small. All of these are compared with the original separately; here both programs read the same files.
 
 For every case the input is varied: number of electrons (as it is, one less, fractions more or less, so that there
-are insulators and metals with the Fermi energy at different places in the bands), the number after TETRA (with
-and without Blöchl's correction, different tolerances for degenerate states), and the parameters of the energy
-that separates semicore from valence states. The original runs in its mode FERMI, which stops after the weights.
+are insulators and metals with the Fermi energy at different places in the bands), the method (TETRA, TEMP, TEMPS),
+the number after it (for TETRA with and without Blöchl's correction and different tolerances for degenerate states;
+for TEMP and TEMPS broadenings from 0.0005 to 0.03 Ry, none, one with digits before the point and one out of
+range, which both programs replace), and the parameters of the energy that separates semicore from valence states.
+The original runs in its mode FERMI, which stops after the weights.
 
   case.weight   identical byte for byte: Fermi energy, separation energy, and for every state its energy and
                 its weight, all with 17 digits
-  case.scf2     identical byte for byte: gap, ranges and occupation of the bands, :NOE, :FER, :GMA
+  case.scf2     identical byte for byte: gap or broadening, entropy and chemical potential, ranges and occupation
+                of the bands, :NOE, :FER, :GMA
 
 Cases that both programs refuse are listed with the reason (semicore bands wider than 0.3 Ry, for example).
 """
@@ -28,10 +31,14 @@ work, here, new = ds.work, ds.here, ds.new
 only = sys.argv[2] if len(sys.argv) > 2 else ""
 LARGEST = 130
 MESHES = [["-n", "200"], ["-n", "64", "-shift"], ["-n", "500"], ["-n", "120", "-shift"], ["-n", "30"]]
-# (change of the number of electrons, number after TETRA, ESEPERMIN, ESEPER0, iqtlsave)
-VARIANTS = [(0.0, 0.0, 0.5, 0.05, 1), (-1.0, 0.0, 0.5, 0.05, 1), (0.37, 0.0, 0.5, 0.05, 1), (-0.5, 101.0, 0.5, 0.05, 1),
-            (0.0, -0.003, 0.5, 0.05, 1), (1.3, 0.004, 0.5, 0.05, 1), (-2.6, 0.0, 0.2, 0.01, 0), (0.0, 0.0, 0.05, 0.001, 0),
-            (-0.01, -100.5, 1.0, 0.2, 0), (2.0, 0.0, 0.5, 0.05, 0)]
+# (change of the number of electrons, method, number after it, ESEPERMIN, ESEPER0, iqtlsave)
+VARIANTS = [(0.0, "TETRA", 0.0, 0.5, 0.05, 1), (-1.0, "TETRA", 0.0, 0.5, 0.05, 1), (0.37, "TETRA", 0.0, 0.5, 0.05, 1),
+            (-0.5, "TETRA", 101.0, 0.5, 0.05, 1), (0.0, "TETRA", -0.003, 0.5, 0.05, 1), (1.3, "TETRA", 0.004, 0.5, 0.05, 1),
+            (-2.6, "TETRA", 0.0, 0.2, 0.01, 0), (0.0, "TETRA", 0.0, 0.05, 0.001, 0), (-0.01, "TETRA", -100.5, 1.0, 0.2, 0),
+            (2.0, "TETRA", 0.0, 0.5, 0.05, 0),
+            (0.0, "TEMP", 0.002, 0.5, 0.05, 1), (-1.0, "TEMP", 0.0, 0.5, 0.05, 1), (0.37, "TEMPS", 0.0018, 0.5, 0.05, 1),
+            (-0.5, "TEMP", 0.02, 0.5, 0.05, 1), (1.3, "TEMPS", 0.0005, 0.2, 0.01, 0), (-2.6, "TEMP", 3.004, 0.5, 0.05, 0),
+            (0.0, "TEMPS", 0.03, 0.05, 0.001, 0), (-0.01, "TEMP", 0.5, 1.0, 0.2, 0), (2.0, "TEMP", 0.001, 0.5, 0.05, 0)]
 UNITS = [(2, "nsh", "unknown", "unformatted", -1), (3, "in1", "unknown", "formatted", 0), (4, "inso", "unknown", "formatted", -1),
          (5, "in2", "old", "formatted", 0), (6, "output2", "unknown", "formatted", 0), (7, "vorb", "unknown", "formatted", 0),
          (8, "clmval", "unknown", "formatted", 0), (10, "vector", "unknown", "unformatted", 0), (13, "recprlist", "unknown", "unformatted", 9000),
@@ -71,11 +78,11 @@ def case(arg):
     in2 = open(f"{d}/a.in2").read().splitlines()
     t = in2[1].split(); emin, electrons = float(t[0]), float(t[1])
     states, refused, lines = 0, [], 0
-    for v, (change, value, below, gap, check) in enumerate(VARIANTS):
+    for v, (change, method, value, below, gap, check) in enumerate(VARIANTS):
         if electrons + change <= 0.5: continue
         in2[0] = "FERMI           (TOT,FOR,STR,STRF,QTL,EFG,FERMI)"
         in2[1] = f"{emin:8.2f}{electrons + change:10.4f}{below:7.3f}{gap:7.3f}{check:3d}   EMIN, NE, ESEPERMIN, ESEPER0, iqtlsave"
-        in2[2] = f"TETRA{value:10.5f}      (GAUSS,ROOT,TEMP,TETRA,ALL      eval)"
+        in2[2] = f"{method:5s}{value:10.5f}      (GAUSS,ROOT,TEMP,TETRA,ALL      eval)"
         ds.put(d, "a.in2", "\n".join(in2) + "\n")
         for f in ("weight", "scf2"):
             if os.path.exists(f"{d}/a.{f}"): os.remove(f"{d}/a.{f}")

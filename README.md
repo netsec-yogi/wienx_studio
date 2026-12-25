@@ -70,7 +70,7 @@ wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
 wienx lapw0 CASE                                       # x lapw0 without spin polarization (LDA, PBE, PBEsol)
 wienx coulomb CASE                                     # only the Coulomb part of lapw0: writes CASE.vcoul
 wienx lapw1 CASE [-c] [-nohns]                         # x lapw1 [-c] without spin polarization: energy, vector, scf1, nsh
-wienx lapw2 CASE -fermi [-c]                           # x lapw2 -fermi (TETRA): weight, first part of scf2
+wienx lapw2 CASE -fermi [-c]                           # x lapw2 -fermi (TETRA, TEMP, TEMPS): weight, first part of scf2
 ```
 
 The exit code is 0 if all is well, 1 if the result needs attention (atoms regrouped, inconsistent symmetry) and 2 for unusable input. The `x` and `init_lapw` scripts do not call these commands yet.

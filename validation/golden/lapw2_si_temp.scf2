@@ -1,0 +1,23 @@
+
+
+       TEMP.-SMEARING WITH    0.00200 Ry 
+          -S / Kb           =  -0.15829107
+          -(T*S)/2          =  -0.00015829
+          Chem Pot          =   0.29264512
+         Bandranges (emin - emax) and occupancy:
+:BAN00001:   1   -0.488324   -0.173130  2.00000000
+:BAN00002:   2   -0.183885    0.390840  1.97001521
+:BAN00003:   3    0.072177    0.390840  1.81630805
+:BAN00004:   4    0.113430    0.390840  1.51367674
+:BAN00005:   5    0.433766    0.661113  0.00000000
+:BAN00006:   6    0.443278    0.813491  0.00000000
+:BAN00007:   7    0.579034    1.134096  0.00000000
+:BAN00008:   8    0.637498    1.134096  0.00000000
+:BAN00009:   9    0.841773    1.200132  0.00000000
+        Energy to separate low and high energystates: -999.00000
+
+
+:NOE  : NUMBER OF ELECTRONS          =    7.300
+
+:FER  : F E R M I - ENERGY(FERMI-SM.)=   0.2926451180
+:GMA  : POTENTIAL AND CHARGE CUT-OFF  16.00 Ry**.5

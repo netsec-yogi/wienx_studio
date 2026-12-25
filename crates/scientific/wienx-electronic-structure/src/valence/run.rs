@@ -121,7 +121,9 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
             );
         }
     }
-    let (text, linearization) = output::summary(spheres.electrons, spheres.eigenvalue_sum, share);
+    // with a broadening the original adds the entropy term of the Fermi routine to the sum that it prints
+    let eigenvalue_sum = spheres.eigenvalue_sum + occupation.entropy_term;
+    let (text, linearization) = output::summary(spheres.electrons, eigenvalue_sum, share);
     scf.push_str(&text);
     if linearization != Linearization::Good {
         scf.push_str(&output::warning(share));
@@ -160,7 +162,7 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         scf,
         density: text,
         electrons: spheres.electrons,
-        eigenvalue_sum: spheres.eigenvalue_sum,
+        eigenvalue_sum,
         charges: spheres.charges.iter().map(|c| c.total).collect(),
         linearization,
         derivative_share: share.0,

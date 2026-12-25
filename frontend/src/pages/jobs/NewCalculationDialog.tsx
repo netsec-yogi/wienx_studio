@@ -68,6 +68,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
   const [kpoints, setKpoints] = useState("");
   const [rkmax, setRkmax] = useState("");
+  const [broadening, setBroadening] = useState("");
   const [energyLimit, setEnergyLimit] = useState("0.0001");
   const [chargeLimit, setChargeLimit] = useState("");
   const [iterations, setIterations] = useState("40");
@@ -76,6 +77,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const inputRef = useRef<HTMLInputElement>(null);
 
   const rkmaxRange = rkmax.trim() !== "" && (Number(rkmax) < 2 || Number(rkmax) > 12) ? "RKmax must be between 2 and 12." : null;
+  const broadeningRange =
+    broadening.trim() !== "" && !(Number(broadening) > 0 && Number(broadening) <= 0.02) ? "The broadening must be above 0 and at most 0.02 Ry." : null;
   const errors = {
     name: name.trim() === "" ? "A calculation needs a name." : null,
     file: source === "file" && file === null ? "Choose the struct file of the structure." : null,
@@ -85,6 +88,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         : null,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),
     rkmax: decimalError(rkmax, "RKmax") ?? rkmaxRange,
+    broadening: decimalError(broadening, "The broadening") ?? broadeningRange,
     energyLimit: decimalError(energyLimit, "The energy limit"),
     chargeLimit: decimalError(chargeLimit, "The charge limit"),
     iterations: integerError(iterations, "The number of iterations", 1, 500),
@@ -108,6 +112,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     const settings: CalculationSettings = { precision: precision === "0" ? 0 : 1, functional };
     if (kpoints.trim() !== "") settings.kpoints = Number(kpoints);
     if (rkmax.trim() !== "") settings.rkmax = rkmax.trim();
+    if (broadening.trim() !== "") settings.broadening = broadening.trim();
     if (energyLimit.trim() !== "") settings.energy_limit = energyLimit.trim();
     if (chargeLimit.trim() !== "") settings.charge_limit = chargeLimit.trim();
     if (iterations.trim() !== "") settings.max_iterations = Number(iterations);
@@ -219,6 +224,15 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             numeric
           />
           <TextField label="RKmax" value={rkmax} onChange={setRkmax} error={shown(errors.rkmax)} hint="Empty: chosen from the smallest sphere." numeric />
+          <TextField
+            label="Broadening"
+            value={broadening}
+            onChange={setBroadening}
+            error={shown(errors.broadening)}
+            hint="Empty: tetrahedron method. A Fermi function of this width, for metals with few k-points and for slabs."
+            unit="Ry"
+            numeric
+          />
           <TextField label="Energy convergence" value={energyLimit} onChange={setEnergyLimit} error={shown(errors.energyLimit)} unit="Ry" numeric />
           <TextField
             label="Charge convergence"

@@ -11,6 +11,8 @@ pub const ABSENT: f64 = 3000.0;
 pub struct Bands {
     /// Number of eigenvalues of each k-point.
     pub counts: Vec<usize>,
+    /// Weight of each k-point, as the file has it (one decimal).
+    pub weights: Vec<f64>,
     /// Largest number of eigenvalues of a k-point.
     pub width: usize,
     /// `width` values per k-point; [`ABSENT`] where a k-point has fewer eigenvalues.
@@ -41,6 +43,7 @@ pub fn read(text: &str, atoms: usize) -> Result<Bands> {
     let bad = |what: String| Error::Invalid(format!("case.energy: {what}"));
     let mut lines = text.lines().skip(2 * atoms);
     let mut points: Vec<Vec<(usize, f64)>> = Vec::new();
+    let mut weights = Vec::new();
     // header of a k-point: (3E19.12, A10, 2I6, F5.1)
     while let Some(header) = lines.next() {
         let integer = |from: usize| header.get(from..from + 6).and_then(|t| t.trim().parse::<usize>().ok());
@@ -50,6 +53,8 @@ pub fn read(text: &str, atoms: usize) -> Result<Bands> {
         if size == 0 && count == 0 {
             break;
         }
+        // F5.1 behind the two numbers; a file without it counts every k-point the same
+        weights.push(header.get(79..84).and_then(read_real).unwrap_or(1.0));
         let mut values = Vec::with_capacity(count);
         loop {
             let line = lines
@@ -91,6 +96,7 @@ pub fn read(text: &str, atoms: usize) -> Result<Bands> {
     }
     Ok(Bands {
         counts,
+        weights,
         width,
         energies,
         lowest,

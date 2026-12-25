@@ -7,6 +7,8 @@
 # a calculation is continued (the history of the mixer starts anew, the record goes on). With KEEP=1 as well
 # the second start keeps the history of the mixer (-NI): the way a calculation stopped by .stop is continued.
 # usage: scf_alone.sh FILE.struct WORKDIR [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
+# INIT in the environment: further options for init_lapw, such as INIT="-fermit 0.004" for the broadening by a
+# Fermi function (TEMP in case.in2) or "-fermits 0.004" (TEMPS); NUMK: another number of k-points.
 #
 # The unchanged programs of WIEN2k differ from WienX in last digits (DECISIONS D-017, D-021, D-022, D-025), so
 # the records are compared as numbers; the count of differing lines of case.scf is printed as well.
@@ -16,7 +18,7 @@ ref=$root/wienx/.reference/wienroot; new=${WIENX_BIN:-$root/wienx/target/release
 [ -x "$new" ] || { echo "build first: cargo build --release -p wienx-cli"; exit 2; }
 export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STACKSIZE=256M; ulimit -s unlimited
 i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
-( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b -numk 1000 -rkmax 7 -vxc PBE > init.log 2>&1 )
+( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b -numk "${NUMK:-1000}" -rkmax 7 -vxc PBE $INIT > init.log 2>&1 )
 [ "${SCHEME:-PRATT}" = PRATT ] && sed -i '1s/^...../PRATT/' "$i/$n.inm"
 for kind in original wienx; do
   d=$w/$kind/$n; rm -rf "$w/$kind"; mkdir -p "$w/$kind"; cp -r "$i" "$d"

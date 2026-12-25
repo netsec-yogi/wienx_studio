@@ -364,6 +364,7 @@ export interface CalculationSettings {
   kpoints?: number;
   functional?: "PBE" | "LDA" | "PBESOL";
   rkmax?: string;
+  broadening?: string;
   energy_limit?: string;
   charge_limit?: string;
   max_iterations?: number;

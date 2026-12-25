@@ -1,7 +1,8 @@
 //! Fermi energy and weights of all states: the part of `lapw2` before the density (the routines `FERMI`,
 //! `fermi_tetra` and `eweigh` and the lines of the main program that follow them).
 //!
-//! Only the tetrahedron method (`TETRA`) without spin polarization is migrated.
+//! Migrated without spin polarization: the tetrahedron method (`TETRA`) and the broadening with the Fermi
+//! function (`TEMP` and `TEMPS`, the routine `fermi5`), which the initialisation chooses for metals.
 
 use super::bands::Bands;
 use super::input::Input;
@@ -21,8 +22,12 @@ const RYDBERG: f64 = 13.605698;
 pub struct Occupation {
     /// The Fermi energy as the program prints it (Ry).
     pub fermi: f64,
-    /// The Fermi energy as the rest of the original uses it: shifted by 0.5 Ry.
+    /// The energy up to which the rest of the original takes states: with the tetrahedron method the Fermi
+    /// energy shifted by 0.5 Ry, with the broadening the chemical potential and thirty times the broadening.
     pub shifted: f64,
+    /// What the original adds to the sum of eigenvalues: with `TEMP` half of `-TS`, with `TEMPS` all of it (the
+    /// electronic entropy at the temperature of the broadening), zero for the tetrahedron method. Ry.
+    pub entropy_term: f64,
     /// Weight of every state including the factor two of spin, `width` values per k-point.
     pub weights: Vec<f64>,
     /// Values per k-point in `weights`.
@@ -109,9 +114,10 @@ fn equalize(energies: &[f64], weights: &mut [f64], tolerance: f64) {
 /// cannot be found, and, as in the original, for semicore bands wider than 0.3 Ry (ghost bands) unless the check
 /// is switched off in `case.in2`.
 pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Result<Occupation> {
-    if input.method != "TETRA" {
+    let smearing = input.method.starts_with("TEMP");
+    if input.method != "TETRA" && !smearing {
         return Err(Error::Invalid(format!(
-            "case.in2: the method {} is not available yet, only TETRA",
+            "case.in2: the method {} is not available yet, only TETRA, TEMP and TEMPS",
             input.method.trim_end()
         )));
     }
@@ -124,14 +130,202 @@ pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Resu
     let gmax = input
         .gmax
         .ok_or_else(|| Error::Invalid("case.in2: GMAX is missing".into()))?;
-    let (points, width) = (bands.points(), bands.width);
-    if points == 0 || width == 0 {
+    if bands.points() == 0 || bands.width == 0 {
         return Err(Error::Invalid(
             "case.energy holds no eigenvalues: check case.scf1".into(),
         ));
     }
-    let switches = Switches::new(input.value);
     let electrons = input.electrons - 1e-10;
+    let found = if smearing {
+        smeared(input, bands, electrons)?
+    } else {
+        tetrahedral(input, bands, tetrahedra, electrons)?
+    };
+    finish(input, bands, gmax, electrons, found)
+}
+
+/// What a method of integration hands to the common end of the routine.
+struct Found {
+    /// Weight of every state with the factor two of spin, `width` values per k-point.
+    weights: Vec<f64>,
+    /// The lines of `case.scf2` so far.
+    scf: String,
+    /// `nbmax` of the main program: the highest occupied band counted from one; -5 if none was found.
+    highest_band: i64,
+    /// The Fermi energy as it is printed.
+    printed: f64,
+    /// The energy up to which states are taken.
+    shifted: f64,
+    /// The energy at the head of `case.weight`, and the name of the method there.
+    in_file: (f64, &'static str),
+    /// The method in the line `:FER`.
+    label: &'static str,
+    gap: Option<f64>,
+    entropy_term: f64,
+}
+
+/// `FermiOcc`: the Fermi function of the energy `de` above the chemical potential, in the two forms the original
+/// uses so that the exponential does not overflow.
+fn fermi_function(de: f64, beta: f64) -> f64 {
+    let x = de * beta;
+    if x > 10.0 {
+        let f = (-x).exp();
+        f / (f + 1.0)
+    } else {
+        1.0 / (x.exp() + 1.0)
+    }
+}
+
+/// `fermi5` and the lines of the main program for `TEMP`: occupation by the Fermi function with the broadening
+/// of `case.in2`, the chemical potential by bisection.
+fn smeared(input: &Input, bands: &Bands, electrons: f64) -> Result<Found> {
+    let (points, width) = (bands.points(), bands.width);
+    // The broadening is the fraction of the number in case.in2; outside its range, room temperature.
+    let mut etemp = input.value - input.value.trunc();
+    if etemp > 0.1 {
+        etemp = 0.0018;
+    }
+    if etemp < 0.1e-6 {
+        etemp = 0.0018;
+    }
+    let mut scf = format!("\n\n       TEMP.-SMEARING WITH {} Ry \n", fixed_or_stars(etemp, 10, 5));
+    let beta = 1.0 / etemp;
+    // weights of the k-points, normalized to the two electrons a state holds
+    let mut sumw = 0.0;
+    for w in &bands.weights {
+        sumw += w;
+    }
+    let fact = 2.0 / sumw;
+    let weight: Vec<f64> = bands.weights.iter().map(|w| w * fact).collect();
+    let (mut emax, mut emin) = (bands.energy(0, 0), bands.energy(0, 0));
+    for k in 0..points {
+        for n in 0..bands.counts[k] {
+            emax = emax.max(bands.energy(k, n));
+            emin = emin.min(bands.energy(k, n));
+        }
+    }
+    // `electr`: the electrons at the chemical potential `emu`, less those of the cell
+    let excess = |emu: f64| {
+        let mut sum = 0.0;
+        for k in 0..points {
+            let mut sum2 = 0.0;
+            for n in (0..bands.counts[k]).rev() {
+                sum2 += fermi_function(bands.energy(k, n) - emu, beta);
+            }
+            sum += sum2 * weight[k];
+        }
+        sum - electrons
+    };
+    let emu = bisection(excess, emin, emax)?;
+    // the energy above which no state has weight
+    let ef = emu + 30.0 * etemp;
+    if ef > emax {
+        return Err(Error::Invalid(format!(
+            "emax too low in vector-file: states are needed up to {ef:.5} Ry (the chemical potential {emu:.5} and \
+             thirty times the broadening {etemp:.5}), the eigenvalues end at {emax:.5}; raise emax in case.in1"
+        )));
+    }
+    let delef = emu - ef;
+    let mut weights = vec![0.0; points * width];
+    let mut sum = 0.0;
+    for k in 0..points {
+        for n in (0..bands.counts[k]).rev() {
+            let w = weight[k] * fermi_function(bands.energy(k, n) - emu, beta);
+            weights[k * width + n] = w;
+            sum += w;
+        }
+    }
+    let fact = electrons / sum;
+    if (fact - 1.0).abs() > 1e-10 {
+        for k in 0..points {
+            for w in &mut weights[k * width..k * width + bands.counts[k]] {
+                *w *= fact;
+            }
+        }
+    }
+    let mut entropy = 0.0;
+    for k in 0..points {
+        for n in (0..bands.counts[k]).rev() {
+            let f1 = fermi_function(bands.energy(k, n) - emu, beta);
+            let f2 = 1.0 - f1;
+            if f1 > 0.0 && f1 < 1.0 {
+                entropy += weight[k] * (f1 * f1.ln() + f2 * f2.ln());
+            }
+        }
+    }
+    let ts = etemp * entropy;
+    let full = input.method == "TEMPS";
+    let entropy_term = if full { ts } else { ts / 2.0 };
+    let _ = writeln!(scf, "          -S / Kb           = {}", fixed_or_stars(entropy, 12, 8));
+    let _ = writeln!(
+        scf,
+        "          {}          = {}",
+        if full { "-(T*S)  " } else { "-(T*S)/2" },
+        fixed_or_stars(entropy_term, 12, 8)
+    );
+    let _ = writeln!(scf, "          Chem Pot          = {}", fixed_or_stars(emu, 12, 8));
+    // the first band that holds less than a tenth of an electron ends the occupied ones
+    let mut highest_band = -5;
+    for band in 0..width {
+        let mut held = 0.0;
+        for k in 0..points {
+            held += weights[k * width + band];
+        }
+        if held < 1.0e-1 {
+            highest_band = band as i64;
+            break;
+        }
+    }
+    Ok(Found {
+        weights,
+        scf,
+        highest_band,
+        printed: ef + delef,
+        shifted: ef,
+        in_file: (ef, "TEMP"),
+        label: "FERMI-SM.",
+        gap: None,
+        entropy_term,
+    })
+}
+
+/// `RTBIS` of the original: the zero of `f` between `x1` and `x2` by halving, to 1e-10.
+fn bisection(f: impl Fn(f64) -> f64, x1: f64, x2: f64) -> Result<f64> {
+    const ACCURACY: f64 = 1.0e-10;
+    const SMALL: f64 = 1.0e-13;
+    let fmid = f(x2);
+    let first = f(x1);
+    if first * fmid >= 0.0 {
+        if fmid.abs() < SMALL {
+            return Ok(x2);
+        }
+        if first.abs() < SMALL {
+            return Ok(x1);
+        }
+        return Err(Error::Invalid(format!(
+            "the chemical potential is not between the lowest and the highest eigenvalue ({x1:.5} and {x2:.5} \
+             Ry): the eigenvalues cannot hold the electrons of case.in2; raise emax in case.in1"
+        )));
+    }
+    let (mut root, mut dx) = if first < 0.0 { (x1, x2 - x1) } else { (x2, x1 - x2) };
+    for _ in 0..300 {
+        dx *= 0.5;
+        let xmid = root + dx;
+        let fmid = f(xmid);
+        if fmid <= 0.0 {
+            root = xmid;
+        }
+        if dx.abs() < ACCURACY || fmid == 0.0 {
+            return Ok(root);
+        }
+    }
+    Err(Error::Invalid("too many bisections for the chemical potential".into()))
+}
+
+/// The tetrahedron method (`fermi_tetra` and `eweigh`).
+fn tetrahedral(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra, electrons: f64) -> Result<Found> {
+    let (points, width) = (bands.points(), bands.width);
+    let switches = Switches::new(input.value);
     let per_spin = electrons / 2.0;
     let mut scf = String::new();
 
@@ -203,6 +397,34 @@ pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Resu
     // The original carries the Fermi energy shifted by half a Rydberg and subtracts the half again to print it.
     let shifted = fermi + 0.5;
     let printed = shifted - 0.5;
+    Ok(Found {
+        weights,
+        scf,
+        highest_band: occupied_bands as i64,
+        printed,
+        shifted,
+        in_file: (printed, "TETR"),
+        label: "TETRAH.M.",
+        gap,
+        entropy_term: 0.0,
+    })
+}
+
+/// The lines of the main program after the Fermi energy: ranges of the bands, the energy that separates the
+/// semicore states, the Fermi energy, and `case.weight`.
+fn finish(input: &Input, bands: &Bands, gmax: f64, electrons: f64, found: Found) -> Result<Occupation> {
+    let (points, width) = (bands.points(), bands.width);
+    let Found {
+        weights,
+        mut scf,
+        highest_band,
+        printed,
+        shifted,
+        in_file,
+        label,
+        gap,
+        entropy_term,
+    } = found;
 
     // Ranges and occupation of the bands, as the main program prints them.
     scf.push_str("         Bandranges (emin - emax) and occupancy:\n");
@@ -225,7 +447,7 @@ pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Resu
             fixed_or_stars(high, 12, 6),
             fixed_or_stars(occupancy, 12, 8)
         );
-        if number <= occupied_bands as i64 + 5 && number >= occupied_bands as i64 - 10 {
+        if number <= highest_band + 5 && number >= highest_band - 10 {
             let _ = writeln!(scf, ":BAN{line}");
         }
         if low < -2.0 && (low - high).abs() > 0.3 {
@@ -257,7 +479,7 @@ pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Resu
     );
     let _ = write!(
         scf,
-        "\n\n:NOE  : NUMBER OF ELECTRONS          ={}\n\n:FER  : F E R M I - ENERGY(TETRAH.M.)= {}\n",
+        "\n\n:NOE  : NUMBER OF ELECTRONS          ={}\n\n:FER  : F E R M I - ENERGY({label})= {}\n",
         fixed_or_stars(electrons, 9, 3),
         fixed_or_stars(printed, 14, 10)
     );
@@ -268,9 +490,10 @@ pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Resu
     );
 
     let mut weight_file = format!(
-        "{} {} TETR\n{points:8} K-POINTS\n",
-        scientific(printed, 23, 16),
-        scientific(separation, 23, 16)
+        "{} {} {}\n{points:8} K-POINTS\n",
+        scientific(in_file.0, 23, 16),
+        scientific(separation, 23, 16),
+        in_file.1
     );
     for k in 0..points {
         let _ = writeln!(weight_file, "K-PNT {:8}:{:8} BANDS", k + 1, bands.counts[k]);
@@ -290,7 +513,9 @@ pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Resu
         shifted,
         weights,
         width,
-        occupied_bands,
+        // no band below a tenth of an electron: all that are there count as occupied
+        occupied_bands: if highest_band < 0 { width } else { highest_band as usize },
+        entropy_term,
         gap,
         separation,
         scf,

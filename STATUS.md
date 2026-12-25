@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 304 passed, 0 failed (2026-12-25, with the reduced memory of the engine) |
+| `cargo test --workspace` | 307 passed, 0 failed (2026-12-25, with the methods `TEMP` and `TEMPS` of `lapw2`) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 15 steps passed (2026-12-25; eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -134,11 +134,23 @@ without symmetry, 7 in which the original fails.
   effect 1e-15, copied). In the complex version the vectors on file belong to the conjugated problem
   (docs/NUMERICAL_ALGORITHMS.md); a case with inversion symmetry cannot show this, GaAs does.
 - `wienx lapw2 CASE [-c] [-fermi]`: Fermi energy and valence density for calculations without spin polarization.
-  - *Fermi energy and weights* (also alone, with `-fermi` or mode `FERMI`): tetrahedron method with Blöchl's
-    correction, equal weights for degenerate states, gap, ranges and occupation of the bands, the energy that
-    separates semicore from valence states; `case.weight` and the first lines of `case.scf2`. Against WIEN2k 24.1
-    (`validation/compare_fermi.py`): **83 of 83 cases identical byte for byte**, each with ten variants of the
-    input: 3.56 million states with energy and weight at 17 digits, 20,555 lines of `case.scf2`.
+  - *Fermi energy and weights* (also alone, with `-fermi` or mode `FERMI`): the method `TETRA` (tetrahedron
+    method with Blöchl's correction, equal weights for degenerate states) and the methods `TEMP` and `TEMPS`
+    (occupation by a Fermi function: chemical potential by bisection, entropy, half of −TS added to the sum of
+    eigenvalues with `TEMP` and all of it with `TEMPS`, states counted up to thirty widths above the chemical
+    potential); gap, ranges and occupation of the bands, the energy that separates semicore from valence
+    states; `case.weight` and the first lines of `case.scf2`. Against WIEN2k 24.1
+    (`validation/compare_fermi.py`): **83 of 83 cases identical byte for byte**, each with 19 variants of the
+    input (ten with `TETRA`, nine with `TEMP` or `TEMPS`): 6.77 million states with energy and weight at 17
+    digits, 42,721 lines of `case.scf2`. One variant (bcc Fe with the high local orbitals, `TEMPS` 0.03 Ry) is
+    refused by both programs with the same message: the eigenvalues on file end below the energy needed.
+  - *Whole cycles with the broadening* against `run_lapw` (`INIT="-fermit 0.004" NUMK=300 SCHEME=MSR1
+    validation/scf_alone.sh`, two threads, structures generated for the test, not spin-polarized): bcc Fe with
+    `TEMP` 0.004 Ry, 12 iterations in both runs, `:ENE` −2545.55755437 and −2545.55755438 Ry (largest difference
+    in any iteration 1e-8), `:FER` equal at the end; bcc Fe with `TEMPS` 0.002 Ry, 12 iterations in both,
+    −2545.55788987 Ry in both, `:FER` within 1e-10; hcp Mg with `TEMP` 0.01 Ry and 200 k-points, 9 iterations in
+    both, −801.33669197 Ry in both, all compared numbers within 1e-9. Three calculations, two structures: no
+    slab (the case in which the initialisation chooses `TEMP` by itself) was run to the end.
   - *Valence density* (mode `TOT`): lattice and rotations, radial functions with their local orbitals, matching
     coefficients `A_lm`, `B_lm`, `C_lm` of every band, density of every lattice harmonic in the spheres, partial
     charges with their decomposition (`ISPLIT` 1 to 8 and 15, p, d and f), the mean energies below and above the
@@ -161,7 +173,7 @@ without symmetry, 7 in which the original fails.
     rest of that star and the values of the following stars move up; copied, it concerns the highest stars only
     (docs/NUMERICAL_ALGORITHMS.md). With exactly 17 lattice harmonics the format of the `LM=` line adds an empty
     line to `case.scf2`; copied.
-  - **Not migrated:** the methods `GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`; spin polarization and spin-orbit
+  - **Not migrated:** the methods `GAUSS`, `ROOT`, `ALL`; spin polarization and spin-orbit
     coupling; modes `FOR`, `QTL`, `EFG`, `CLM` and the band-selection options; forces; `ISPLIT` 88 and 99 and
     the rotated frames `OCTAH`/`TRIGO`; density matrices, `EECE`, `-almd`, `-qdmft`; `case.output2`, `case.qtl`,
     `case.help*`; k-points in parallel. The command refuses what it cannot do.
@@ -268,7 +280,8 @@ without symmetry, 7 in which the original fails.
     queue with one running job, cancel, jobs marked `interrupted` when the application ends, log and files.
     Tested with a stand-in engine (6 tests: life of a job, ends of the engine, queue and cancel, shutdown,
     left-over manifest, refused requests).
-  - API: `POST /jobs` (struct file and settings: precision 0 or 1, k-points, PBE/LDA/PBEsol, RKmax, limits,
+  - API: `POST /jobs` (struct file and settings: precision 0 or 1, k-points, PBE/LDA/PBEsol, RKmax, broadening
+    by a Fermi function (the `-fermit` of the initialisation, at most 0.02 Ry), limits,
     iterations), `GET /jobs`, `/jobs/{id}` with every iteration, cancel, delete, log, files (3 contract tests
     with a stand-in engine, 2 unit tests of the settings). Projects now report their number of calculations.
   - Interface: Job Manager (list, new-calculation dialog, page of a job with result, convergence table and

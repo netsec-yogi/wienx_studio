@@ -26,6 +26,10 @@ pub struct CalculationSettings {
     /// RKmax, as a decimal number; without it the initialisation chooses.
     #[serde(default)]
     pub rkmax: Option<String>,
+    /// Broadening of the occupation by a Fermi function in Ry (`TEMP` in `case.in2`), above 0 and at most
+    /// 0.02; without it the tetrahedron method is used (but for a two-dimensional k-mesh, see the engine).
+    #[serde(default)]
+    pub broadening: Option<String>,
     /// Limit of the energy test in Ry (default 0.0001).
     #[serde(default)]
     pub energy_limit: Option<String>,
@@ -112,6 +116,15 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
             return Err(format!("RKmax must be between 2 and 12, got {value}"));
         }
         add(&mut init, "-rkmax", value);
+    }
+    if let Some(b) = &s.broadening {
+        let value = decimal(b, "the broadening")?;
+        if !value.parse::<f64>().is_ok_and(|v| v > 0.0 && v <= 0.02) {
+            return Err(format!(
+                "the broadening must be above 0 and at most 0.02 Ry, got {value}"
+            ));
+        }
+        add(&mut init, "-fermit", value);
     }
     if let Some(e) = &s.energy_limit {
         add(&mut scf, "-ec", decimal(e, "the energy limit")?);
@@ -216,11 +229,14 @@ mod tests {
     fn settings_become_the_options_of_the_engine() {
         assert_eq!(options(None).unwrap(), (vec![], vec![]));
         let s = settings(
-            json!({ "precision": 0, "kpoints": 200, "functional": "LDA", "rkmax": "6.5",
+            json!({ "precision": 0, "kpoints": 200, "functional": "LDA", "rkmax": "6.5", "broadening": "0.004",
             "energy_limit": "0.00001", "charge_limit": "0.001", "max_iterations": 30 }),
         );
         let (init, scf) = options(Some(&s)).unwrap();
-        assert_eq!(init, ["-prec", "0", "-numk", "200", "-vxc", "LDA", "-rkmax", "6.5"]);
+        assert_eq!(
+            init,
+            ["-prec", "0", "-numk", "200", "-vxc", "LDA", "-rkmax", "6.5", "-fermit", "0.004"]
+        );
         assert_eq!(scf, ["-ec", "0.00001", "-cc", "0.001", "-i", "30"]);
     }
 
@@ -232,6 +248,8 @@ mod tests {
             json!({ "functional": "B3LYP" }),
             json!({ "rkmax": "20" }),
             json!({ "rkmax": "7; rm -rf" }),
+            json!({ "broadening": "0" }),
+            json!({ "broadening": "0.05" }),
             json!({ "energy_limit": "-0.1" }),
             json!({ "energy_limit": "1e-4" }),
             json!({ "charge_limit": "0" }),

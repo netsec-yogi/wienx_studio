@@ -161,6 +161,10 @@ CalculationSettings   all optional; unknown entries are refused
   kpoints: int 1..1000000          k-points in the whole Brillouin zone (default: from the precision)
   functional: "PBE" | "LDA" | "PBESOL"   (default PBE)
   rkmax: string                    decimal number between 2 and 12 (default: chosen by the initialisation)
+  broadening: string               decimal number in Ry above 0 and at most 0.02: the states are occupied by a
+                                   Fermi function of this width (TEMP of WIEN2k) instead of the tetrahedron method
+                                   (default: tetrahedron method; the engine itself takes 0.002 for a k-mesh with
+                                   one division along z)
   energy_limit: string             decimal number in Ry (default "0.0001")
   charge_limit: string             decimal number in electrons (default: the charge is not tested)
   max_iterations: int 1..500       (default 40)

@@ -9,9 +9,18 @@ fn reference(name: &str) -> String {
 }
 
 fn occupation(electrons: Option<&str>) -> fermi::Occupation {
+    occupation_with(electrons, None)
+}
+
+/// With another method of integration in place of `TETRA    0.000`, in the same columns.
+fn occupation_with(electrons: Option<&str>, method: Option<&str>) -> fermi::Occupation {
     let mut in2 = reference("reference/si/si.in2");
     if let Some(electrons) = electrons {
         in2 = in2.replacen("     8.0 ", electrons, 1);
+    }
+    if let Some(method) = method {
+        assert!(in2.contains("TETRA    0.000 "));
+        in2 = in2.replacen("TETRA    0.000 ", method, 1);
     }
     let input = input::read(&in2, 1).expect("in2");
     let bands = bands::read(&reference("reference/si/si.energy"), 1).expect("energy");
@@ -67,4 +76,45 @@ fn a_mesh_too_coarse_for_the_fermi_energy_is_refused_as_by_the_original() {
         "{error}"
     );
     assert!(error.contains("use more k-points"), "{error}");
+}
+
+/// The broadening by a Fermi function, with 7.3 electrons so that the chemical potential lies in the bands:
+/// chemical potential, entropy, weights and the energy up to which states count, as the original writes them.
+#[test]
+fn weights_with_a_fermi_function_are_identical_to_the_original() {
+    let out = occupation_with(Some("     7.3 "), Some("TEMP   0.002 0"));
+    assert_eq!(out.weight_file, reference("golden/lapw2_si_temp.weight"));
+    assert_eq!(out.scf, reference("golden/lapw2_si_temp.scf2"));
+    assert!(out.gap.is_none());
+    let electrons: f64 = out.weights.iter().sum();
+    assert!((electrons - 7.3).abs() < 1e-9, "{electrons}");
+    // half of -TS goes to the sum of eigenvalues, as printed; states count up to thirty broadenings above
+    assert!((out.entropy_term + 0.00015829).abs() < 5e-9, "{}", out.entropy_term);
+    assert!((out.shifted - out.fermi - 0.06).abs() < 1e-12);
+}
+
+/// `TEMPS` takes the whole entropy term; here on the insulator, where the broadening of 0.01 Ry leaves the bands
+/// full and the term almost zero.
+#[test]
+fn weights_with_the_whole_entropy_are_identical_to_the_original() {
+    let out = occupation_with(None, Some("TEMPS  0.010 0"));
+    assert_eq!(out.weight_file, reference("golden/lapw2_si_temps.weight"));
+    assert_eq!(out.scf, reference("golden/lapw2_si_temps.scf2"));
+    assert!(out.scf.contains("-(T*S)  "));
+}
+
+/// The other methods of the original are still refused by name.
+#[test]
+fn methods_that_are_not_migrated_are_refused() {
+    let in2 = reference("reference/si/si.in2").replacen("TETRA    0.000 ", "GAUSS    0.002 ", 1);
+    let input = input::read(&in2, 1).expect("in2");
+    let bands = bands::read(&reference("reference/si/si.energy"), 1).expect("energy");
+    let tetrahedra = tetrahedron::read(&reference("reference/si/si.kgen"), bands.points()).expect("kgen");
+    let error = fermi::occupation(&input, &bands, &tetrahedra)
+        .expect_err("GAUSS")
+        .to_string();
+    assert!(
+        error.contains("GAUSS is not available yet, only TETRA, TEMP and TEMPS"),
+        "{error}"
+    );
 }
