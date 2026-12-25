@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use wienx_jobs::{Engine, Manager, Request, State};
+use wienx_jobs::{admit, exceeded, floor, Engine, Held, Manager, Request, State};
 
 /// Called as `engine calculate case -events FILE -init ... -scf WHAT`: writes two iterations and ends as
 /// `WHAT` says (`ok`, `unconverged`, `fail`, `slow`).
@@ -26,8 +26,13 @@ echo '{"event":"stage","stage":"scf"}' >> "$events"
 echo '{"event":"cycle","number":1,"left":2}' >> "$events"
 echo '{"event":"program","name":"lapw0","state":"started"}' >> "$events"
 case "$what" in busy) n=0; while [ $n -lt 400000 ]; do n=$((n+1)); done;; esac
+case "$what" in steady) echo '{"event":"iteration","number":1,"energy":"-1.4","distance":"0.2"}' >> "$events"; sleep 30;; esac
 case "$what" in slow) sleep 30;; esac
-case "$what" in patient)
+case "$what" in hog)
+  x=$(head -c 40000000 /dev/zero | tr '\0' a)
+  echo '{"event":"iteration","number":1,"energy":"-1.4","distance":"0.2"}' >> "$events";;
+esac
+case "$what" in patient|hog)
   n=0; while [ ! -e .stop ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
   test -e .stop || exit 4
   rm .stop
@@ -46,6 +51,20 @@ case "$what" in
 esac
 "#;
 
+/// The stand-in engine, written once for all tests of this file before any of them starts a process: a
+/// script that is written while another thread starts a process cannot be executed ("text file busy").
+fn engine_script() -> std::path::PathBuf {
+    static SCRIPT_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    SCRIPT_FILE
+        .get_or_init(|| {
+            let path = std::env::temp_dir().join(format!("wienx-jobs-engine-{}.sh", std::process::id()));
+            std::fs::write(&path, SCRIPT).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        })
+        .clone()
+}
+
 struct Fixture {
     dir: PathBuf,
 }
@@ -55,14 +74,12 @@ impl Fixture {
         let dir = std::env::temp_dir().join(format!("wienx-jobs-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("engine.sh");
-        std::fs::write(&script, SCRIPT).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        engine_script();
         Self { dir }
     }
     fn manager(&self, limit: usize) -> Manager {
         let engine = Engine {
-            program: self.dir.join("engine.sh"),
+            program: engine_script(),
             arguments: Vec::new(),
         };
         Manager::open(&self.dir.join("jobs"), Some(engine), limit).unwrap()
@@ -157,7 +174,8 @@ fn the_end_of_the_engine_decides_the_state() {
     let unconverged = m.submit(&request("a", "unconverged")).unwrap();
     let failed = m.submit(&request("b", "fail")).unwrap();
     let crashed = m.submit(&request("c", "crash")).unwrap();
-    assert_eq!(wait(&m, &unconverged.id, State::is_final), State::Completed);
+    let ended = wait(&m, &unconverged.id, State::is_final);
+    assert_eq!(ended, State::Completed, "{:?}", m.get(&unconverged.id));
     assert_eq!(m.get(&unconverged.id).unwrap().exit_code, Some(1));
     assert_eq!(
         m.progress(&unconverged.id).unwrap().end.unwrap()["result"],
@@ -379,8 +397,9 @@ fn several_jobs_run_at_the_same_time_when_the_limit_allows() {
     let fixture = Fixture::new("several");
     let manager = fixture.manager(2);
     let ids: Vec<String> = (0..3)
-        .map(|i| manager.submit(&request(&format!("j{i}"), "slow")).unwrap().id)
+        .map(|i| manager.submit(&request(&format!("j{i}"), "steady")).unwrap().id)
         .collect();
+    // (a job starts beside another one once that has finished an iteration: see the memory check)
     wait(&manager, &ids[0], |s| s == State::Running);
     wait(&manager, &ids[1], |s| s == State::Running);
     assert_eq!(manager.get(&ids[2]).unwrap().state, State::Queued);
@@ -449,4 +468,189 @@ fn what_the_process_of_a_job_used_is_measured_and_added_up_when_it_is_continued(
     drop(manager);
     let reopened = fixture.manager(1);
     assert_eq!(reopened.get(&busy.id).unwrap().usage.unwrap(), used);
+}
+
+const MIB: u64 = 1 << 20;
+const GIB: u64 = 1 << 30;
+
+#[test]
+fn the_rules_of_the_memory_check() {
+    let held = |now: u64, peak: u64, settled| Held {
+        now: now * MIB,
+        peak: peak * MIB,
+        settled,
+    };
+    let (plenty, total) = (64 * GIB, 128 * GIB);
+    assert_eq!(floor(total), total / 50);
+    assert_eq!(floor(GIB), 256 * MIB);
+    // nothing runs: a job always starts, whatever it needs; alone it is the guard that judges it
+    assert!(admit(Some(900 * GIB), &[], Some(GIB), 0, total).is_ok());
+    // beside a job whose memory is not known yet, none starts
+    let young = [held(100, 100, false)];
+    assert!(admit(Some(MIB), &young, None, plenty, total)
+        .unwrap_err()
+        .contains("finished an iteration"));
+    // known need against the limit: peaks of the running jobs count, not what they hold at the moment
+    let running = [held(100, 400, true), held(300, 300, true)];
+    assert!(admit(Some(300 * MIB), &running, Some(1000 * MIB), plenty, total).is_ok());
+    let refused = admit(Some(301 * MIB), &running, Some(1000 * MIB), plenty, total).unwrap_err();
+    assert!(
+        refused.contains("301 MiB (needed in its earlier run) beside 700 MiB") && refused.contains("limit of 1000 MiB"),
+        "{refused}"
+    );
+    // unknown need: the largest running job is the guess
+    assert!(admit(None, &running, Some(1100 * MIB), plenty, total).is_ok());
+    assert!(admit(None, &running, Some(1099 * MIB), plenty, total)
+        .unwrap_err()
+        .contains("400 MiB (taken from the largest running"));
+    // against the machine: what is available, less what running jobs may grow back to, less the floor
+    let small = 8 * GIB; // floor 256 MiB
+    let free = (256 + 300 + 500) * MIB; // floor, growth of the first job (400 - 100), and 500 MiB
+    assert!(admit(Some(500 * MIB), &running, None, free, small).is_ok());
+    let refused = admit(Some(501 * MIB), &running, None, free, small).unwrap_err();
+    assert!(
+        refused.contains("501 MiB") && refused.contains("500 MiB free on this machine"),
+        "{refused}"
+    );
+
+    // the guard: what the jobs hold now against the limit; the machine only when several jobs run
+    assert_eq!(exceeded(&running, Some(400 * MIB), plenty, total), None);
+    assert!(exceeded(&running, Some(399 * MIB), plenty, total)
+        .unwrap()
+        .contains("used 400 MiB, the memory limit is 399 MiB"));
+    assert!(exceeded(&running, None, 255 * MIB, small)
+        .unwrap()
+        .contains("only 255 MiB"));
+    assert_eq!(exceeded(&running, None, 256 * MIB, small), None);
+    assert_eq!(
+        exceeded(&running[..1], None, 0, small),
+        None,
+        "a job alone is left to the machine"
+    );
+    assert!(
+        exceeded(&running[..1], Some(99 * MIB), plenty, total).is_some(),
+        "but not beyond the limit"
+    );
+}
+
+fn measured(manager: &Manager, id: &str) -> u64 {
+    let start = Instant::now();
+    loop {
+        let job = manager.get(id).unwrap();
+        let held = job.usage.and_then(|u| u.memory_bytes).unwrap_or(0);
+        if held > 30 * MIB && manager.progress(id).unwrap().settled {
+            return held;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the job does not take its memory: {held}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_job_waits_for_memory_and_one_too_many_is_put_back_in_the_queue() {
+    let fixture = Fixture::new("memory");
+    let manager = fixture.manager(2);
+    manager.set_memory_probe(|| (64 * GIB, 128 * GIB));
+    // one job that holds about 40 MB, and a limit that has room for one such job but not for two
+    let first = manager.submit(&request("first", "hog")).unwrap();
+    let holds = measured(&manager, &first.id);
+    manager.set_memory_limit(Some(holds + holds / 2));
+    let second = manager.submit(&request("second", "hog")).unwrap();
+    let start = Instant::now();
+    let waiting = loop {
+        let job = manager.get(&second.id).unwrap();
+        if !job.message.is_empty() {
+            break job;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "no reason is given");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(waiting.state, State::Queued);
+    assert!(
+        waiting.message.starts_with("waits for memory:") && waiting.message.contains("taken from the largest running"),
+        "{}",
+        waiting.message
+    );
+    // with the limit lifted it starts within the half second of the next look
+    manager.set_memory_limit(None);
+    wait(&manager, &second.id, |s| s == State::Running);
+    assert!(manager.get(&second.id).unwrap().message.is_empty());
+    measured(&manager, &second.id);
+    // a limit while both run, with room for the larger of them and not for both: the one started last is
+    // ended and waits, the other goes on (the readings are taken when the shells have come to rest)
+    std::thread::sleep(Duration::from_millis(1200));
+    let larger = measured(&manager, &first.id).max(measured(&manager, &second.id));
+    manager.set_memory_limit(Some(larger + 5 * MIB));
+    let start = Instant::now();
+    let displaced = loop {
+        let job = manager.get(&second.id).unwrap();
+        if job.displaced == 1 {
+            break job;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "the guard does nothing");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!((displaced.state, displaced.continued), (State::Queued, 1));
+    // why it was put back is replaced at once by why it waits now: its need is known and does not fit
+    assert!(
+        displaced.message.contains("memory limit is") || displaced.message.contains("needed in its earlier run"),
+        "{}",
+        displaced.message
+    );
+    assert!(displaced.usage.as_ref().unwrap().peak_memory_bytes > 30 * MIB);
+    assert_eq!(manager.get(&first.id).unwrap().state, State::Running);
+    // now its need is known, and it still does not fit beside the first
+    std::thread::sleep(Duration::from_millis(700));
+    let still = manager.get(&second.id).unwrap();
+    assert_eq!(still.state, State::Queued);
+    assert!(still.message.contains("needed in its earlier run"), "{}", still.message);
+    // the first ends: the place and the memory are free, and the displaced job is continued
+    manager.stop(&first.id).unwrap();
+    assert_eq!(wait(&manager, &first.id, State::is_final), State::Completed);
+    assert_eq!(wait(&manager, &second.id, State::is_final), State::Completed);
+    let done = manager.get(&second.id).unwrap();
+    assert!(done.message.is_empty() && done.displaced == 1);
+    assert!(manager.log(&second.id, 10_000).unwrap().contains("continuing"));
+
+    // a job that is over the limit all by itself cannot be helped by waiting: it fails and says why
+    manager.set_memory_limit(Some(10 * MIB));
+    let alone = manager.submit(&request("alone", "hog")).unwrap();
+    assert_eq!(wait(&manager, &alone.id, State::is_final), State::Failed);
+    let failed = manager.get(&alone.id).unwrap();
+    assert!(
+        failed.message.contains("does not fit into the limit") && failed.message.contains("memory limit is 10 MiB"),
+        "{}",
+        failed.message
+    );
+}
+
+#[test]
+fn a_job_waits_while_the_machine_has_too_little_memory_left() {
+    let fixture = Fixture::new("machine-memory");
+    let manager = fixture.manager(2);
+    let free = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(64 * GIB));
+    let read = std::sync::Arc::clone(&free);
+    manager.set_memory_probe(move || (read.load(std::sync::atomic::Ordering::SeqCst), 8 * GIB));
+    let first = manager.submit(&request("first", "hog")).unwrap();
+    measured(&manager, &first.id);
+    // 256 MiB is the floor of this machine; with 10 MiB more a job of 40 MB does not fit
+    free.store(266 * MIB, std::sync::atomic::Ordering::SeqCst);
+    let second = manager.submit(&request("second", "ok")).unwrap();
+    let start = Instant::now();
+    loop {
+        let job = manager.get(&second.id).unwrap();
+        if job.message.contains("free on this machine") {
+            assert_eq!(job.state, State::Queued);
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "{job:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    free.store(64 * GIB, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(wait(&manager, &second.id, State::is_final), State::Completed);
+    manager.stop(&first.id).unwrap();
+    wait(&manager, &first.id, State::is_final);
 }

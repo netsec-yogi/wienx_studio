@@ -325,6 +325,9 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               { label: "Started", value: job.started_at === null ? "–" : formatDateTime(job.started_at) },
               { label: job.continued > 0 ? "Run time, all runs" : "Run time", value: formatDuration(data.elapsed_seconds) },
               ...(job.continued > 0 ? [{ label: "Continued", value: job.continued === 1 ? "once" : `${job.continued} times` }] : []),
+              ...(job.displaced > 0
+                ? [{ label: "Put back for memory", value: `${job.displaced === 1 ? "once" : `${job.displaced} times`}: ended because the memory did not suffice, and continued later` }]
+                : []),
               { label: "Engine options", value: options === "" ? "defaults" : <code>{options}</code> },
               { label: "Structure", value: job.from_structure ? "of the project, written atom by atom" : "struct file" },
               {

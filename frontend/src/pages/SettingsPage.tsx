@@ -148,7 +148,7 @@ function useEntries(settings: Settings, save: (patch: Partial<Settings>) => void
           key={`concurrent:${settings.concurrent_jobs}`}
           label="Calculations at the same time"
           unit="calculations"
-          hint="The others wait. The threads (the budget above, else all cores) are shared out evenly between them when a calculation is submitted; calculations that run are not touched by a change."
+          hint="The others wait. A calculation starts beside others once the one started before it has finished an iteration and the free memory covers what it is expected to need. The threads (the budget above, else all cores) are shared out evenly between them when a calculation is submitted; calculations that run are not touched by a change."
           initial={String(settings.concurrent_jobs)}
           commit={(text) => {
             const value = parseNumber(text);
@@ -168,7 +168,7 @@ function useEntries(settings: Settings, save: (patch: Partial<Settings>) => void
           key={`memory:${settings.memory_limit_bytes ?? ""}`}
           label="Memory limit"
           unit="GiB"
-          hint={`Leave empty for no limit.${total === null ? "" : ` This machine has ${formatBytes(total)} installed.`}`}
+          hint={`The most all calculations together may hold. One that does not fit beside the others waits; one that exceeds it alone is ended. Leave empty for no limit other than the machine.${total === null ? "" : ` This machine has ${formatBytes(total)} installed.`}`}
           initial={settings.memory_limit_bytes === null ? "" : editableNumber(settings.memory_limit_bytes / GIB, 3)}
           commit={(text) => {
             if (text.trim() === "") {

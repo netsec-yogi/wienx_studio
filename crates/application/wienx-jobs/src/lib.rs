@@ -125,7 +125,7 @@ pub struct Job {
     pub name: String,
     /// State.
     pub state: State,
-    /// Why it failed or was interrupted; empty otherwise.
+    /// Why it failed or was interrupted, or why it waits in the queue for memory; empty otherwise.
     pub message: String,
     /// When it was submitted (RFC 3339, UTC).
     pub created_at: String,
@@ -167,6 +167,9 @@ pub struct Job {
     /// What its process used, as last measured; `None` if it never ran long enough to be measured.
     #[serde(default)]
     pub usage: Option<Usage>,
+    /// How many times the job was ended and put back in the queue because the memory did not suffice.
+    #[serde(default)]
+    pub displaced: u32,
 }
 
 /// What the process of a job used, measured by the manager from `/proc` while it runs: the processor time
@@ -222,6 +225,25 @@ impl Job {
         Some((end - start).as_seconds_f64().max(0.0))
     }
 
+    /// Back in the queue, to be continued: the figures of the run that ended are kept as those of earlier
+    /// runs.
+    fn requeue(&mut self) {
+        self.elapsed_seconds_earlier += self.this_run_seconds().unwrap_or(0.0);
+        if let Some(usage) = self.usage.as_mut() {
+            usage.cpu_seconds_earlier = usage.cpu_seconds;
+            usage.memory_bytes = None;
+            usage.live_threads = None;
+        }
+        self.state = State::Queued;
+        self.message = String::new();
+        self.started_at = None;
+        self.finished_at = None;
+        self.exit_code = None;
+        self.pid = None;
+        self.stop_requested = false;
+        self.continued += 1;
+    }
+
     /// Take a measurement of the process into the figures of the job.
     fn measured(&mut self, now: wienx_resource::ProcessUsage) {
         let earlier = self.usage.as_ref().map_or(0.0, |u| u.cpu_seconds_earlier);
@@ -249,6 +271,10 @@ pub struct Progress {
     pub iterations: Vec<Value>,
     /// The last event of a calculation that reached its end: result, energy and so on.
     pub end: Option<Value>,
+    /// Whether the run that began last has finished an iteration: from then on its memory is known, because
+    /// every iteration runs the same programs on the same problem.
+    #[serde(skip)]
+    pub settled: bool,
 }
 
 /// A file of a calculation.
@@ -272,6 +298,105 @@ struct Table {
     children: BTreeMap<String, Child>,
     /// Jobs whose process was killed on request of the user.
     cancelled: Vec<String>,
+    /// Jobs whose process was killed because the memory did not suffice, with the reason; `true`: the job
+    /// goes back in the queue, `false`: it ran alone and has failed.
+    over: Vec<(String, String, bool)>,
+}
+
+/// Reads the memory of the machine: available and total bytes.
+struct Probe(Box<dyn Fn() -> (u64, u64) + Send + Sync>);
+
+impl std::fmt::Debug for Probe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Probe")
+    }
+}
+
+/// The memory of a running job as the memory check sees it.
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    /// Resident now.
+    pub now: u64,
+    /// The largest it has had; it may come back to it.
+    pub peak: u64,
+    /// Whether its run has finished an iteration, so that the peak is known.
+    pub settled: bool,
+}
+
+/// What the machine must keep free whatever the jobs do: 2 % of its memory, at least 256 MiB.
+#[must_use]
+pub fn floor(total: u64) -> u64 {
+    (total / 50).max(256 << 20)
+}
+
+fn mib(bytes: u64) -> String {
+    format!("{} MiB", bytes.div_ceil(1 << 20))
+}
+
+/// Whether a job may start beside the running ones. `need`: the largest memory the job had in earlier runs,
+/// if it ran before; else the largest peak of the running jobs is taken, as a guess (calculations side by
+/// side are often alike; the guard corrects a wrong guess). `limit`: the most all jobs together may use.
+///
+/// # Errors
+/// With the reason for which the job waits.
+pub fn admit(
+    need: Option<u64>,
+    running: &[Held],
+    limit: Option<u64>,
+    available: u64,
+    total: u64,
+) -> std::result::Result<(), String> {
+    if running.is_empty() {
+        return Ok(());
+    }
+    if running.iter().any(|r| !r.settled) {
+        return Err(
+            "waits until the calculation started last has finished an iteration and its memory is known".into(),
+        );
+    }
+    let peaks: u64 = running.iter().map(|r| r.peak).sum();
+    let largest = running.iter().map(|r| r.peak).max().unwrap_or(0);
+    let (need, word) = match need {
+        Some(n) => (n, "needed in its earlier run"),
+        None => (largest, "taken from the largest running calculation"),
+    };
+    if let Some(limit) = limit {
+        if peaks + need > limit {
+            return Err(format!(
+                "waits for memory: {} ({word}) beside {} of the running calculations is more than the limit of {}",
+                mib(need),
+                mib(peaks),
+                mib(limit)
+            ));
+        }
+    }
+    // the running jobs may grow back to their peaks
+    let growth: u64 = running.iter().map(|r| r.peak.saturating_sub(r.now)).sum();
+    let free = available.saturating_sub(growth).saturating_sub(floor(total));
+    if need > free {
+        return Err(format!(
+            "waits for memory: {} ({word}), {} free on this machine",
+            mib(need),
+            mib(free)
+        ));
+    }
+    Ok(())
+}
+
+/// Whether the running jobs use more than they may: more than the limit together, or so much that the
+/// machine has less than its floor left while several jobs run. The reason, if so.
+#[must_use]
+pub fn exceeded(running: &[Held], limit: Option<u64>, available: u64, total: u64) -> Option<String> {
+    let used: u64 = running.iter().map(|r| r.now).sum();
+    if let Some(limit) = limit.filter(|l| used > *l) {
+        return Some(format!(
+            "the calculations used {}, the memory limit is {}",
+            mib(used),
+            mib(limit)
+        ));
+    }
+    (running.len() > 1 && available < floor(total))
+        .then(|| format!("only {} of memory were left on this machine", mib(available)))
 }
 
 #[derive(Debug)]
@@ -279,6 +404,9 @@ struct Inner {
     root: PathBuf,
     engine: Option<Engine>,
     limit: AtomicUsize,
+    /// The most memory all jobs together may use, in bytes; 0: no limit.
+    memory_limit: std::sync::atomic::AtomicU64,
+    probe: Mutex<Probe>,
     table: Mutex<Table>,
     closing: AtomicBool,
 }
@@ -330,6 +458,67 @@ impl Inner {
         }
     }
 
+    fn memory(&self) -> (u64, u64) {
+        (self.probe.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0)()
+    }
+
+    fn memory_limit(&self) -> Option<u64> {
+        Some(self.memory_limit.load(Ordering::SeqCst)).filter(|l| *l > 0)
+    }
+
+    /// The running jobs as the memory check sees them, without those that are being ended for memory.
+    fn held(&self, table: &Table) -> Vec<Held> {
+        self.running(table).into_iter().map(|(_, held)| held).collect()
+    }
+
+    fn running(&self, table: &Table) -> Vec<(String, Held)> {
+        table
+            .children
+            .keys()
+            .filter(|id| !table.over.iter().any(|(o, _, _)| o == *id))
+            .filter_map(|id| {
+                let job = table.jobs.get(id)?;
+                let usage = job.usage.as_ref();
+                Some((
+                    id.clone(),
+                    Held {
+                        now: usage.and_then(|u| u.memory_bytes).unwrap_or(0),
+                        peak: usage.map_or(0, |u| u.peak_memory_bytes),
+                        settled: progress_of(&self.dir(id)).settled,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// The guard of the memory: if the running jobs use more than they may, the one started last is ended.
+    /// Beside others it goes back in the queue and is continued when it fits; alone it has failed, because
+    /// it cannot run within the limit at all.
+    fn guard(&self) {
+        let mut table = self.table();
+        if !table.over.is_empty() {
+            return; // one is being ended; look again when it is gone
+        }
+        let running = self.running(&table);
+        let held: Vec<Held> = running.iter().map(|(_, h)| *h).collect();
+        let (available, total) = self.memory();
+        let Some(reason) = exceeded(&held, self.memory_limit(), available, total) else {
+            return;
+        };
+        let last = running
+            .iter()
+            .filter_map(|(id, _)| table.jobs.get(id))
+            .max_by(|a, b| a.started_at.cmp(&b.started_at).then(a.id.cmp(&b.id)))
+            .map(|j| j.id.clone());
+        let Some(id) = last else { return };
+        let beside = running.len() > 1;
+        if let Some(child) = table.children.get_mut(&id) {
+            if child.kill().is_ok() {
+                table.over.push((id, reason, beside));
+            }
+        }
+    }
+
     /// Start queued jobs, oldest first, while places are free.
     fn schedule(self: &Arc<Self>) {
         let mut table = self.table();
@@ -341,9 +530,22 @@ impl Inner {
                 .min_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)))
                 .map(|j| j.id.clone());
             let Some(id) = next else { break };
+            // the memory check: the oldest waiting job starts when it fits, and none overtakes it
+            let need = table.jobs[&id].usage.as_ref().map(|u| u.peak_memory_bytes);
+            let (available, total) = self.memory();
+            if let Err(reason) = admit(need, &self.held(&table), self.memory_limit(), available, total) {
+                if let Some(job) = table.jobs.get_mut(&id) {
+                    if job.message != reason {
+                        job.message = reason;
+                        let _ = self.save(job);
+                    }
+                }
+                break;
+            }
             match self.spawn(&table.jobs[&id]) {
                 Ok(child) => {
                     if let Some(job) = table.jobs.get_mut(&id) {
+                        job.message = String::new();
                         job.state = State::Running;
                         job.started_at = Some(now());
                         job.pid = Some(child.id());
@@ -431,11 +633,24 @@ impl Inner {
                 return;
             };
             let status = match child.try_wait() {
-                Ok(None) => continue,
+                Ok(None) => {
+                    drop(table);
+                    // about twice a second: is the memory still enough, and does a waiting job fit now
+                    if tick % 5 == 0 {
+                        self.guard();
+                        self.schedule();
+                    }
+                    continue;
+                }
                 Ok(Some(status)) => Ok(status),
                 Err(e) => Err(e),
             };
             table.children.remove(id);
+            let over = table
+                .over
+                .iter()
+                .position(|(o, _, _)| o == id)
+                .map(|at| table.over.remove(at));
             let cancelled = table
                 .cancelled
                 .iter()
@@ -443,6 +658,25 @@ impl Inner {
                 .map(|at| table.cancelled.remove(at));
             let (state, message, code) = if cancelled.is_some() {
                 (State::Cancelled, String::new(), None)
+            } else if let Some((_, reason, beside)) = over.filter(|_| !self.closing.load(Ordering::SeqCst)) {
+                if beside {
+                    // back in the queue; it is continued when the memory it is now known to need is free
+                    if let Some(job) = table.jobs.get_mut(id) {
+                        job.finished_at = Some(now());
+                        job.requeue();
+                        job.displaced += 1;
+                        job.message = format!("put back in the queue: {reason}");
+                        let _ = self.save(job);
+                    }
+                    drop(table);
+                    self.schedule();
+                    return;
+                }
+                (
+                    State::Failed,
+                    format!("ended by the memory check: {reason}; the calculation does not fit into the limit"),
+                    None,
+                )
             } else if self.closing.load(Ordering::SeqCst) {
                 (
                     State::Interrupted,
@@ -523,6 +757,7 @@ fn progress_of(dir: &Path) -> Progress {
             Some("continued") => {
                 progress.program = None;
                 progress.end = None;
+                progress.settled = false;
             }
             Some("cycle") => progress.cycle = event.get("number").and_then(Value::as_u64),
             Some("program") => {
@@ -532,7 +767,10 @@ fn progress_of(dir: &Path) -> Progress {
                     None
                 };
             }
-            Some("iteration") => progress.iterations.push(event),
+            Some("iteration") => {
+                progress.settled = true;
+                progress.iterations.push(event);
+            }
             Some("end") => {
                 progress.program = None;
                 progress.end = Some(event);
@@ -570,6 +808,11 @@ impl Manager {
             root: root.to_path_buf(),
             engine,
             limit: AtomicUsize::new(limit.max(1)),
+            memory_limit: std::sync::atomic::AtomicU64::new(0),
+            probe: Mutex::new(Probe(Box::new(|| {
+                let memory = wienx_resource::memory();
+                (memory.available_bytes, memory.total_bytes)
+            }))),
             table: Mutex::new(Table::default()),
             closing: AtomicBool::new(false),
         });
@@ -653,6 +896,7 @@ impl Manager {
             stop_requested: false,
             elapsed_seconds_earlier: 0.0,
             usage: None,
+            displaced: 0,
         };
         let case = self.inner.dir(&job.id).join("case");
         std::fs::create_dir_all(&case).map_err(io(format!("creating {}", case.display())))?;
@@ -810,6 +1054,23 @@ impl Manager {
         self.inner.schedule();
     }
 
+    /// The most memory all jobs together may use, in bytes; `None`: only the memory of the machine limits
+    /// them. Applies from now on: the guard looks at the running jobs within half a second.
+    pub fn set_memory_limit(&self, limit: Option<u64>) {
+        self.inner.memory_limit.store(limit.unwrap_or(0), Ordering::SeqCst);
+        self.inner.schedule();
+    }
+
+    /// Replace the reading of the machine's memory (available and total bytes); for tests of the memory check.
+    #[doc(hidden)]
+    pub fn set_memory_probe(&self, probe: impl Fn() -> (u64, u64) + Send + Sync + 'static) {
+        *self
+            .inner
+            .probe
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Probe(Box::new(probe));
+    }
+
     /// How many jobs run at the same time.
     #[must_use]
     pub fn limit(&self) -> usize {
@@ -838,17 +1099,7 @@ impl Manager {
                 }));
             }
             let mut next = job.clone();
-            next.state = State::Queued;
-            next.message = String::new();
-            next.started_at = None;
-            next.finished_at = None;
-            next.exit_code = None;
-            next.pid = None;
-            next.elapsed_seconds_earlier += job.this_run_seconds().unwrap_or(0.0);
-            if let Some(usage) = next.usage.as_mut() {
-                usage.cpu_seconds_earlier = usage.cpu_seconds;
-            }
-            next.continued += 1;
+            next.requeue();
             self.inner.save(&next)?;
             *job = next;
         }

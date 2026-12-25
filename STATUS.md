@@ -24,9 +24,9 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 296 passed, 0 failed (2026-12-25, with resource use per job) |
+| `cargo test --workspace` | 299 passed, 0 failed (2026-12-25, with the memory check) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
-| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 14 steps passed (2026-12-25; five silicon calculations in the real engine, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 15 steps passed (2026-12-25; eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
@@ -337,8 +337,7 @@ without symmetry, 7 in which the original fails.
     End-to-end step 13: two silicon jobs run at the same time with one thread each, one is stopped with the
     button and continued; both give 7 iterations and −1159.95500608 Ry, as the job that ran alone.
   - **Limits:** the engine uses only part of the cores it is given (2.4 cores busy on average in the GaAs
-    job measured below, on a machine with more), so several jobs at once use a machine better today; nothing
-    checks that the jobs fit into the memory; the share of threads of a job is not changed after it was
+    job measured below, on a machine with more), so several jobs at once use a machine better today; the share of threads of a job is not changed after it was
     submitted; no priorities; a job in its initialisation stops only after its first iteration.
 - **Resource use per job** (`usage` in the manifest and in `Job` of the API; rows "Processor time" and
   "Memory" on the page of a job): the job manager reads `/proc/<pid>` of the process of each job
@@ -354,8 +353,34 @@ without symmetry, 7 in which the original fails.
     consistent (processor time above zero and below run time times threads, peak above 10 MiB).
   - **Limits:** Linux only; a rise of the memory in the last half second of a process can be missing from
     the peak; a process that lives less than 0.1 s is not measured; processes started by the engine would
-    not be counted (it starts none); nothing is done with the figures yet: no check that jobs running side
-    by side fit into the memory, and the memory limit of the settings is not enforced.
+    not be counted (it starts none).
+- **Memory check** (`wienx-jobs`: `admit`, `exceeded`, the guard; setting "Memory limit"; D-037). It works
+  with measured figures; there is no formula for the memory of a calculation before it has run.
+  - *Before a start beside others:* every running job must have finished an iteration of its run, so that
+    its memory is known. The newcomer's need is its own largest memory if it ran before, else the largest
+    peak among the running jobs (a guess). It starts if the peaks of the running jobs plus that need stay
+    within the memory limit of the settings, and if the memory available on the machine, less what the
+    running jobs may grow back to and less a floor (2 % of the machine, at least 256 MiB), covers the need.
+    Else it waits, first in the queue, with the reason as its message. A job that would run alone always
+    starts.
+  - *While jobs run* (twice a second): if they hold more than the limit together, or several run and the
+    machine is below its floor, the job started last is ended. Beside others it goes back in the queue
+    (`displaced` counts it) and is continued when its now known need fits; alone it fails with the reason,
+    because waiting cannot help it.
+  - **Checked:** the rules as functions (1 test, 15 cases); the manager with a stand-in engine that holds
+    40 MB (2 tests: waiting for the limit, start when it is lifted, displacement of the job started last
+    while the other goes on, waiting with its measured need, continuation when the first has ended, failing
+    alone, waiting for the machine with a memory reading given by the test). End-to-end step 14 with the
+    real engine: with a limit of one and a half times the measured peak of a silicon job, the second of two
+    jobs waits with the reason shown and starts when the first has ended, both converge as usual (7
+    iterations, −1159.95500608 Ry); with a limit of 64 MiB a job is ended with "does not fit into the limit".
+  - **Limits:** displacement was exercised with the stand-in engine only, not with the real one; a displaced
+    job was killed, so it starts the history of its mixer anew; the guess for a job that never ran can be
+    wrong in both directions (the guard corrects too little, nothing corrects too much: the job then waits
+    longer than needed); starts beside others are spaced by the first iteration of the job before, however
+    long it takes; a waiting job is not overtaken by smaller ones behind it; resident memory is what is
+    counted (not swap, not the page cache of the files); with no limit set a job alone is left to the
+    machine; nothing is reserved for other programs beyond the floor.
 - **Space group and conventional cell** (`wienx sgroup CASE [-tol T]`, crate `wienx-sgroup`): the program
   `sgroup` as `x sgroup` uses it. From a struct file it finds the true translations, the Bravais lattice
   (Niggli reduction, the 44 cases of International Tables), the operations, the point group and the space
@@ -430,5 +455,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; a check that jobs fit into the memory; the six materials of the roadmap
+`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; an estimate of the memory of a calculation before it runs; the six materials of the roadmap
 (Fe needs spin polarization); `lapw1` with k-points in parallel.

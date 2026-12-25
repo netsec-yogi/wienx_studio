@@ -279,7 +279,7 @@ export interface Job {
   project_id: string;
   name: string;
   state: JobState;
-  /** Why the job failed or was interrupted; empty otherwise. */
+  /** Why the job failed or was interrupted, or why it waits in the queue for memory; empty otherwise. */
   message: string;
   created_at: string;
   started_at: string | null;
@@ -299,6 +299,8 @@ export interface Job {
   stop_requested: boolean;
   /** What the process of the job used, measured by the backend; null if it never ran long enough. */
   usage: JobUsage | null;
+  /** How many times the job was ended and put back in the queue because the memory did not suffice. */
+  displaced: number;
 }
 
 export interface JobUsage {

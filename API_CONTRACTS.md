@@ -176,7 +176,7 @@ CalculationSettings   all optional; unknown entries are refused
                                    its lattice, then sgroup runs as usual (not a step of WIEN2k). Only where the
                                    symmetry is looked for, else 400
 Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted",
-       message: string (why it failed or was interrupted), created_at, started_at?, finished_at?,
+       message: string (why it failed or was interrupted, or, while queued, why it waits for memory), created_at, started_at?, finished_at?,
        init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
        find_symmetry: bool, symmetry_tolerance?: string, from_structure: bool (started from the structure of the project),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int,
@@ -186,7 +186,8 @@ Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed
        usage?: { cpu_seconds: f64 (processor time of all threads of its process, user and system, all runs),
                  cpu_seconds_earlier: f64 (the part from runs before it was continued),
                  peak_memory_bytes: int (largest resident memory of the process, all runs),
-                 memory_bytes?: int, live_threads?: int (now; absent when the process does not run) } }
+                 memory_bytes?: int, live_threads?: int (now; absent when the process does not run) },
+       displaced: int (how many times it was ended and put back in the queue because the memory did not suffice) }
 JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend;
               of a continued job: all its runs together),
               can_continue: bool (it ended before its time or without converging, and can go on),
@@ -222,4 +223,12 @@ once: a larger number starts waiting jobs, a smaller one lets running jobs end. 
 when it is submitted: with one job at a time the setting `thread_budget` (none: the choice of the engine),
 with several `thread_budget` (none: the logical cores) divided by `concurrent_jobs`, at least 1.
 
-Not available yet: pause, priorities, resource figures per job, results beyond the files of the calculation.
+The memory check (STATUS.md has the rules in full): a queued job starts beside running ones only when each of
+them has finished an iteration and the memory suffices for what the job is expected to need, within the
+setting `memory_limit_bytes` (all jobs together) and within what the machine has available; until then it
+stays `queued` with the reason in `message` ("waits for memory: …", "waits until …"). If running jobs exceed
+the limit or exhaust the machine, the one started last is ended and queued again (`displaced` is raised, it is
+continued later); a job that exceeds the limit alone becomes `failed` with a message that begins "ended by the
+memory check". A change of the limit applies within half a second.
+
+Not available yet: pause, priorities, results beyond the files of the calculation.

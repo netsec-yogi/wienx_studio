@@ -14,9 +14,10 @@ echo '{"event":"stage","stage":"init"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
 echo '{"event":"cycle","number":1,"left":40}' >> "$events"
 case "$*" in *"-i 9"*)
+  echo '{"event":"iteration","number":1,"energy":"-10.4","distance":"0.2","energy_converged":false,"charge_converged":null}' >> "$events"
   n=0; while [ ! -e .stop ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
   rm -f .stop
-  echo '{"event":"iteration","number":1,"energy":"-10.5","distance":"0.1","energy_converged":false,"charge_converged":null}' >> "$events"
+  echo '{"event":"iteration","number":2,"energy":"-10.5","distance":"0.1","energy_converged":false,"charge_converged":null}' >> "$events"
   echo '{"event":"end","result":"stopped","energy":"-10.5"}' >> "$events"; exit 1;;
 esac
 case "$*" in *" -continue "*) echo '{"event":"continued","iterations_before":0,"initialisation":"kept"}' >> "$events";; *"-i 7"*) sleep 30;; esac
@@ -25,6 +26,20 @@ echo '{"event":"iteration","number":2,"energy":"-10.6","distance":"0.01","energy
 echo ":ENE -10.6" > case.scf
 echo '{"event":"end","result":"converged","energy":"-10.6","fermi_energy":"0.3","gap_ev":"0.5"}' >> "$events"
 "#;
+
+/// The stand-in engine, written once for all tests of this file before any of them starts a process: a
+/// script that is written while another thread starts a process cannot be executed ("text file busy").
+fn engine_script() -> std::path::PathBuf {
+    static SCRIPT_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    SCRIPT_FILE
+        .get_or_init(|| {
+            let path = std::env::temp_dir().join(format!("wienx-api-jobs-engine-{}.sh", std::process::id()));
+            std::fs::write(&path, SCRIPT).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        })
+        .clone()
+}
 
 struct Fixture {
     app: App,
@@ -36,9 +51,7 @@ impl Fixture {
         let home = std::env::temp_dir().join(format!("wienx-api-jobs-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
-        let script = home.join("engine.sh");
-        std::fs::write(&script, SCRIPT).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = engine_script();
         let engine = with_engine.then(|| Engine {
             program: script,
             arguments: vec!["engine".into()],
@@ -412,7 +425,7 @@ fn a_calculation_is_stopped_after_its_iteration_and_several_run_at_the_same_time
     let ended = f.wait(first, "completed");
     assert_eq!(
         (&ended["result"], &ended["can_continue"], &ended["iterations"]),
-        (&json!("stopped"), &json!(true), &json!(1))
+        (&json!("stopped"), &json!(true), &json!(2))
     );
     assert_eq!(ended["job"]["stop_requested"], false);
     assert_eq!(f.call("POST", &format!("/jobs/{first}/stop"), Value::Null).0, 400);

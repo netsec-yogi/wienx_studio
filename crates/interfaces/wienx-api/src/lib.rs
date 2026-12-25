@@ -196,11 +196,15 @@ impl App {
     /// If the directory, its database or its jobs cannot be used.
     pub fn open_with_engine(home: &Path, engine: Option<Engine>) -> wienx_project::Result<Self> {
         let store = Store::open(home)?;
-        let concurrent = store.settings()?.concurrent_jobs as usize;
-        let jobs = wienx_jobs::Manager::open(&home.join("jobs"), engine, concurrent).map_err(|e| match e {
-            wienx_jobs::Error::Io { what, source } => wienx_project::Error::Io { path: what, source },
-            other => wienx_project::Error::Invalid(other.to_string()),
-        })?;
+        let settings = store.settings()?;
+        let jobs =
+            wienx_jobs::Manager::open(&home.join("jobs"), engine, settings.concurrent_jobs as usize).map_err(|e| {
+                match e {
+                    wienx_jobs::Error::Io { what, source } => wienx_project::Error::Io { path: what, source },
+                    other => wienx_project::Error::Invalid(other.to_string()),
+                }
+            })?;
+        jobs.set_memory_limit(settings.memory_limit_bytes);
         Ok(Self {
             store,
             jobs,
@@ -271,6 +275,7 @@ impl App {
                 let settings: Settings = parse(body, "Settings object")?;
                 self.store.save_settings(&settings)?;
                 self.jobs.set_limit(settings.concurrent_jobs as usize);
+                self.jobs.set_memory_limit(settings.memory_limit_bytes);
                 ok(&settings)
             }
             ("GET", ["projects"]) => {

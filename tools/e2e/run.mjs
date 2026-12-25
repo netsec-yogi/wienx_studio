@@ -305,6 +305,43 @@ try {
     assert.equal((await api("PUT", "/settings", before)).status, 200);
   });
 
+  await step("the memory limit: a calculation waits until it fits beside another, and one that exceeds it alone is ended", async () => {
+    const project = (await api("GET", "/projects")).body.find((entry) => entry.name === "Silicon cell");
+    const before = (await api("GET", "/settings")).body;
+    const settings = { precision: 1, functional: "PBE", kpoints: 10, energy_limit: "0.001", max_iterations: 40 };
+    const submit = async (name) => (await api("POST", "/jobs", { project_id: project.id, name, settings })).body.job;
+    const ended = async (id) => {
+      for (;;) {
+        const now = (await api("GET", `/jobs/${id}`)).body;
+        if (!["queued", "running"].includes(now.job.state)) return now;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    // what such a calculation holds at most was measured in the steps before
+    const known = (await api("GET", `/projects/${project.id}/jobs`)).body.map((entry) => entry.job.usage.peak_memory_bytes);
+    const peak = Math.max(...known);
+    assert.ok(peak > 96 * 1024 * 1024, `the largest memory measured so far is ${peak} bytes`);
+    // room for one and a half: two may run at the same time, but the second must wait for the first
+    assert.equal((await api("PUT", "/settings", { ...before, concurrent_jobs: 2, memory_limit_bytes: Math.round(peak * 1.5) })).status, 200);
+    const first = await submit("fits");
+    const second = await submit("waits for memory");
+    await page.goto(`${base}/#/jobs/${second.id}`);
+    await page.getByText(/Waiting for memory: \d+ MiB \(taken from the largest running calculation\)/).waitFor({ timeout: 120000 });
+    assert.equal((await api("GET", `/jobs/${first.id}`)).body.job.state, "running");
+    const [one, other] = [await ended(first.id), await ended(second.id)];
+    for (const job of [one, other]) {
+      assert.deepEqual([job.result, job.iterations, job.energy, job.job.displaced], ["converged", 7, "-1159.95500608", 0]);
+    }
+    assert.ok(other.job.started_at >= one.job.finished_at, "the second started when the first had ended");
+    // far less than one needs: alone it cannot wait for anything, it is ended and says why
+    assert.equal((await api("PUT", "/settings", { ...before, memory_limit_bytes: 64 * 1024 * 1024 })).status, 200);
+    const large = await submit("too large");
+    const failed = await ended(large.id);
+    assert.equal(failed.job.state, "failed");
+    assert.match(failed.job.message, /^ended by the memory check: the calculations used \d+ MiB, the memory limit is 64 MiB; the calculation does not fit into the limit$/);
+    assert.equal((await api("PUT", "/settings", before)).status, 200);
+  });
+
   await step("the system monitor shows this machine", async () => {
     await page.goto(`${base}/#/system`);
     const cpu = (await api("GET", "/system/resources")).body.cpu;

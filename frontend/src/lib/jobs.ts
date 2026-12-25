@@ -19,7 +19,9 @@ export function activity(summary: JobSummary): string {
   const { job, stage, program, cycle, iterations, result } = summary;
   switch (job.state) {
     case "queued":
-      return "Waiting for a free place";
+      // the backend says so if it is the memory the job waits for
+      if (job.message === "") return "Waiting for a free place";
+      return job.message.startsWith("waits ") ? `Waiting ${job.message.slice("waits ".length)}` : job.message;
     case "running":
       if (stage === "scf") return `SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}${job.stop_requested ? "; stops when it is finished" : ""}`;
       return stage === "init" ? "Initialisation" : "Starting";
