@@ -69,17 +69,24 @@ const USAGE: &str = "usage:
                                     writes CASE.clmsum (clmup, clmdn; with -super new_super.clm*; with
                                     -lcore CASE.clmsc*), CASE.in0_std, CASE.outputd
                                     -fft only determines the FFT mesh and writes CASE.in0_std
-  wienx lapw0 CASE                  potential from the density, for calculations without spin polarization:
-                                    Coulomb potential, exchange and correlation (LDA, PBE, PBEsol),
-                                    electric field gradients, the density integral of the total energy
+  wienx lapw0 CASE                  potential from the density: Coulomb potential, exchange and
+                                    correlation (LDA, PBE, PBEsol), electric field gradients, the density
+                                    integral of the total energy
                                     reads CASE.struct, CASE.clmsum, CASE.in0, CASE.inm
                                     writes CASE.vsp, CASE.vns, CASE.scf0, and CASE.vcoul, CASE.r2v,
                                     CASE.vtotal (these three always, whether CASE.in0 says R2V or NR2V)
-                                    not available: spin polarization, other functionals, EECE/HYBR,
-                                    electric fields, stress, CASE.output0
+                                    spin-polarized if CASE.clmup and CASE.clmdn are there and not empty:
+                                    then CASE.vspup, CASE.vspdn, CASE.vnsup, CASE.vnsdn, CASE.r2vdn and
+                                    CASE.vtotaldn in place of CASE.vsp and CASE.vns (the other programs of
+                                    the cycle do not take spin polarization yet)
+                                    not available: other functionals, EECE/HYBR, electric and magnetic
+                                    fields, stress, CASE.output0
   wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul
   wienx lapw1 CASE [-c] [-nohns]    eigenvalues and eigenvectors of every k-point, for calculations without
                                     spin polarization; -c for structures without inversion symmetry
+                                    several k-points at the same time: one for each thread (OMP_NUM_THREADS,
+                                    else the cores of the machine) while their matrices fit into half of
+                                    the free memory; the files do not depend on it
                                     reads CASE.struct, CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vns, CASE.klist
                                     writes CASE.energy, CASE.vector, CASE.scf1, CASE.nsh, CASE.output1
                                     (without the lines on memory and timing)
@@ -88,6 +95,8 @@ const USAGE: &str = "usage:
   wienx lapw2 CASE [-c] [-fermi]    Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
                                     function (TEMP, TEMPS), and the valence density (TOT), without spin
                                     polarization; -fermi or FERMI in CASE.in2: only the first part
+                                    the inequivalent atoms side by side, one for each thread
+                                    (OMP_NUM_THREADS, else the cores); the files do not depend on it
                                     reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen, and for
                                     the density CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vector
                                     writes CASE.scf2, CASE.weight, CASE.clmval

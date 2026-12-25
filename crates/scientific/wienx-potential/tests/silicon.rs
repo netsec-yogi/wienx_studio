@@ -8,7 +8,7 @@
 
 use wienx_crystal::Structure;
 use wienx_density_functional::Functional;
-use wienx_potential::{coulomb, density, energy, files, mesh, potential, scf, step, xc, Request, System};
+use wienx_potential::{coulomb, density, energy, files, mesh, potential, scf, step, xc, Request, Spins, System};
 
 fn root(path: &str) -> String {
     let path = format!("{}/../../../validation/{path}", env!("CARGO_MANIFEST_DIR"));
@@ -181,8 +181,17 @@ fn potential_between_the_spheres_and_energy_are_those_of_the_original() {
         xc: &m.potential,
         exc: &m.energy,
     };
-    let integrals = step::integrals(&system, &rho, potentials, &u, true, false).expect("integrals");
-    let e = energy::energy(&system, &rho, &v, &x, &integrals, true);
+    let integrals = step::integrals(
+        &system,
+        &rho.vectors,
+        &[&rho.half_between()],
+        &[potentials],
+        &u,
+        true,
+        false,
+    )
+    .expect("integrals");
+    let e = energy::energy(&system, &rho, &[&rho.half_in_spheres()], &v, &[&x], &integrals, true);
     assert!(
         (e.density_integral + 525.74171914).abs() < 0.6e-8,
         "{}",
@@ -212,7 +221,7 @@ fn scf_file_is_that_of_the_original() {
         energy: true,
         components: false,
     };
-    let p = potential(&system, &rho, &request).expect("potential");
+    let p = potential(&system, &rho, None, &request).expect("potential");
     // silicon sits on a cubic site: no field gradient, and no L = 1 harmonic, so no force term
     assert!(p.gradients == [None] && p.forces.is_none());
     let header = scf::Header {
@@ -249,4 +258,70 @@ fn scf_file_is_that_of_the_original() {
             }
         }
     }
+}
+
+/// Spin-polarized bcc iron: the files `init_lapw -sp` and `x lapw0` of the original leave for the
+/// spin densities of the atoms (`validation/golden/lapw0_fe_sp.*`; the densities come from the
+/// `dstart` whose `tau_mode` is defined, defect D-18).
+#[test]
+fn spin_polarized_potentials_are_those_of_the_original() {
+    let structure: Structure = root("golden/lapw0_fe_sp.struct").parse().expect("struct file");
+    let system = System::new(&structure).expect("structure");
+    let points = [system.atoms[0].points];
+    let read =
+        |extension: &str| density::read(&root(&format!("golden/lapw0_fe_sp.{extension}")), &points).expect("density");
+    let (rho, up, down) = (read("clmsum"), read("clmup"), read("clmdn"));
+    let in0 = root("golden/lapw0_fe_sp.in0");
+    let request = Request {
+        settings: files::settings(&in0, &root("golden/lapw0_fe_sp.inm")).expect("settings"),
+        functional: files::read_functional(&in0).expect("functional"),
+        luse: files::read_luse(&in0).expect("order of the angular rule"),
+        mesh: files::read_mesh(&in0),
+        energy: true,
+        components: false,
+    };
+    let spins = Spins { up: &up, down: &down };
+    let p = potential(&system, &rho, Some(spins), &request).expect("potential");
+    let d = p.down.as_ref().expect("potential of spin down");
+    let iteration = rho.iteration + 1;
+    assert!(files::vsp(&system, iteration, &p.coulomb, &p.spheres) == root("golden/lapw0_fe_sp.vspup"));
+    assert!(files::vsp(&system, iteration, &p.coulomb, &d.spheres) == root("golden/lapw0_fe_sp.vspdn"));
+    // the majority spin is bound more strongly
+    assert!(p.mesh.potential[0].re < d.mesh.potential[0].re);
+    let header = scf::Header {
+        title: &structure.title,
+        lattice: &structure.lattice,
+        lengths: structure.lengths,
+        angles: structure.angles,
+        mode: &structure.mode,
+        iteration,
+        luse: request.luse,
+        factor: request.mesh.factor,
+    };
+    // on this file the numbers summed from plane waves round to the digits of the original
+    assert_eq!(
+        scf::scf0(&header, &system, &request, &p, &rho.vectors),
+        root("golden/lapw0_fe_sp.scf0")
+    );
+    // spin densities that do not belong to the total are refused
+    let mut other = up.clone();
+    other.vectors.pop();
+    other.coefficients.pop();
+    let wrong = Spins {
+        up: &other,
+        down: &down,
+    };
+    assert!(potential(&system, &rho, Some(wrong), &request).is_err());
+    // two equal spin densities give what the calculation without spin polarization gives
+    let mut half = rho.clone();
+    half.clm = rho.half_in_spheres();
+    half.coefficients = rho.half_between();
+    let same = Spins { up: &half, down: &half };
+    let (a, b) = (
+        potential(&system, &rho, Some(same), &request).expect("potential"),
+        potential(&system, &rho, None, &request).expect("potential"),
+    );
+    assert!(a.spheres == b.spheres && a.mesh == b.mesh && a.stepped == b.stepped && a.energy == b.energy);
+    let a = a.down.expect("potential of spin down");
+    assert!(a.spheres == b.spheres && a.mesh == b.mesh && a.stepped == b.stepped);
 }

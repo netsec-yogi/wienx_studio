@@ -10,9 +10,11 @@
 //!   taken: the step function and a product, both complex, and the real density).
 //! - `lapw1`: the matrix size `n` (both matrices in one array, the factor of the overlap and the Hermitian
 //!   matrix that is reduced: three matrices of `n²` numbers of 8 or 16 bytes for a moment, two after it), and
-//!   the eigenvectors of one k-point; they are written to the vector file k-point by k-point.
+//!   the eigenvectors of one k-point; they are written to the vector file k-point by k-point. Several
+//!   k-points are worked on at the same time ([`at_once`]): as many as there are threads, k-points, and
+//!   room for their matrices in half of the memory that is free.
 //! - `lapw2`: the eigenvectors of one k-point, read from the vector file, and the radial products of every
-//!   inequivalent atom.
+//!   inequivalent atom. The atoms of a k-point are worked on side by side, one for each thread.
 //!
 //! The number of eigenvalues per k-point is not known before `lapw1` has run; it is taken as half the valence
 //! electrons plus 0.05 states per cubic bohr of the primitive cell (the window of 1.5 Ry above the Fermi
@@ -46,6 +48,47 @@ pub struct Estimate {
     pub eigenvalues: usize,
     /// Inequivalent atoms.
     pub atoms: usize,
+    /// k-points that `lapw1` is expected to work on at the same time.
+    pub together: usize,
+}
+
+/// The threads of the engine: `OMP_NUM_THREADS` if it is a number above zero (a job of the application gets
+/// its share that way), else the logical cores of the machine.
+#[must_use]
+pub fn threads() -> usize {
+    std::env::var("OMP_NUM_THREADS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&t| t > 0)
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from))
+}
+
+/// How many k-points `lapw1` works on at the same time: one for each thread, as long as their matrices fit
+/// into half of the memory that is free now, or half of `WIENX_MEMORY_LIMIT` (bytes; the limit of the
+/// application) if that is less. Where the free memory cannot be read, one k-point after the other.
+#[must_use]
+pub fn at_once() -> lapw::run::AtOnce {
+    let free = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| {
+        let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
+        line.split_whitespace()
+            .nth(1)?
+            .parse::<u64>()
+            .ok()
+            .map(|kib| kib * 1024)
+    });
+    let limit = std::env::var("WIENX_MEMORY_LIMIT")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&l| l > 0);
+    let room = match (free, limit) {
+        (Some(free), Some(limit)) => free.min(limit),
+        (Some(free), None) => free,
+        (None, _) => 0,
+    };
+    lapw::run::AtOnce {
+        threads: threads(),
+        matrix_bytes: room / 2,
+    }
 }
 
 fn text(case: &str, extension: &str) -> Result<String> {
@@ -101,6 +144,14 @@ fn plane_waves(geometry: &lapw::lattice::Geometry, rkm: f64, k: [f64; 3]) -> usi
 /// # Errors
 /// If a file of the initialisation is missing or cannot be read.
 pub fn memory(case: &str) -> Result<Estimate> {
+    memory_with(case, at_once())
+}
+
+/// The same for a given number of threads and room for the matrices of `lapw1`.
+///
+/// # Errors
+/// As [`memory`].
+pub fn memory_with(case: &str, shared: lapw::run::AtOnce) -> Result<Estimate> {
     let structure = load(&format!("{case}.struct"))?;
     let atoms = structure.sites.len();
     let complex = Path::new(&format!("{case}.in1c")).exists() && !Path::new(&format!("{case}.in1")).exists();
@@ -173,12 +224,24 @@ pub fn memory(case: &str) -> Result<Estimate> {
     // three matrices while the array of both is copied, then two and the eigenvectors: as the solver found
     // them (real), with their phases, transformed back, and as they are written
     let matrices = (3.0 * width * n * n).max(2.0 * width * n * n + (8.0 + 2.0 * width) * n * eigenvalues);
-    // fitted: megabytes for every inequivalent atom and bytes for every basis function (the tables of the
-    // spheres and of the plane waves, which are not counted one by one)
-    let tables = atoms as f64 * width * 0.45 * MIB + 800.0 * width * n;
-    let lapw1 = 7.0 * MIB + record + text + matrices + tables;
+    // fitted: megabytes for every inequivalent atom (the tables of the spheres) and bytes for every basis
+    // function of a k-point (the tables of its plane waves), which are not counted one by one. Fitted to 108
+    // measurements with one and with two k-points at a time so that none of 40 MiB or more is underestimated
+    // by more than 7 %.
+    let per_wave = 1600.0 * width * n;
+    let tables = atoms as f64 * if complex { 6.0 } else { 2.0 } * MIB + per_wave;
+    // several k-points at the same time: lapw1 starts another one while the matrices fit
+    let wanted = shared.threads.min(k_points).max(1) as f64;
+    let held = (wanted * matrices).min(matrices.max(shared.matrix_bytes as f64));
+    let together = (held / matrices).max(1.0);
+    // a further k-point adds its matrices if the moments in which each holds three of them coincide, and
+    // less if they do not (measured: 0.7 to 2.9 times the three matrices): the estimate counts them all
+    let lapw1 = 6.0 * MIB + record + text + held + tables + (together - 1.0) * (record + per_wave);
     // the vectors of a k-point are complex in lapw2 whatever they are in the file
-    let lapw2 = 6.0 * MIB + 16.0 * n * eigenvalues + atoms as f64 * 5.0 * MIB;
+    // several atoms at the same time, each with its coefficients for every state and plane wave of the
+    // k-point (measured on YBa2Cu3O7 only: 29 MiB more with eight atoms side by side)
+    let side_by_side = shared.threads.min(atoms).max(1) as f64;
+    let lapw2 = 6.0 * MIB + 16.0 * n * eigenvalues * side_by_side + atoms as f64 * 5.0 * MIB;
     // the mixer: two memories of eight vectors and about fifteen more, over the spheres and the plane waves
     let mixer = 8.0 * MIB + 8.0 * radial * 31.0;
 
@@ -197,6 +260,7 @@ pub fn memory(case: &str) -> Result<Estimate> {
         k_points,
         eigenvalues: eigenvalues as usize,
         atoms,
+        together: together.round() as usize,
     })
 }
 
@@ -215,7 +279,7 @@ pub fn estimate(case: &str, options: &[&str]) -> Result<bool> {
         println!("  {name}: {:.0} MiB", bytes as f64 / MIB);
     }
     println!(
-        "from: Fourier mesh {} x {} x {}, matrix size {} ({}), {} k-points, {} eigenvalues assumed, {} inequivalent atoms",
+        "from: Fourier mesh {} x {} x {}, matrix size {} ({}), {} k-points, {} eigenvalues assumed, {} inequivalent atoms, {} k-points at the same time",
         e.mesh[0],
         e.mesh[1],
         e.mesh[2],
@@ -223,7 +287,8 @@ pub fn estimate(case: &str, options: &[&str]) -> Result<bool> {
         if e.complex { "complex" } else { "real" },
         e.k_points,
         e.eigenvalues,
-        e.atoms
+        e.atoms,
+        e.together
     );
     Ok(true)
 }
@@ -250,7 +315,7 @@ mod tests {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../validation/reference");
         for (name, mesh, complex) in [("si", [108; 3], false), ("gaas", [120; 3], true)] {
             let case = format!("{root}/{name}/{name}");
-            let estimate = memory(&case).unwrap();
+            let estimate = memory_with(&case, lapw::run::AtOnce::ONE).unwrap();
             let (matrix, eigenvalues) = recorded(&case);
             // the matrix size is counted, not estimated: it is that of the original lapw1
             assert_eq!(
@@ -273,6 +338,29 @@ mod tests {
                 (40.0 * points..45.0 * points + 16.0 * MIB).contains(&(estimate.bytes as f64)),
                 "{name}"
             );
+            // several k-points at the same time: lapw1 holds the matrices of each, as far as there is room
+            assert_eq!(estimate.together, 1, "{name}");
+            let matrices = lapw::run::AtOnce::bytes(matrix, complex);
+            let lapw1 = |threads, room: u64| {
+                let shared = lapw::run::AtOnce {
+                    threads,
+                    matrix_bytes: room * matrices,
+                };
+                let e = memory_with(&case, shared).unwrap();
+                (e.together, e.programs[1].1)
+            };
+            let (one, eight, bounded, many) = (lapw1(1, 100), lapw1(8, 100), lapw1(8, 3), lapw1(100, 1000));
+            assert_eq!((one.0, eight.0, bounded.0, many.0), (1, 8, 3, 47), "{name}");
+            assert_eq!(one.1, estimate.programs[1].1, "{name}");
+            // each further k-point adds its matrices (or the eigenvectors with two matrices, if that is more)
+            // and the tables of its plane waves (megabytes); with room for three, no more than that room
+            let more = eight.1 - one.1;
+            assert!(
+                more >= 7 * matrices && more < 7 * (2 * matrices + 8 * 1_048_576),
+                "{name}: {more}"
+            );
+            let more = bounded.1 - one.1;
+            assert!(more > 0 && more < 3 * matrices + 16 * 1_048_576, "{name}: {more}");
         }
     }
 }

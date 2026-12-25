@@ -33,11 +33,15 @@ pub struct Energy {
 }
 
 /// `ENERGY`. `components` is the option `KXC`.
+///
+/// `spins` are the spin densities in the spheres, `[atom][lm][point]`, and `xc` their potentials:
+/// one entry each (half of the total density, standing for both spins) or two.
 pub fn energy(
     system: &System,
     density: &Density,
+    spins: &[&Vec<Vec<Vec<f64>>>],
     coulomb: &Coulomb,
-    xc: &SphereXc,
+    xc: &[&SphereXc],
     interstitial: &Integrals,
     components: bool,
 ) -> Energy {
@@ -58,18 +62,16 @@ pub fn energy(
         let lm = &density.lm[i];
         let v = &coulomb.spheres[i];
         let vcoul2 = &coulomb.spherical_half[i];
-        let (vxc, exc) = (&xc.potential[i], &xc.energy[i]);
-        let clmsp: Vec<Vec<f64>> = density.clm[i]
-            .iter()
-            .map(|c| c.iter().map(|c| c * 0.5).collect())
-            .collect();
         let at = |list: &[Vec<f64>], k: usize, j: usize| list.get(k).map_or(0.0, |x| x[j]);
         let (mut esp, mut ekinsp, mut excsp) = (vec![0.0; lm.len()], vec![0.0; lm.len()], vec![0.0; lm.len()]);
         let mut e_bg = 0.0;
         for lmx in 0..lm.len() {
             let (l, m) = (lm[lmx].0.unsigned_abs() as usize, lm[lmx].1);
-            // both spins carry half the density
-            for _spin in 0..2 {
+            for spin in 0..2 {
+                // without spin polarization the one density given is that of either spin
+                let which = spin.min(spins.len() - 1);
+                let clmsp = &spins[which][i];
+                let (vxc, exc) = (&xc[which].potential[i], &xc[which].energy[i]);
                 let (mut value, mut value2, mut value3) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
                 if lmx == 0 {
                     for j in 0..n {
@@ -88,9 +90,9 @@ pub fn energy(
                     let c = |k: usize| ck[l].get(m + 4 * k).copied().unwrap_or(0.0);
                     let members = if three { 3 } else { 2 };
                     for j in 0..n {
-                        let mut rho = at(&clmsp, lmx, j) * c(0) + at(&clmsp, lmx + 1, j) * c(1);
+                        let mut rho = at(clmsp, lmx, j) * c(0) + at(clmsp, lmx + 1, j) * c(1);
                         if three {
-                            rho += at(&clmsp, lmx + 2, j) * c(2);
+                            rho += at(clmsp, lmx + 2, j) * c(2);
                         }
                         let term = |k: usize| at(vxc, lmx + k, j) + at(v, lmx + k, j) * 0.5 - at(exc, lmx + k, j);
                         let term2 = |k: usize| at(vxc, lmx + k, j) + at(v, lmx + k, j);
@@ -238,7 +240,15 @@ mod tests {
     #[test]
     fn harmonics_are_integrated_one_by_one_and_weighted_with_the_multiplicity() {
         let (system, density, coulomb, xc) = parts(false);
-        let e = energy(&system, &density, &coulomb, &xc, &NONE, true);
+        let e = energy(
+            &system,
+            &density,
+            &[&density.half_in_spheres()],
+            &coulomb,
+            &[&xc],
+            &NONE,
+            true,
+        );
         let atom = &system.atoms[0];
         let r = atom.mesh();
         // L = 4, M = 4: -∫ ρ (V_xc + V_C/2 - ε_xc) / 2, the two half densities together
@@ -261,14 +271,30 @@ mod tests {
             density_potential: 0.3,
             ..NONE
         };
-        let shifted = energy(&system, &density, &coulomb, &xc, &with, false);
+        let shifted = energy(
+            &system,
+            &density,
+            &[&density.half_in_spheres()],
+            &coulomb,
+            &[&xc],
+            &with,
+            false,
+        );
         assert!((shifted.density_integral - (e.density_integral - 0.3)).abs() < 1e-13);
     }
 
     #[test]
     fn cubic_harmonics_are_combined_before_the_product() {
         let (system, density, coulomb, xc) = parts(true);
-        let e = energy(&system, &density, &coulomb, &xc, &NONE, false);
+        let e = energy(
+            &system,
+            &density,
+            &[&density.half_in_spheres()],
+            &coulomb,
+            &[&xc],
+            &NONE,
+            false,
+        );
         let atom = &system.atoms[0];
         let r = atom.mesh();
         let ck = c_kub();
@@ -289,10 +315,26 @@ mod tests {
     #[test]
     fn a_background_adds_its_energy_in_the_potential() {
         let (system, density, mut coulomb, xc) = parts(false);
-        let plain = energy(&system, &density, &coulomb, &xc, &NONE, false);
+        let plain = energy(
+            &system,
+            &density,
+            &[&density.half_in_spheres()],
+            &coulomb,
+            &[&xc],
+            &NONE,
+            false,
+        );
         coulomb.background_density = 0.01;
         let with = Integrals { effective: 4.0, ..NONE };
-        let charged = energy(&system, &density, &coulomb, &xc, &with, false);
+        let charged = energy(
+            &system,
+            &density,
+            &[&density.half_in_spheres()],
+            &coulomb,
+            &[&xc],
+            &with,
+            false,
+        );
         let atom = &system.atoms[0];
         let r = atom.mesh();
         // ρ_b/2 ∫ V_C: in the spheres 4π r² · VCOUL2/√4π, between them the integral given. As in the

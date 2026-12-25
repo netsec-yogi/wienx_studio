@@ -40,6 +40,73 @@ pub struct Request<'a> {
     pub klist: &'a str,
     /// Leave out the non-spherical matrix elements inside the spheres (the option `-nohns`).
     pub nohns: bool,
+    /// How many k-points are worked on at the same time.
+    pub at_once: AtOnce,
+}
+
+/// How many k-points `lapw1` works on at the same time, each on a thread of its own. The k-points do not
+/// depend on each other and the files are written in their order, so the result does not depend on this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtOnce {
+    /// Largest number of k-points at the same time; 0 counts as 1.
+    pub threads: usize,
+    /// Bytes that the matrices of these k-points may take together ([`AtOnce::bytes`] each). One k-point is
+    /// worked on whatever it takes.
+    pub matrix_bytes: u64,
+}
+
+impl AtOnce {
+    /// One k-point after the other.
+    pub const ONE: AtOnce = AtOnce {
+        threads: 1,
+        matrix_bytes: 0,
+    };
+
+    /// What the matrices of one k-point take while its eigenproblem is solved: three arrays of the order of
+    /// the matrix (the two matrices in one array, and two more inside the solver).
+    #[must_use]
+    pub fn bytes(order: usize, complex: bool) -> u64 {
+        3 * if complex { 16 } else { 8 } * (order as u64).pow(2)
+    }
+}
+
+/// Matrices and eigenproblem of one k-point: the part of `lapw1` that takes its time, and that needs nothing
+/// from the other k-points.
+fn solve<T: Element + Field>(
+    request: &Request,
+    geometry: &Geometry,
+    basis: &Basis,
+    warp: &Warp<T>,
+    w: &waves::Waves,
+    window: (f64, f64),
+) -> Result<std::result::Result<wienx_faer::interval::Eigen<T>, wienx_faer::interval::Failure>> {
+    let n = w.plane_waves + basis.local_orbitals;
+    let mut m = spherical(geometry, basis, w, warp)?;
+    if !request.nohns {
+        add_nonspherical(&mut m, geometry, basis, w)?;
+    }
+    // SECLR4: the eigenvalues in (EL, EU], at most NUME of them.
+    let (mut el, mut eu) = window;
+    if el >= eu {
+        (el, eu) = (-1.0e70, 1.0e70);
+    }
+    // The matrices hold the element of row j and column i (j <= i) of both H and S: S above the diagonal,
+    // H mirrored below it without conjugation. The complex original conjugates everything, factorizes the
+    // overlap from the upper triangle and takes the plain transpose of the factor as the lower one, solves,
+    // and conjugates the vectors when it writes them. The vectors written are therefore those of the
+    // Hermitian matrix whose lower triangle is the stored one and the conjugate of the stored overlap
+    // (confirmed with the vectors of the original for GaAs, which has no inversion symmetry).
+    // The solver takes the array as it is and gives it up when it has copied it: no more than three
+    // matrices of this order exist at any time for a k-point.
+    let (hs, overlap_diagonal) = m.into_parts();
+    Ok(wienx_faer::interval::generalized_packed(
+        n,
+        hs,
+        &overlap_diagonal,
+        el,
+        eu,
+        wienx_faer::Par::Seq,
+    ))
 }
 
 /// What `lapw1` writes.
@@ -205,7 +272,7 @@ fn headers(basis: &Basis, vector: &mut dyn std::io::Write, energy: &mut String) 
 
 /// Everything that depends on the number type.
 #[allow(clippy::too_many_arguments)]
-fn k_points<T: Element + Field>(
+fn k_points<T: Element + Field + Send + Sync>(
     request: &Request,
     geometry: &Geometry,
     basis: &Basis,
@@ -223,78 +290,99 @@ fn k_points<T: Element + Field>(
     let mut carry = Carry::default();
     let mut below = 0usize;
     let mut limited = false;
-    for (index, point) in points.iter().enumerate() {
-        let w = waves::waves(geometry, basis, rkm, point.k, T::COMPLEX, &mut carry)?;
-        out.output.push_str(&w.output);
-        out.scf.push_str(&w.scf);
-        let n = w.plane_waves + nlo;
-        let _ = writeln!(out.output, " Matrix size {:12}", n);
-        let mut m = spherical(geometry, basis, &w, &warp)?;
-        if !request.nohns {
-            add_nonspherical(&mut m, geometry, basis, &w)?;
+    // The plane waves of a k-point are found in the order of the list (the original carries two numbers from
+    // one k-point to the next). Matrices and eigenproblems of the next few k-points are then worked on at
+    // the same time, and what is written follows in the order of the list again.
+    let threads = request.at_once.threads.max(1);
+    let mut held: Option<Result<waves::Waves>> = None;
+    let mut index = 0;
+    while index < points.len() {
+        let mut batch: Vec<waves::Waves> = Vec::new();
+        let mut refused = None;
+        let mut bytes = 0;
+        while index + batch.len() < points.len() && batch.len() < threads && refused.is_none() {
+            let point = &points[index + batch.len()];
+            let next = held
+                .take()
+                .unwrap_or_else(|| waves::waves(geometry, basis, rkm, point.k, T::COMPLEX, &mut carry));
+            match next {
+                Ok(w) => {
+                    let more = AtOnce::bytes(w.plane_waves + nlo, T::COMPLEX);
+                    if !batch.is_empty() && bytes + more > request.at_once.matrix_bytes {
+                        held = Some(Ok(w));
+                        break;
+                    }
+                    bytes += more;
+                    batch.push(w);
+                }
+                Err(e) => refused = Some(e),
+            }
         }
-        // SECLR4: the eigenvalues in (EL, EU], at most NUME of them.
-        let (mut el, mut eu) = window;
-        if el >= eu {
-            (el, eu) = (-1.0e70, 1.0e70);
-        }
-        // The matrices hold the element of row j and column i (j <= i) of both H and S: S above the diagonal,
-        // H mirrored below it without conjugation. The complex original conjugates everything, factorizes the
-        // overlap from the upper triangle and takes the plain transpose of the factor as the lower one, solves,
-        // and conjugates the vectors when it writes them. The vectors written are therefore those of the
-        // Hermitian matrix whose lower triangle is the stored one and the conjugate of the stored overlap
-        // (confirmed with the vectors of the original for GaAs, which has no inversion symmetry).
-        // The solver takes the array as it is and gives it up when it has copied it: no more than three
-        // matrices of this order exist at any time.
-        let (hs, overlap_diagonal) = m.into_parts();
-        let mut eigen =
-            wienx_faer::interval::generalized_packed(n, hs, &overlap_diagonal, el, eu, wienx_faer::Par::Seq)
-                .map_err(|e| Error::Invalid(format!("k-point {} ({}): {e}", index + 1, point.name.trim())))?;
-        if window.1 < 9.0e9 {
-            below = eigen.below;
-        }
-        let ne = eigen.values.len().min(NUME).min(n);
-        limited = ne == NUME;
-        eigen.values.truncate(ne);
-        let _ = writeln!(out.output, "{:12}  Eigenvalues computed ", ne);
-        out.eigenvalues.push(ne);
-
-        // PRTKPT
-        let k = if cxz {
-            [point.k[0] + point.k[2], point.k[1], -point.k[0] + point.k[2]]
+        let one = |w: &waves::Waves| solve(request, geometry, basis, &warp, w, window);
+        let solved: Vec<_> = if batch.len() < 2 {
+            batch.iter().map(one).collect()
         } else {
-            point.k
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = batch.iter().map(|w| scope.spawn(|| one(w))).collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                    .collect()
+            })
         };
-        let _ = write!(
-            out.output,
-            "\n     K={}{}{}   {:<10}\n      MATRIX SIZE{:6}  WEIGHT={}  PGR: {:<3}\n     EIGENVALUES ARE:",
-            fixed_or_stars(k[0], 10, 6),
-            fixed_or_stars(k[1], 10, 6),
-            fixed_or_stars(k[2], 10, 6),
-            point.name,
-            n,
-            fixed_or_stars(point.weight, 5, 2),
-            point.group
-        );
-        for (j, e) in eigen.values.iter().enumerate() {
-            // The format ends after eight lines of five and starts again with a new record.
-            if j % 40 == 0 && j > 0 {
-                out.output.push('\n');
+        for (w, found) in batch.iter().zip(solved) {
+            let point = &points[index];
+            out.output.push_str(&w.output);
+            out.scf.push_str(&w.scf);
+            let n = w.plane_waves + nlo;
+            let _ = writeln!(out.output, " Matrix size {:12}", n);
+            let mut eigen =
+                found?.map_err(|e| Error::Invalid(format!("k-point {} ({}): {e}", index + 1, point.name.trim())))?;
+            if window.1 < 9.0e9 {
+                below = eigen.below;
             }
-            if j % 5 == 0 {
-                out.output.push_str("\n  ");
-            }
-            out.output.push_str(&fixed_or_stars(*e, 13, 7));
-        }
-        let _ = write!(
-            out.output,
-            "\n{:13} EIGENVALUES BELOW THE ENERGY {}\n       {}\n\n",
-            below,
-            fixed_or_stars(window.0, 10, 5),
-            "****".repeat(14)
-        );
-        if index == 0 {
+            let ne = eigen.values.len().min(NUME).min(n);
+            limited = ne == NUME;
+            eigen.values.truncate(ne);
+            let _ = writeln!(out.output, "{:12}  Eigenvalues computed ", ne);
+            out.eigenvalues.push(ne);
+
+            // PRTKPT
+            let k = if cxz {
+                [point.k[0] + point.k[2], point.k[1], -point.k[0] + point.k[2]]
+            } else {
+                point.k
+            };
             let _ = write!(
+                out.output,
+                "\n     K={}{}{}   {:<10}\n      MATRIX SIZE{:6}  WEIGHT={}  PGR: {:<3}\n     EIGENVALUES ARE:",
+                fixed_or_stars(k[0], 10, 6),
+                fixed_or_stars(k[1], 10, 6),
+                fixed_or_stars(k[2], 10, 6),
+                point.name,
+                n,
+                fixed_or_stars(point.weight, 5, 2),
+                point.group
+            );
+            for (j, e) in eigen.values.iter().enumerate() {
+                // The format ends after eight lines of five and starts again with a new record.
+                if j % 40 == 0 && j > 0 {
+                    out.output.push('\n');
+                }
+                if j % 5 == 0 {
+                    out.output.push_str("\n  ");
+                }
+                out.output.push_str(&fixed_or_stars(*e, 13, 7));
+            }
+            let _ = write!(
+                out.output,
+                "\n{:13} EIGENVALUES BELOW THE ENERGY {}\n       {}\n\n",
+                below,
+                fixed_or_stars(window.0, 10, 5),
+                "****".repeat(14)
+            );
+            if index == 0 {
+                let _ = write!(
                 out.scf,
                 "\n       K={}{}{}   {:<10}\n:RKM  : MATRIX SIZE{:6}LOs:{:4}  RKM={}  WEIGHT={}  PGR: {:<3}\n       EIGENVALUES ARE:\n",
                 fixed_or_stars(point.k[0], 10, 6),
@@ -307,72 +395,77 @@ fn k_points<T: Element + Field>(
                 fixed_or_stars(point.weight, 5, 2),
                 point.group
             );
-            for (j, chunk) in eigen.values.chunks(5).enumerate() {
-                let _ = write!(out.scf, ":EIG{:05}:   ", 5 * j + 1);
-                for e in chunk {
-                    out.scf.push_str(&fixed_or_stars(*e, 13, 7));
-                }
-                out.scf.push('\n');
-                if (5 * j + 1) % 50 == 46 {
+                for (j, chunk) in eigen.values.chunks(5).enumerate() {
+                    let _ = write!(out.scf, ":EIG{:05}:   ", 5 * j + 1);
+                    for e in chunk {
+                        out.scf.push_str(&fixed_or_stars(*e, 13, 7));
+                    }
                     out.scf.push('\n');
-                }
-            }
-        }
-        if below > 0 {
-            let _ = writeln!(
-                out.scf,
-                ":WAR   : {:13} EIGENVALUES BELOW THE ENERGY {}",
-                below,
-                fixed_or_stars(window.0, 10, 5)
-            );
-        }
-        if index == 0 {
-            let _ = write!(out.scf, "       {}\n\n", "****".repeat(14));
-        }
-
-        // TAPEWF
-        if write_vectors {
-            let mut bytes = reals(k);
-            bytes.extend(format!("{:<10.10}", point.name).as_bytes());
-            bytes.extend((n as i32).to_le_bytes());
-            bytes.extend((ne as i32).to_le_bytes());
-            bytes.extend(point.weight.to_le_bytes());
-            put(vector, &bytes)?;
-            let _ = writeln!(
-                out.energy,
-                "{}{}{}{:<10.10}{:6}{:6}{}{:<3.3}",
-                scientific(k[0], 19, 12),
-                scientific(k[1], 19, 12),
-                scientific(k[2], 19, 12),
-                point.name,
-                n,
-                ne,
-                fixed_or_stars(point.weight, 5, 1),
-                point.group
-            );
-            let indices: Vec<u8> = w.indices.iter().flatten().flat_map(|i| i.to_le_bytes()).collect();
-            put(vector, &indices)?;
-            if ne < 1 {
-                return Err(Error::Invalid(format!(
-                    "no eigenvalues found at k-point {}: increase emax in case.in1",
-                    index + 1
-                )));
-            }
-            for (i, e) in eigen.values.iter().enumerate() {
-                let mut bytes = (i as i32 + 1).to_le_bytes().to_vec();
-                bytes.extend(e.to_le_bytes());
-                put(vector, &bytes)?;
-                let _ = writeln!(out.energy, "{:12}{}", i + 1, list_real(*e));
-                let z = &eigen.vectors[i * n..(i + 1) * n];
-                let mut bytes = Vec::with_capacity(16 * n);
-                for x in z {
-                    bytes.extend(Element::re(*x).to_le_bytes());
-                    if T::COMPLEX {
-                        bytes.extend(Element::im(*x).to_le_bytes());
+                    if (5 * j + 1) % 50 == 46 {
+                        out.scf.push('\n');
                     }
                 }
-                put(vector, &bytes)?;
             }
+            if below > 0 {
+                let _ = writeln!(
+                    out.scf,
+                    ":WAR   : {:13} EIGENVALUES BELOW THE ENERGY {}",
+                    below,
+                    fixed_or_stars(window.0, 10, 5)
+                );
+            }
+            if index == 0 {
+                let _ = write!(out.scf, "       {}\n\n", "****".repeat(14));
+            }
+
+            // TAPEWF
+            if write_vectors {
+                let mut bytes = reals(k);
+                bytes.extend(format!("{:<10.10}", point.name).as_bytes());
+                bytes.extend((n as i32).to_le_bytes());
+                bytes.extend((ne as i32).to_le_bytes());
+                bytes.extend(point.weight.to_le_bytes());
+                put(vector, &bytes)?;
+                let _ = writeln!(
+                    out.energy,
+                    "{}{}{}{:<10.10}{:6}{:6}{}{:<3.3}",
+                    scientific(k[0], 19, 12),
+                    scientific(k[1], 19, 12),
+                    scientific(k[2], 19, 12),
+                    point.name,
+                    n,
+                    ne,
+                    fixed_or_stars(point.weight, 5, 1),
+                    point.group
+                );
+                let indices: Vec<u8> = w.indices.iter().flatten().flat_map(|i| i.to_le_bytes()).collect();
+                put(vector, &indices)?;
+                if ne < 1 {
+                    return Err(Error::Invalid(format!(
+                        "no eigenvalues found at k-point {}: increase emax in case.in1",
+                        index + 1
+                    )));
+                }
+                for (i, e) in eigen.values.iter().enumerate() {
+                    let mut bytes = (i as i32 + 1).to_le_bytes().to_vec();
+                    bytes.extend(e.to_le_bytes());
+                    put(vector, &bytes)?;
+                    let _ = writeln!(out.energy, "{:12}{}", i + 1, list_real(*e));
+                    let z = &eigen.vectors[i * n..(i + 1) * n];
+                    let mut bytes = Vec::with_capacity(16 * n);
+                    for x in z {
+                        bytes.extend(Element::re(*x).to_le_bytes());
+                        if T::COMPLEX {
+                            bytes.extend(Element::im(*x).to_le_bytes());
+                        }
+                    }
+                    put(vector, &bytes)?;
+                }
+            }
+            index += 1;
+        }
+        if let Some(e) = refused {
+            return Err(e);
         }
     }
     // PRTRES

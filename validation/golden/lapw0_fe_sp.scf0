@@ -1,0 +1,41 @@
+ Euler-Maclaurian Coulomb
+ Consistent 3/8+Simpson combinations at start/end
+ New Mode for Coulomb Integral
+ Extension of core to zero
+ LDM version in phi
+ Fifth-order quadrature in outwin
+ Lebedev-Laikov Grid in lapw0
+
+
+            ---------
+:ITE001:  1. ITERATION
+            ---------
+
+:NATO :    1 INDEPENDENT AND    1 TOTAL ATOMS IN UNITCELL
+       SUBSTANCE: fe_bcc                                                      
+
+       LATTICE                      = B   
+:LAT  : LATTICE CONSTANTS=  5.42000  5.42000  5.42000    1.571    1.571    1.571
+:VOL  : UNIT CELL VOLUME =      79.61004
+:POT  : POTENTIAL OPTION EX_PBE EC_PBE VX_PBE VC_PBE
+       MODE OF CALCULATION IS       = RELA
+       SPINPOLARIZED CALCULATION
+:IFFT  : FFT-parameters:   60   60   60 Factor: 2.00
+
+
+   CONVERGENCE PARAMETER FOR PSEUDOCHARGE: NCON=  9
+   MAXIMAL VALUE OF RMT(JATOM)*ABSK(NKK) : RK  =35.15443
+
+
+:VKCOUL :  VK-COUL convergence: 0.370E-07
+ Lebedev grid of          350
+ :rho_min:   2.0000000000000000E-008   1.0000000000000001E-009
+:VCOUL001 ATOMNUMBER=  1 Fe      VCOUL-ZERO =  0.53939E+00
+:FIT001: LUSE= 13 SIGMA OF V-XC FIT FOR ATOM  1  0.6394464E-03
+:FIT001: LUSE= 13 SIGMA OF V-XC FIT FOR ATOM  1  0.5342532E-03
+:DEN  : DENSITY INTEGRAL  =         -1078.03046421   (Ry)
+       ELS_POTENTIAL_AT Z=0 and Z=0.5:  -0.90369  -0.90369
+       ELS_POTENTIAL_AT Y=0 and Y=0.5:   0.00000   0.00000
+:VZERO:v0,v0c,v0x  -1.84867  -0.90369  -0.94498 v5,v5c,v5x  -1.84867  -0.90369  -0.94498
+:VZERY:v0,v0c,v0x  -0.90781   0.00000  -0.90781 v5,v5c,v5x  -0.90781   0.00000  -0.90781
+:VZERX:v0,v0c,v0x  -0.90781   0.00000  -0.90781 v5,v5c,v5x  -0.90781   0.00000  -0.90781

@@ -39,10 +39,13 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Space-group tables: names for found groups, expansion of CIFs that list only a name | – |
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
-| `lapw0`: spin polarization (`clmup`/`clmdn`, `vspdn`/`vnsdn`), Wu-Cohen, `case.output0` | `lapw1`/`lapw2` to make use of it |
-| `lapw1` speed: k-points in parallel (the diagonalization itself is as fast as the original on one thread since the `faer` kernels, D-022) | – |
+| Spin polarization, next programs: `lapw1 -up/-dn` (`vspup`/`vnsup` → `vectorup`, `energyup`, `scf1up`), `lapw2 -up/-dn` (one Fermi energy from both `energy` files, `clmvalup/dn`), `lcore -up/-dn` in the cycle, mixer with `clmup`/`clmdn`, cycle as `runsp_lapw`, `init -sp`; then the memory estimate for two spins | `lapw0` with spin polarization (done, validated on starting densities) |
+| `lapw0`: Wu-Cohen, `case.output0`, external magnetic field | – |
+| `lapw1` speed: k-points in parallel (the diagonalization itself is as fast as the original on one thread since the `faer` kernels, D-022) | done (D-041): files byte-identical for every number of threads; YBa2Cu3O7 85, 50, 31 s with 1, 2, 4 threads |
+| `lapw1` speed within a k-point: setting up the matrices takes two thirds of the time on YBa2Cu3O7 (3.0 s spherical part, 3.6 s non-spherical, 3.0 s eigenproblem per k-point, one thread); the original needs 5.6 s of processor time for all three | – |
 | `lapw1`: spin polarization, `-band`, iterative diagonalization, orbital potentials, meta-GGA, `NVEC` doubling, timing lines of `case.output1` | – |
-| `lapw2` speed: k-points in parallel; the sums over plane waves use complex arithmetic also in the real version; one FFT plan per run | – |
+| `lapw2` speed: the inequivalent atoms of a k-point side by side | done (D-041): files byte-identical for every number of threads; YBa2Cu3O7 10.6 s with one thread, 3.4 s with eight |
+| `lapw2` speed: the sums over plane waves use complex arithmetic also in the real version; one FFT plan per run; a cell with one inequivalent atom gains nothing from threads | – |
 | `lapw2`: the methods `TEMP` and `TEMPS` (Fermi function), with the broadening as a setting of a calculation in the application | done: 83 cases × 19 variants byte-identical to the original; three whole cycles (bcc Fe, hcp Mg) within 1e-8 Ry of `run_lapw` |
 | `lapw2`: the other integration methods (`GAUSS`, `ROOT`, `ALL`), spin polarization, forces (`FOR`), modes `QTL` and `EFG`, `case.output2`, `ISPLIT` 88/99, `OCTAH`/`TRIGO`, density matrices | – |
 | `mixer` stage 2: multisecant scheme `MSR1` with the template settings (`qmix9.f` and its helpers, GPL, see D-024): first step, steps with history, rejection and step back, restart from a converged density, state files in the binary layout of the original | Done and compared (D-026): first step byte-identical on 100 cases; 62 recorded calls and 156 stress calls on Si, GaAs, MoS2, Te; Si and GaAs cycles by WienX alone take the same iterations as unmodified WIEN2k |
@@ -67,9 +70,9 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Jobs: an estimate before the initialisation (from the structure and the settings alone), so that a job that never ran is not started beside others on a guess | – |
 | Jobs: priorities, continuing with changed settings | – |
 | Engine: memory of the cycle about halved with the arithmetic unchanged: `lapw0` 42 instead of 80 bytes per mesh point, `lapw1` three instead of five matrices and the eigenvectors written k-point by k-point, `lapw2` reads the vector file k-point by k-point (D-039) | done: density after one iteration bit for bit that of the engine before, on 9 calculations; see STATUS.md |
-| Engine: speed of `lapw1` on larger matrices (YBa2Cu3O7, matrix size 1948, two threads: 84 s an iteration against 31 s of WIEN2k) | – |
 | Engine: further memory: `lapw0` holds the step function (16 bytes a point) through the integrals; `lapw1` two matrices could do with the solver working in the array it is given; `lapw1` collects the text of `case.energy` and `case.output1` for all k-points | – |
 | Engine: `lapw2` with a mesh of one k-point refuses CoS2 and Fe4N ("the tetrahedron integration gives 53.0 states instead of 54.0") | no defect: the original `lapw2` stops on the same files with the same numbers (states 54 and 55 are degenerate at the only k-point); the message now says so and asks for more k-points. Fe4N with one k-point the same: 29.0 states instead of 30.5 in both programs |
+| Engine: the example `al2o3.struct` (old format without the labels `ATOM`, `RMT=`) is refused by the initialisation | no defect: `init_lapw -b` of WIEN2k stops on the same file with the same message ("no atoms found ... you need RMT= lines") |
 | Engine: a file that cannot be read or written is reported with its name and what was tried (`wienx_core::files`, 45 places in the workflow and the cycle) | done |
 | SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel, spin | – |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |

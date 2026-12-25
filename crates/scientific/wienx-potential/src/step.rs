@@ -210,6 +210,9 @@ pub struct Potentials<'a> {
 
 /// The integrals of density times potential between the spheres (the end of `xcpot3.F` and the
 /// calls of `REAN3` in the main program).
+///
+/// `spins` holds the star coefficients of the spin densities and `potentials` their potentials: one
+/// entry each (half of the total density, which stands for both spins) or two.
 /// With `components` also the two integrals of the option `KXC`; with `charged` the integral of
 /// the Coulomb potential, for the energy of the compensating background.
 ///
@@ -217,8 +220,9 @@ pub struct Potentials<'a> {
 /// If the mesh is too small for a plane wave, or both options are asked for.
 pub fn integrals(
     system: &System,
-    density: &crate::density::Density,
-    potentials: Potentials,
+    vectors: &[[i32; 3]],
+    spins: &[&[Complex64]],
+    potentials: &[Potentials],
     step: &Grid,
     components: bool,
     charged: bool,
@@ -228,41 +232,59 @@ pub fn integrals(
             "the energy components (KXC) are not available for a charged cell".into(),
         ));
     }
-    let Potentials { coulomb, xc, exc } = potentials;
     let size = step.size();
     let scale = 1.0 / (size[0] * size[1] * size[2]) as f64;
-    let stars: Vec<Vec<([i32; 3], Complex64)>> = density.vectors.iter().map(|g| stern(*g, system)).collect();
-    let half: Vec<Complex64> = density.coefficients.iter().map(|c| c * 0.5).collect();
-    // of the density on the mesh only the real parts are used
-    let rho: Vec<f64> = {
-        let mut rho = place(&stars, &half, size)?;
-        Fast.transform(&mut rho, Direction::Forward);
-        rho.values().iter().map(|r| r.re).collect()
-    };
-    // density of one spin times a potential, summed over both spins, as mesh coefficients
-    let product = |coefficients: &[Complex64]| -> Result<Grid> {
-        let mut u = place(&stars, coefficients, size)?;
-        Fast.transform(&mut u, Direction::Forward);
-        for (u, r) in u.values_mut().iter_mut().zip(&rho) {
-            *u = Complex64::new(r * u.re, 0.0);
+    let stars: Vec<Vec<([i32; 3], Complex64)>> = vectors.iter().map(|g| stern(*g, system)).collect();
+    // of the densities on the mesh only the real parts are used
+    let mut rho: Vec<Vec<f64>> = Vec::with_capacity(spins.len());
+    for c in spins {
+        let mut grid = place(&stars, c, size)?;
+        Fast.transform(&mut grid, Direction::Forward);
+        rho.push(grid.values().iter().map(|r| r.re).collect());
+    }
+    // density of one spin times its potential, summed over both spins, as mesh coefficients
+    let product = |coefficients: &dyn Fn(&Potentials) -> Vec<Complex64>| -> Result<Grid> {
+        let mut sum: Option<Grid> = None;
+        for (rho, p) in rho.iter().zip(potentials) {
+            let mut u = place(&stars, &coefficients(p), size)?;
+            Fast.transform(&mut u, Direction::Forward);
+            for (u, r) in u.values_mut().iter_mut().zip(rho) {
+                *u = Complex64::new(r * u.re, 0.0);
+            }
+            Fast.transform(&mut u, Direction::Backward);
+            u.scale(scale);
+            match &mut sum {
+                None => sum = Some(u),
+                Some(total) => {
+                    for (t, u) in total.values_mut().iter_mut().zip(u.values()) {
+                        *t += *u;
+                    }
+                }
+            }
         }
-        Fast.transform(&mut u, Direction::Backward);
-        u.scale(scale);
-        for u in u.values_mut() {
-            *u = *u + *u;
+        let mut u = sum.ok_or_else(|| Error::Invalid("no spin density was given".into()))?;
+        if rho.len() == 1 {
+            for u in u.values_mut() {
+                *u = *u + *u;
+            }
         }
         Ok(u)
     };
-    let first: Vec<Complex64> = (0..xc.len()).map(|j| xc[j] - exc[j] + coulomb[j] * 0.5).collect();
+    let first = |p: &Potentials| -> Vec<Complex64> {
+        (0..p.xc.len())
+            .map(|j| p.xc[j] - p.exc[j] + p.coulomb[j] * 0.5)
+            .collect()
+    };
     let density_potential = interstitial_integral(&mut product(&first)?, step);
     let (mut effective, mut exchange_correlation) = (0.0, 0.0);
     if components {
-        let second: Vec<Complex64> = (0..xc.len()).map(|j| xc[j] + coulomb[j]).collect();
+        let second = |p: &Potentials| -> Vec<Complex64> { (0..p.xc.len()).map(|j| p.xc[j] + p.coulomb[j]).collect() };
         effective = interstitial_integral(&mut product(&second)?, step);
-        let third: Vec<Complex64> = exc.iter().map(|e| -e).collect();
+        let third = |p: &Potentials| -> Vec<Complex64> { p.exc.iter().map(|e| -e).collect() };
         exchange_correlation = interstitial_integral(&mut product(&third)?, step);
     }
     if charged {
+        let coulomb = potentials.first().map_or(&[][..], |p| p.coulomb);
         effective = interstitial_integral(&mut place(&stars, coulomb, size)?, step);
     }
     Ok(Integrals {

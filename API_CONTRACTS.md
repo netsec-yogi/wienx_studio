@@ -240,10 +240,13 @@ change of the limit applies within half a second.
 
 The estimate: after the initialisation the engine writes
 `{ event: "estimate", memory_bytes: int, largest: "lapw0" | "lapw1" | "lapw2" | "mixer", mesh: [int; 3],
-matrix_size: int, complex: bool, k_points: int, eigenvalues_assumed: int }` into the record of the job
+matrix_size: int, complex: bool, k_points: int, eigenvalues_assumed: int, k_points_at_once: int }` into the
+record of the job (`k_points_at_once`: how many k-points `lapw1` is expected to work on at the same time, from
+the threads of the job and the memory that is free; its memory grows with it)
 (`wienx estimate CASE` prints the same for a directory). `estimated_memory_bytes` of `JobSummary` is its
 `memory_bytes`, of the last run; null before the initialisation has finished and for an engine that gives
-none. The engine of a job is started with `MALLOC_MMAP_THRESHOLD_=1048576` in its environment unless the
+none. The engine of a job is started with `WIENX_MEMORY_LIMIT` (bytes) in its environment when a memory limit
+is set, and with `MALLOC_MMAP_THRESHOLD_=1048576` unless the
 variable is set already (D-038).
 
 Not available yet: pause, priorities, results beyond the files of the calculation.

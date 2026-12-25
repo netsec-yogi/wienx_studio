@@ -18,7 +18,8 @@ use faer::linalg::qr::no_pivoting::factor::recommended_block_size;
 use faer::linalg::triangular_solve::{solve_lower_triangular_in_place, solve_upper_triangular_in_place};
 use faer::traits::ComplexField;
 use faer::{Conj, Mat, Par};
-use wienx_linear_algebra::interval::{self as reference, Eigen, Failure, Scalar};
+use wienx_linear_algebra::interval::{self as reference, Scalar};
+pub use wienx_linear_algebra::interval::{Eigen, Failure};
 use wienx_linear_algebra::Complex64;
 
 /// The scalars of the solver: real and complex double precision.

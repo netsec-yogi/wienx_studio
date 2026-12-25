@@ -637,6 +637,11 @@ impl Inner {
         if let Some(threads) = job.threads {
             command.env("OMP_NUM_THREADS", threads.to_string());
         }
+        // lapw1 works on several k-points at the same time, as far as their matrices fit into half of the
+        // free memory; with a limit for the calculations, half of the limit bounds it as well.
+        if let Some(limit) = self.memory_limit() {
+            command.env("WIENX_MEMORY_LIMIT", limit.to_string());
+        }
         // The programs of the cycle run one after the other in this process. The allocator of glibc keeps
         // freed blocks of up to 32 MiB for itself once such a block was freed, so the arrays of one program
         // stay while the next allocates its own: measured 130 MiB instead of 92 MiB on a small cell. With a

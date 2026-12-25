@@ -67,7 +67,7 @@ wienx kgen CASE -n 1000 -shift   # x kgen
 wienx lstart CASE -xc PBE -ecut -6   # x lstart
 wienx lcore CASE [-up|-dn]       # x lcore
 wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
-wienx lapw0 CASE                                       # x lapw0 without spin polarization (LDA, PBE, PBEsol)
+wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEsol); spin-polarized if CASE.clmup/clmdn exist
 wienx coulomb CASE                                     # only the Coulomb part of lapw0: writes CASE.vcoul
 wienx lapw1 CASE [-c] [-nohns]                         # x lapw1 [-c] without spin polarization: energy, vector, scf1, nsh
 wienx lapw2 CASE -fermi [-c]                           # x lapw2 -fermi (TETRA, TEMP, TEMPS): weight, first part of scf2
@@ -88,6 +88,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/run_reference_case.sh` | Runs a full SCF with the original programs |
 | `validation/compare_atpar.py`, `compare_coors.py`, `compare_hs.py`, `compare_lapw1.py WORKDIR [FILTER]` | Compare `lapw1` with the original step by step: atomic part, plane-wave lists, overlap and Hamiltonian matrices, and the files of complete runs. They build an instrumented copy of the original in WORKDIR |
 | `validation/compare_fermi.py WORKDIR [FILTER]` | Compares the Fermi energy and the weights of `wienx lapw2 -fermi` with the original lapw2 in its mode FERMI, byte for byte, over many structures and variants of the input |
+| `validation/compare_threads.sh CASEDIR WORKDIR [THREADS...]` | Runs `wienx lapw1` and `wienx lapw2` on the files of a calculation with one thread and with several, and compares every file they write byte for byte |
 | `validation/scf_with_wienx.sh FILE.struct WORKDIR lapw0,lapw1` | Runs a full SCF of the original twice, once with the named programs replaced by WienX commands, and compares every iteration |
 | `validation/scf_with_lapw0.sh FILE.struct WORKDIR` | Runs a full SCF of the original twice, once with `wienx lapw0` in place of its `lapw0`, and compares the energies of every iteration |
 | `validation/compare_init.py WORKDIR` | Compares `wienx init` with `init_lapw -b` in all files it writes, over 162 structures and nine sets of options; with `SETRMT=1` after `setrmt`, with `SGROUP=1` after writing each structure atom by atom and running `sgroup` and `setrmt` (the way of a calculation from the structure of a project) |

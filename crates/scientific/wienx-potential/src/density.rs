@@ -23,6 +23,23 @@ pub struct Density {
     pub coefficients: Vec<Complex64>,
 }
 
+impl Density {
+    /// The harmonics of one spin of a density without spin polarization: half of each value.
+    #[must_use]
+    pub fn half_in_spheres(&self) -> Vec<Vec<Vec<f64>>> {
+        self.clm
+            .iter()
+            .map(|atom| atom.iter().map(|f| f.iter().map(|c| c * 0.5).collect()).collect())
+            .collect()
+    }
+
+    /// The star coefficients of one spin of a density without spin polarization.
+    #[must_use]
+    pub fn half_between(&self) -> Vec<Complex64> {
+        self.coefficients.iter().map(|c| c * 0.5).collect()
+    }
+}
+
 struct Lines<'a> {
     lines: Vec<&'a str>,
     next: usize,

@@ -125,7 +125,7 @@ fn i(v: usize, width: usize) -> String {
     int_or_stars(v as i64, width)
 }
 
-/// `case.scf0` in the layout of the original, for a calculation without spin polarization.
+/// `case.scf0` in the layout of the original.
 pub fn scf0(header: &Header, system: &System, request: &Request, p: &Potential, vectors: &[[i32; 3]]) -> String {
     let mut s = String::new();
     for line in [
@@ -187,7 +187,11 @@ pub fn scf0(header: &Header, system: &System, request: &Request, p: &Potential, 
     }
     let mode: String = header.mode.chars().take(4).collect();
     s.push_str(&format!("       MODE OF CALCULATION IS       = {mode:<4}\n"));
-    s.push_str("       NON-SPINPOLARIZED CALCULATION\n");
+    s.push_str(if p.down.is_some() {
+        "       SPINPOLARIZED CALCULATION\n"
+    } else {
+        "       NON-SPINPOLARIZED CALCULATION\n"
+    });
     s.push_str(&format!(
         ":IFFT  : FFT-parameters:{}{}{} Factor:{}\n",
         i(p.mesh.size[0], 5),
@@ -217,8 +221,10 @@ pub fn scf0(header: &Header, system: &System, request: &Request, p: &Potential, 
         list_real(crate::mesh::RHO_MIN0),
         list_real(crate::mesh::RHO_MIN1)
     ));
-    if let Some((count, average)) = p.mesh.window {
-        for spin in ["up", "dn"] {
+    // without spin polarization the original takes the same average for either spin
+    let down = p.down.as_ref();
+    for (spin, mesh) in [("up", &p.mesh), ("dn", down.map_or(&p.mesh, |d| &d.mesh))] {
+        if let Some((count, average)) = mesh.window {
             s.push_str(&format!(
                 " :INFO  :V_xc-{spin} average in interstital:{}{}\n",
                 i(count, 12),
@@ -302,13 +308,13 @@ pub fn scf0(header: &Header, system: &System, request: &Request, p: &Potential, 
         }
     }
     for (k, sigma) in p.spheres.sigma.iter().enumerate() {
-        for _spin in 0..2 {
+        for sigma in [*sigma, down.map_or(*sigma, |d| d.spheres.sigma[k])] {
             s.push_str(&format!(
                 ":FIT{:03}: LUSE={} SIGMA OF V-XC FIT FOR ATOM{}{}\n",
                 k + 1,
                 int_or_stars(i64::from(header.luse), 3),
                 i(k + 1, 3),
-                exponential(*sigma, 15, 7, 'E')
+                exponential(sigma, 15, 7, 'E')
             ));
         }
     }

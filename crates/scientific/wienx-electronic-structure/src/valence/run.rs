@@ -28,6 +28,9 @@ pub struct Files<'a> {
     pub vector: super::vector::Source<'a>,
     /// True if `lapw1c` wrote the vectors (no inversion symmetry).
     pub complex: bool,
+    /// Threads for the density in the spheres, where the inequivalent atoms are worked on side by side; the
+    /// result does not depend on it. 0 counts as 1.
+    pub threads: usize,
 }
 
 /// What `lapw2` writes.
@@ -90,6 +93,7 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         files.vector,
         files.complex,
         &vsp,
+        files.threads,
     )?;
 
     let mut scf = occupation.scf.clone();

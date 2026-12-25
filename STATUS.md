@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 308 passed, 0 failed (2026-12-25, with the superposition of core densities) |
+| `cargo test --workspace` | 309 passed, 0 failed (2026-12-25, with k-points at the same time and spin-polarized `lapw0`) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 15 steps passed (2026-12-25; eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -97,8 +97,21 @@ without symmetry, 7 in which the original fails.
   waves. The cases include the self-consistent densities of the silicon and GaAs reference runs.
   Two more probable defects of the original were found (docs/NUMERICAL_ALGORITHMS.md: the `M = 4` harmonics of
   `L = 9` on cubic sites in the energy, and the background energy of sets of equivalent atoms).
-  **Not migrated:** spin polarization, functionals other than LDA, PBE and PBEsol, `EECE`/`HYBR`, electric
-  fields, stress, the test switches of `LDMTest`, `case.output0`, MPI. `wienx lapw0` refuses these inputs.
+  **Spin polarization** (first program of the spin-polarized cycle): if `case.clmup` and `case.clmdn` are there
+  and not empty, as the original decides it, `wienx lapw0` takes the Coulomb potential from `case.clmsum` and
+  exchange and correlation from the two spin densities, and writes `case.vspup`, `case.vspdn`, `case.vnsup`,
+  `case.vnsdn` (and `case.r2vdn`, `case.vtotaldn`) and the `scf0` of a spin-polarized run; the low-density
+  average between the spheres is taken for each spin with its own density. Spin densities whose harmonics or
+  plane waves differ from those of the total are refused (the original reads them without a check). Against the
+  original on 24 spin-polarized cases (PBE, LDA, PBEsol, `KXC`, charged cells, vacuum; table in
+  SCIENTIFIC_VALIDATION): `vspup`, `vspdn` byte-identical, the rest to rounding as without spin; the 76 cases
+  without spin polarization unchanged. Validated on starting densities only: `lapw1`, `lapw2`, `lcore -up/-dn`
+  in the cycle and the mixer do not take spin polarization yet, so no spin-polarized calculation can be run;
+  `wienx lapw1` refuses when it finds `case.vspup`. The memory estimate does not count the second spin of
+  `lapw0` (48 instead of 32 bytes a mesh point in the exchange-correlation part).
+  **Not migrated:** functionals other than LDA, PBE and PBEsol, `EECE`/`HYBR`, electric and external magnetic
+  fields (`case.vorbup` with mode 3), stress, the test switches of `LDMTest`, `case.output0`, MPI. `wienx lapw0`
+  refuses these inputs.
   **Inside a complete SCF cycle** of the original programs, with `wienx lapw0` in place of the original `lapw0`
   (`validation/scf_with_lapw0.sh`, one thread): silicon reproduces every printed total energy, Fermi energy and
   density integral of all 11 iterations; GaAs (12 iterations) agrees within 2e-8 Ry in the total energy and
@@ -128,7 +141,15 @@ without symmetry, 7 in which the original fails.
   **Speed:** the eigensolver runs its n³ steps on `faer` kernels (DECISIONS D-022). On one thread `wienx lapw1`
   takes about as long as the original with OpenBLAS: 2.8 s against 2.6 s for two k-points of GaAs with about 900
   basis functions (complex); the SCF cycles above take 96 s against 103 s (Si) and 163 s against 168 s (GaAs).
-  Not yet parallel over k-points.
+  **k-points at the same time:** matrices and eigenproblem of each k-point run on a thread of their own, as
+  many as there are threads (`OMP_NUM_THREADS`, else the cores of the machine), k-points, and room for their
+  matrices in half of the memory that is free (and half of the memory limit of the application, if one is
+  set); the files are written in the order of the list (D-041). `case.vector`, `case.energy`, `case.scf1` and
+  `case.output1` are byte-identical for every number of threads: YBa2Cu3O7 (11 k-points, matrix size 1948)
+  with 1, 2 and 4 threads in 85, 50 and 31 s holding 159, 243 and 467 MiB; GaAs (47 k-points, complex) with 1,
+  3 and 28 threads and with a limit that leaves room for five matrices; in the tests, silicon with five
+  k-points in three settings. The original takes 31 s on YBa2Cu3O7 with two threads, which it uses inside
+  one k-point: the engine needs four threads for that, and a calculation with one k-point gains nothing.
   **Found in the original:** it reuses the Bessel functions of the atom before if the sphere radii agree to
   1e-10, which they do for equal `RMT` even though the radii it uses differ in the last digits (defect D-21,
   effect 1e-15, copied). In the complex version the vectors on file belong to the conjugated problem
@@ -176,7 +197,14 @@ without symmetry, 7 in which the original fails.
   - **Not migrated:** the methods `GAUSS`, `ROOT`, `ALL`; spin polarization and spin-orbit
     coupling; modes `FOR`, `QTL`, `EFG`, `CLM` and the band-selection options; forces; `ISPLIT` 88 and 99 and
     the rotated frames `OCTAH`/`TRIGO`; density matrices, `EECE`, `-almd`, `-qdmft`; `case.output2`, `case.qtl`,
-    `case.help*`; k-points in parallel. The command refuses what it cannot do.
+    `case.help*`. The command refuses what it cannot do.
+  - *Atoms side by side:* at each k-point the inequivalent atoms are worked on by one thread each (D-041);
+    every atom keeps sums of its own, to which its k-points are added in their order. `case.clmval`,
+    `case.scf2` and `case.weight` are byte-identical for every number of threads
+    (`validation/compare_threads.sh`, with `lapw1`: YBa2Cu3O7 with 1, 2, 4, 8 threads, GaAs and Fe4N with 1, 2,
+    5, 28). YBa2Cu3O7 (8 inequivalent atoms): 10.6 s with one thread, 3.4 s with eight, holding 38 and 68 MiB.
+    A cell with one inequivalent atom gains nothing; the density between the spheres (0.8 s of the 10.6) is
+    not parallel.
 - **`mixer`** (`wienx mixer CASE`, crate `wienx-mixing`; no spin polarization). Total density from `case.clmval`
   and `case.clmcor`, symmetrized positions with the block of precise positions in `case.struct`, charges and
   normalization, mixing with the old density, charge distance, total energy from the lines of `case.scf`; writes
@@ -254,7 +282,9 @@ without symmetry, 7 in which the original fails.
     not run to the end. The unchanged `dstart` of WIEN2k gives no fixed result here
     (docs/NUMERICAL_ALGORITHMS.md D-18).
   - **Speed on a larger matrix:** YBa2Cu3O7 (matrix size 1948, 11 k-points, two threads) took 3077 s against
-    1603 s of WIEN2k: `lapw1` 84 s an iteration against 31 s. On Si and GaAs the engine is the faster one.
+    1603 s of WIEN2k: `lapw1` 84 s an iteration against 31 s, when it worked on one k-point after the other
+    (now 50 s with two threads, see `lapw1` above; the cycle was not run again). On Si and GaAs the engine is
+    the faster one.
   - **The same with the default mixer MSR1** (`SCHEME=MSR1 validation/scf_alone.sh`). Si: 10 iterations in both
     runs, `:FER`, `:DEN`, `:SUM`, `:GAP`, `:DIS` and all `:MIX` lines equal as printed in every iteration, `:ENE`
     equal except 1e-8 Ry in one iteration (final −1160.14339288 Ry in both); 62 of 2,042 lines of `case.scf`
@@ -454,6 +484,19 @@ without symmetry, 7 in which the original fails.
     with one k-point), 11 within 10 %; `lapw1` alone at 64 MiB or more (6 runs) 0.93 to 1.25, `lapw2` alone
     (1 run) 1.13. One was over the time allowed (In2O3 with 400 k-points); Fe4N with one k-point is refused
     for the tetrahedron count, as the original `lapw2` refuses it (29.0 states instead of 30.5).
+    **With several k-points at the same time (D-041)** the term of `lapw1` counts the matrices of all k-points
+    it works on together and the term of `lapw2` the eigenvectors of all atoms it works on together; the
+    allowances were fitted again on 108 measurements. Everything was measured again with 2 threads
+    (`THREADS=2`, 3 calculations at a time, cap 2048 MiB): **61 calculations compared, peaks 15 to 1000 MiB,
+    estimate over measurement 0.92 to 1.64, median 1.03, 48 within 10 %**; `lapw1` is now the largest program
+    in 20 of them. 59 are inside the band the script accepts, which is now 0.75 to 1.5 (it was 0.75 to 1.35);
+    the two outside are Fe2P (complex matrices of size 502, peaks 48 and 51 MiB), estimated 1.64 and 1.56 times
+    too high, that is by about 30 MiB: the two k-points did not hold their matrices at the same moment. Nothing
+    was estimated lower than 0.92 of what was measured. `lapw1` alone at 64 MiB or more (13 runs) 1.01 to 1.48,
+    median 1.15; `lapw2` alone at 64 MiB or more (4 runs) 1.02 to 1.24. 11 were left out: Al2O3 (3, old struct
+    format), ferrocene (3, estimated 8 to 19 GiB, above the cap), three longer than 900 s, and the two refusals
+    of the tetrahedron count with one k-point (CoS2, Fe4N). Other thread counts were only spot-checked (FeF2,
+    YBCO7, Cr2O3 with 6 threads and an earlier form of the formula: 1.02 to 1.13).
   - **Limits:** in 41 of the 47 calculations `lapw0` is the largest program, so the whole-calculation figure
     tests mostly its term; the terms of `lapw1` and `lapw2` are tested by the 6 runs alone named above and
     nowhere above 600 MiB. Where these programs hold little, their fixed allowances are off in both
@@ -461,7 +504,8 @@ without symmetry, 7 in which the original fails.
     estimate was up to 1.21. The allowances were fitted to the same structures (other settings), so the
     test is not independent of the fit; no structure outside the examples was measured. Not measured at
     all: calculations estimated above 1.5 GiB (ferrocene: 4 to 12 GiB), three that took longer than the test
-    allows, 5 cases the engine refuses (old struct format, two refusals of the tetrahedron count that the
+    allows, 5 cases the engine refuses (Al2O3, whose struct file has the old format without labels: `init_lapw -b`
+    of WIEN2k stops on it with the same message, "no atoms found"; two refusals of the tetrahedron count that the
     original shares), spin-polarized
     calculations (not migrated). The number of eigenvalues is assumed, within a third on Si and GaAs. The
     figures hold for the engine started as a job is (`MALLOC_MMAP_THRESHOLD_=1048576`): without it the
@@ -542,4 +586,4 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 ## Next milestone
 
 `sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; the six materials of the roadmap
-(Fe needs spin polarization); `lapw1` with k-points in parallel.
+(Fe needs spin polarization).

@@ -315,87 +315,160 @@ pub fn interstitial(
     functional: Functional,
     request: MeshRequest,
 ) -> Result<MeshXc> {
+    let half: Vec<Complex64> = density.coefficients.iter().map(|c| c * 0.5).collect();
+    let mut both = of_spins(system, &density.vectors, &[&half], functional, request)?;
+    Ok(both.swap_remove(0))
+}
+
+/// As [`interstitial`] for the two spin densities of a spin-polarized calculation: spin up, then
+/// spin down. The low-density average is taken for each spin with its own density.
+///
+/// # Errors
+/// Those of [`interstitial`], or if the two densities do not have the same plane waves.
+pub fn interstitial_of_spins(
+    system: &System,
+    up: &Density,
+    down: &Density,
+    functional: Functional,
+    request: MeshRequest,
+) -> Result<[MeshXc; 2]> {
+    if up.vectors != down.vectors {
+        return Err(Error::Invalid(
+            "the two spin densities do not have the same plane waves".into(),
+        ));
+    }
+    let mut both = of_spins(
+        system,
+        &up.vectors,
+        &[&up.coefficients, &down.coefficients],
+        functional,
+        request,
+    )?;
+    let second = both.swap_remove(1);
+    Ok([both.swap_remove(0), second])
+}
+
+/// `XCPOT3` up to the star coefficients, for one spin density that stands for both, or for two.
+fn of_spins(
+    system: &System,
+    vectors: &[[i32; 3]],
+    coefficients: &[&Vec<Complex64>],
+    functional: Functional,
+    request: MeshRequest,
+) -> Result<Vec<MeshXc>> {
     if !available(functional) {
         return Err(Error::Invalid(format!(
             "the functional {functional:?} is not available for crystals yet"
         )));
     }
-    let stars: Vec<Vec<([i32; 3], Complex64)>> = density.vectors.iter().map(|g| stern(*g, system)).collect();
+    let spins = coefficients.len();
+    let stars: Vec<Vec<([i32; 3], Complex64)>> = vectors.iter().map(|g| stern(*g, system)).collect();
     let size = mesh_size(system, &stars, request)?;
-    let half: Vec<Complex64> = density.coefficients.iter().map(|c| c * 0.5).collect();
-    // What is held from here on decides the memory of lapw0: the density as real numbers (it is real; the
+    // What is held from here on decides the memory of lapw0: each spin density as real numbers (it is real; the
     // imaginary parts of the transform are rounding errors that were never used), then two numbers for every
-    // point, then one complex mesh for a transform back: 32 bytes for every point at most.
-    let values: Vec<f64> = {
-        let rho = to_mesh(system, &stars, &half, size)?;
-        rho.values().iter().map(|c| c.re).collect()
-    };
+    // point and spin, then one complex mesh for a transform back: 32 bytes for every point at most without spin
+    // polarization, 48 with it.
+    let mut values: Vec<Vec<f64>> = Vec::with_capacity(spins);
+    for c in coefficients {
+        let rho = to_mesh(system, &stars, c, size)?;
+        values.push(rho.values().iter().map(|c| c.re).collect());
+    }
     let [n1, n2, n3] = size;
     let gradients = functional.uses_gradient();
     let fit = if gradients { Some(stencil(system, size)?) } else { None };
     // neighbours, with the mesh continued periodically
     let wrap = |i: usize, d: i32, n: usize| (i as i64 + i64::from(d)).rem_euclid(n as i64) as usize;
-    // potential and energy density of every point
-    let mut planes: Vec<Vec<[f64; 2]>> = in_parallel(n3, |i3| {
-        let mut plane = Vec::with_capacity(n1 * n2);
+    // potential and energy density of every point, spin after spin
+    let width = 2 * spins;
+    let mut planes: Vec<Vec<f64>> = in_parallel(n3, |i3| {
+        let mut plane = Vec::with_capacity(n1 * n2 * width);
         for i2 in 0..n2 {
             for i1 in 0..n1 {
-                let du0 = values[i1 + n1 * (i2 + n2 * i3)].max(0.0);
-                let mut up = Spin {
-                    density: du0,
-                    ..Spin::default()
-                };
+                let here = i1 + n1 * (i2 + n2 * i3);
+                let mut both = [Spin::default(); 2];
+                for (s, values) in values.iter().enumerate() {
+                    both[s].density = values[here].max(0.0);
+                }
+                if spins == 1 {
+                    both[1] = both[0];
+                }
                 let mut total_dot = 0.0;
                 if let Some(fit) = &fit {
-                    let mut bv = [0.0; 10];
+                    let mut bv = [[0.0; 10]; 2];
                     for (offset, row) in fit.offsets.iter().zip(&fit.rows) {
                         let at =
                             wrap(i1, offset[0], n1) + n1 * (wrap(i2, offset[1], n2) + n2 * wrap(i3, offset[2], n3));
-                        let dup = values[at].max(0.0) - du0;
-                        for (b, t) in bv.iter_mut().zip(row) {
-                            *b += dup * t;
+                        for (s, values) in values.iter().enumerate() {
+                            let d = values[at].max(0.0) - both[s].density;
+                            for (b, t) in bv[s].iter_mut().zip(row) {
+                                *b += d * t;
+                            }
                         }
                     }
-                    up = from_fit(&bv, du0);
-                    let total: [f64; 10] = std::array::from_fn(|i| bv[i] + bv[i]);
+                    if spins == 1 {
+                        bv[1] = bv[0];
+                    }
+                    both[0] = from_fit(&bv[0], both[0].density);
+                    both[1] = if spins == 2 {
+                        from_fit(&bv[1], both[1].density)
+                    } else {
+                        both[0]
+                    };
+                    let total: [f64; 10] = std::array::from_fn(|i| bv[0][i] + bv[1][i]);
                     total_dot = from_fit(&total, 0.0).gradient_dot;
                 }
-                let xc = evaluate(functional, &up, &up, total_dot, CUT_MESH);
-                plane.push([xc.potential[0], xc.energy[0]]);
+                let xc = evaluate(functional, &both[0], &both[1], total_dot, CUT_MESH);
+                for s in 0..spins {
+                    plane.push(xc.potential[s]);
+                    plane.push(xc.energy[s]);
+                }
             }
         }
         plane
     });
-    let mut count = 0usize;
-    let mut sum = 0.0;
-    for (xc, rho) in planes.iter().flatten().zip(&values) {
-        if *rho < RHO_MIN0 && *rho > RHO_MIN1 {
-            count += 1;
-            sum += xc[0];
-        }
-    }
-    let mut low_density_points = 0;
-    let mut window = None;
-    if count > 0 {
-        let average = sum / count as f64;
-        window = Some((count, average));
-        for (xc, rho) in planes.iter_mut().flatten().zip(&values) {
-            if *rho < RHO_MIN0 {
-                xc[0] = average;
-                low_density_points += 1;
+    let mut found = Vec::with_capacity(spins);
+    for (s, values) in values.iter().enumerate() {
+        let mut count = 0usize;
+        let mut sum = 0.0;
+        for (xc, rho) in planes.iter().flat_map(|p| p.chunks_exact(width)).zip(values) {
+            if *rho < RHO_MIN0 && *rho > RHO_MIN1 {
+                count += 1;
+                sum += xc[2 * s];
             }
         }
+        let mut low_density_points = 0;
+        let mut window = None;
+        if count > 0 {
+            let average = sum / count as f64;
+            window = Some((count, average));
+            for (xc, rho) in planes.iter_mut().flat_map(|p| p.chunks_exact_mut(width)).zip(values) {
+                if *rho < RHO_MIN0 {
+                    xc[2 * s] = average;
+                    low_density_points += 1;
+                }
+            }
+        }
+        found.push((low_density_points, window));
     }
     drop(values);
-    let part = |which: usize| planes.iter().flatten().map(move |xc| xc[which]);
-    Ok(MeshXc {
-        size,
-        potential: from_mesh(system, &stars, &density.vectors, part(0), size),
-        energy: from_mesh(system, &stars, &density.vectors, part(1), size),
-        low_density_points,
-        window,
-        stencil: fit.map_or(0, |f| f.offsets.len()),
-    })
+    let part = |which: usize| {
+        planes
+            .iter()
+            .flat_map(|p| p.chunks_exact(width))
+            .map(move |xc| xc[which])
+    };
+    Ok(found
+        .into_iter()
+        .enumerate()
+        .map(|(s, (low_density_points, window))| MeshXc {
+            size,
+            potential: from_mesh(system, &stars, vectors, part(2 * s), size),
+            energy: from_mesh(system, &stars, vectors, part(2 * s + 1), size),
+            low_density_points,
+            window,
+            stencil: fit.as_ref().map_or(0, |f| f.offsets.len()),
+        })
+        .collect())
 }
 
 #[cfg(test)]

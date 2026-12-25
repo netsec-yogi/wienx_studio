@@ -11,7 +11,7 @@ not migrated, a struct file in the old format) or that takes longer than TIMEOUT
 listed and left out.
 
 The script keeps within JOBS x CAP_MIB of memory (defaults 3 and 2048): a calculation whose estimate is above
-CAP_MIB / 1.35 is not started, and every process is watched and ended when it holds more than CAP_MIB (that
+CAP_MIB / 1.5 is not started, and every process is watched and ended when it holds more than CAP_MIB (that
 counts as a failure of the estimate, which had said it would fit). Do not raise them beyond what the machine
 has free: without this, calculations of unknown size have exhausted a machine.
 
@@ -27,7 +27,7 @@ Cases:
 
 Printed: measured and estimated megabytes of the whole calculation, their ratio, which program the estimate
 takes as the largest, and the ratios for lapw1 and lapw2 alone; at the end the ratios of each group. The exit
-status is 1 if an estimate of a whole calculation is outside 0.75 to 1.35 of the measurement. For the
+status is 1 if an estimate of a whole calculation is outside 0.75 to 1.5 of the measurement. For the
 programs alone no limit is set: where they hold a few megabytes, the ratio says little.
 """
 import os, re, shutil, signal, subprocess, sys, threading, time
@@ -37,10 +37,14 @@ here = os.path.dirname(os.path.abspath(__file__))
 wienx = os.environ.get("WIENX_BIN", "wienx")
 work, only = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
 timeout = int(os.environ.get("TIMEOUT", "900"))
-LOW, HIGH = 0.75, 1.35
+# Above the measurement is the safe side: with several k-points at a time lapw1 holds the matrices of all of
+# them only if the moments in which each holds three coincide, and the estimate counts on that.
+LOW, HIGH = 0.75, 1.5
 CAP = int(os.environ.get("CAP_MIB", "2048")) << 20
 # as the job manager starts the engine (wienx-jobs): two threads here, so that several run side by side
-ENV = dict(os.environ, OMP_NUM_THREADS="2", MALLOC_MMAP_THRESHOLD_="1048576")
+# the threads of the engine (THREADS in the environment, default 2): lapw1 works on that many k-points at the
+# same time and the estimate counts on it, so the estimate is asked in the same environment
+ENV = dict(os.environ, OMP_NUM_THREADS=os.environ.get("THREADS", "2"), MALLOC_MMAP_THRESHOLD_="1048576")
 
 
 def cases():
@@ -116,7 +120,7 @@ def run(case):
         return name, group, None, f"initialisation: {first}", False
     if first[0] != 0:
         return name, group, None, last_line(first[3], first[0]), False
-    told = subprocess.run([wienx, "estimate", "case"], cwd=d, capture_output=True, text=True)
+    told = subprocess.run([wienx, "estimate", "case"], cwd=d, env=ENV, capture_output=True, text=True)
     if told.returncode != 0:
         return name, group, None, f"no estimate: {told.stderr.strip()[:90]}", False
     estimated = int(re.search(r"\((\d+) bytes\)", told.stdout).group(1))

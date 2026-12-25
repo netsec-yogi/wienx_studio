@@ -27,7 +27,7 @@ fn main() {
             energy: true,
             components: files::read_mode(&in0).switch == "KXC",
         };
-        let p = potential(&system, &rho, &request)?;
+        let p = potential(&system, &rho, None, &request)?;
         let (i, e) = (p.integrals.expect("asked for"), p.energy.expect("asked for"));
         Ok(format!(
             "ENERGY\n{:e}\n{:e}\n{:e}\n{:e}\n{:e}\n{:e}\n{:e}\n",

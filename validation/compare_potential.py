@@ -8,6 +8,9 @@ sums (:DEN, :INTRV, :EXC, :EBG, :VZERO and the like) may differ by one unit of t
 potential of low-density points, printed with 17 digits, by 1e-9 of its value; in case.r2v, case.vtotal and case.vns everything up to the plane-wave list (the potentials in the spheres as printed,
 with 13 digits) identical, the plane-wave coefficients within TOLERANCE of the largest one (they pass through a
 Fourier transform, see compare_mesh.py). Cases with vacuum are reported separately.
+With +sp the calculation is spin-polarized: the spin densities come from `dstart -up` and `dstart -dn`, and both
+programs write case.vspup, case.vspdn, case.vnsup, case.vnsdn, case.r2v, case.r2vdn, case.vtotal and case.vtotaldn,
+which are compared like their counterparts.
 Further variants here: +kxc asks for the energy components, +bg charges the cell with 0.3 electrons, +scf takes
 the self-consistent density of the reference SCF run (silicon, GaAs) instead of the superposition of atoms.
 """
@@ -23,7 +26,10 @@ ds.CRYSTALS["box_ne"] = ("P", (22.0, 22.0, 22.0, 90, 90, 90), [("Ne", 10, 1.8, 1
 ds.CRYSTALS["layer_al"] = ("P", (5.4, 5.4, 36.0, 90, 90, 90), [("Al", 13, 2.3, 1e-4, [(0, 0, 0)])])
 FILES = ("vcoul", "r2v", "vtotal", "vsp", "vns", "scf0")
 # Lines of case.scf0 whose numbers come from plane-wave coefficients: there the last printed digit may differ by one.
-COUNTS = {"field gradients": 0, "force lines": 0, "cases with low-density average": 0}
+# further files the original opens when it runs spin-polarized
+SPIN_UNITS = [(92, "vtaudn"), (93, "clmcorup"), (94, "clmcordn"), (95, "taucorup"), (96, "taucordn")]
+SPIN_FILES = ("vcoul", "r2v", "r2vdn", "vtotal", "vtotaldn", "vspup", "vspdn", "vnsup", "vnsdn", "scf0")
+COUNTS = {"field gradients": 0, "force lines": 0, "cases with low-density average": 0, "spin-polarized cases whose two potentials differ": 0}
 ROUNDED = (":DEN", ":INTRV", ":EXC", ":EBG", ":VZER", "       ELS_POTENTIAL", " :INFO  :V_xc")
 VACUUM = ("box_ne", "layer_al")
 
@@ -68,6 +74,12 @@ def case(arg):
     else:
         code, out = ds.run([new, "dstart", "a"], d)
         if code: return job, "dstart: " + out.strip()[-200:], None
+        if "sp" in options:
+            # the spin densities of the atoms as lstart polarizes them
+            if not os.path.exists(f"{d}/a.rspup"): return job, "lstart wrote no spin densities", None
+            for spin in ("-up", "-dn"):
+                code, out = ds.run([new, "dstart", "a", spin], d)
+                if code: return job, f"dstart {spin}: " + out.strip()[-200:], None
         in0 = open(f"{d}/a.in0_std").read().splitlines()
     if len(in0) < 3: return job, "in0_std has no line with the FFT mesh", None
     functional = "XC_LDA" if "lda" in options else "XC_PBESOL" if "pbesol" in options else "XC_PBE"
@@ -80,21 +92,27 @@ def case(arg):
     in0[2] = " " + " ".join(mesh)
     ds.put(d, "a.in0", "\n".join(in0) + "\n")
     ds.put(d, "a.inm", f"MSR1  {'0.3' if 'bg' in options else '0.0'}   YES  (BROYD/PRATT, BG charge (-1 for core hole), norm)\n0.20            mixing FACTOR\n")
-    ds.put(d, "lapw0.def", "".join(f"{u:2d},'a.{e}','unknown','formatted',0\n" for u, e in cc.UNITS))
+    sp = "sp" in options
+    names = {"vsp": "vspup", "vns": "vnsup"} if sp else {}
+    files = SPIN_FILES if sp else FILES
+    ds.put(d, "lapw0.def", "".join(f"{u:2d},'a.{names.get(e, e)}','unknown','formatted',0\n" for u, e in cc.UNITS + SPIN_UNITS * sp))
     c1, o1 = ds.run([f"{work}/dump_lapw0/SRC_lapw0/lapw0", "lapw0.def"], d)
     if "LAPW0 END" not in o1: return job, f"original: {o1.strip()[-150:]!r}", None
-    for e in FILES: os.rename(f"{d}/a.{e}", f"{d}/ref.{e}")
+    for e in files: os.rename(f"{d}/a.{e}", f"{d}/ref.{e}")
     r = subprocess.run([new, "lapw0", "a"], cwd=d, capture_output=True, text=True, env=ds.env)
     if r.returncode: return job, f"new: {(r.stderr + r.stdout).strip()[-200:]}", None
-    for e in ("vcoul", "vsp"):
+    for e in ("vcoul", "vspup", "vspdn") if sp else ("vcoul", "vsp"):
         if open(f"{d}/a.{e}", "rb").read() != open(f"{d}/ref.{e}", "rb").read(): return job, f"{e} differs", None
+    if sp:
+        if "       SPINPOLARIZED" not in open(f"{d}/ref.scf0").read(): return job, "the original did not run spin-polarized", None
+        COUNTS["spin-polarized cases whose two potentials differ"] += open(f"{d}/ref.vspup").read() != open(f"{d}/ref.vspdn").read()
     reference = open(f"{d}/ref.scf0").read()
     COUNTS["field gradients"] += reference.count(":EFG"); COUNTS["force lines"] += reference.count(":FHF")
     COUNTS["cases with low-density average"] += ":INFO  :V_xc-up" in reference
     difference = scf_difference(reference, open(f"{d}/a.scf0").read())
     if difference: return job, f"scf0: {difference}", None
     worst = 0.0
-    for e in ("r2v", "vtotal", "vns"):
+    for e in [e for e in files if e.startswith(("r2v", "vtotal", "vns"))]:
         (ha, ka, a), (hb, kb, b) = split(open(f"{d}/ref.{e}").read()), split(open(f"{d}/a.{e}").read())
         if ha != hb: return job, f"{e}: the part in the spheres differs", None
         if ka != kb: return job, f"{e}: the lists of plane waves differ", None
@@ -115,6 +133,9 @@ def main():
     jobs = ["si", "gaas", *[c for c in ds.CRYSTALS if c not in VACUUM], "si+lda", "gaas+lda", "rutile+lda", "tric+lda", "mg_hcp+lda", "si+pbesol",
             "mg_hcp+pbesol", "bi_a7+pbesol", "si+scf", "gaas+scf", "si+scf+kxc", "gaas+scf+lda", "si+kxc", "tric+kxc", "rutile+kxc", "nacl+bg", "tric+bg", "zno_wz+bg", "si+auto", "zno_wz+auto", "u_alpha+auto", "nacl+fac1", "cscl+fac3", "tric+fac1", "bi_a7+fac1+lda",
             *VACUUM, "box_ne+lda", "layer_al+lda"]
+    # spin-polarized: the same crystals with the spin densities of the atoms, some with other functionals and options
+    jobs += [f"{c}+sp" for c in ds.CRYSTALS] + ["rutile+sp+lda", "tric+sp+lda", "mg_hcp+sp+pbesol", "bi_a7+sp+pbesol", "tric+sp+kxc", "rutile+sp+kxc",
+                                               "nacl+sp+bg", "zno_wz+sp+bg", "u_alpha+sp+auto", "cscl+sp+fac3", "box_ne+sp+lda"]
     jobs += [s for members in families.values() for s in members[:1]] + groups[::20]
     jobs = [j for j in jobs if only in j]
     failures = []; good = []; vacuum = []

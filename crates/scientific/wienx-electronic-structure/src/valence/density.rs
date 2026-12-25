@@ -28,7 +28,9 @@ pub struct Spheres {
 
 /// Sums the density inside all spheres.
 ///
-/// `vector` holds `case.vector`, `vsp` the spherical potential `r V` of every atom in Ry.
+/// `vector` holds `case.vector`, `vsp` the spherical potential `r V` of every atom in Ry. At each k-point the
+/// inequivalent atoms are worked on by up to `threads` threads: each atom has sums of its own, to which its
+/// k-points are added in their order, so the result does not depend on the number of threads.
 ///
 /// # Errors
 /// If the files do not fit together or ask for something that is not available.
@@ -43,6 +45,7 @@ pub fn spheres(
     vector: Source,
     complex: bool,
     vsp: &[Vec<f64>],
+    threads: usize,
 ) -> Result<Spheres> {
     let coordinates = input.coordinates.trim();
     if coordinates == "OCTAH" || coordinates == "TRIGO" {
@@ -87,7 +90,7 @@ pub fn spheres(
             }
         }
         let bands = window(&point.energies, weights, input.emin);
-        for (jatom, accumulator) in accumulators.iter_mut().enumerate() {
+        let one = |jatom: usize, accumulator: &mut Accumulator| -> Result<()> {
             let atom = &system.atoms[jatom];
             let sphere = &functions[jatom];
             let orbitals: usize = sphere.orbitals.iter().sum();
@@ -111,6 +114,40 @@ pub fn spheres(
                 accumulator.add(mu, &c, &weights[bands.clone()]);
             }
             accumulator.finish_point(&point.energies[bands.clone()], &weights[bands.clone()]);
+            Ok(())
+        };
+        let workers = threads.min(atoms);
+        if workers < 2 {
+            for (jatom, accumulator) in accumulators.iter_mut().enumerate() {
+                one(jatom, accumulator)?;
+            }
+        } else {
+            // each thread takes the next atom that is free; the first refusal in the order of the atoms counts
+            let queue = std::sync::Mutex::new(accumulators.iter_mut().enumerate());
+            let next = || queue.lock().ok().and_then(|mut q| q.next());
+            let mut refused: Vec<(usize, Error)> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..workers)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            let mut refused = Vec::new();
+                            while let Some((jatom, accumulator)) = next() {
+                                if let Err(e) = one(jatom, accumulator) {
+                                    refused.push((jatom, e));
+                                }
+                            }
+                            refused
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .flat_map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                    .collect()
+            });
+            refused.sort_by_key(|r| r.0);
+            if let Some((_, e)) = refused.into_iter().next() {
+                return Err(e);
+            }
         }
         points += 1;
     }

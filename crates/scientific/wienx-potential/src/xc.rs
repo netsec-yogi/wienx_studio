@@ -7,7 +7,8 @@
 //! mean square of what it leaves at the sphere surface is reported as `sigma` (`:FIT` in the SCF
 //! file of the original).
 //!
-//! Only densities without spin polarization so far.
+//! Without spin polarization each spin carries half of the density; with it the two spin densities are
+//! given (`case.clmup`, `case.clmdn`).
 
 use crate::density::Density;
 use crate::lebedev::{grid, LMAX2X};
@@ -393,6 +394,46 @@ fn rule(luse2: i32, lm: &[(i32, i32)]) -> usize {
 /// # Errors
 /// If the functional is not available, or the LM list of a cubic site is not one of cubic harmonics.
 pub fn spheres(system: &System, density: &Density, functional: Functional, luse2: i32) -> Result<SphereXc> {
+    // each spin carries half of the total
+    let half: Vec<Vec<Vec<f64>>> = density
+        .clm
+        .iter()
+        .map(|atom| atom.iter().map(|f| f.iter().map(|x| x * 0.5).collect()).collect())
+        .collect();
+    let mut both = of_spins(system, &density.lm, &[&half], functional, luse2)?;
+    Ok(both.swap_remove(0))
+}
+
+/// As [`spheres`] for the two spin densities of a spin-polarized calculation (`case.clmup` and
+/// `case.clmdn`): the potential and the energy per electron of spin up, then of spin down.
+///
+/// # Errors
+/// Those of [`spheres`], or if the two densities do not have the same harmonics.
+pub fn spheres_of_spins(
+    system: &System,
+    up: &Density,
+    down: &Density,
+    functional: Functional,
+    luse2: i32,
+) -> Result<[SphereXc; 2]> {
+    if up.lm != down.lm {
+        return Err(Error::Invalid(
+            "the two spin densities do not have the same lattice harmonics".into(),
+        ));
+    }
+    let mut both = of_spins(system, &up.lm, &[&up.clm, &down.clm], functional, luse2)?;
+    let second = both.swap_remove(1);
+    Ok([both.swap_remove(0), second])
+}
+
+/// `XCPOT1` for one spin density that stands for both, or for two.
+fn of_spins(
+    system: &System,
+    harmonics: &[Vec<(i32, i32)>],
+    clm: &[&Vec<Vec<Vec<f64>>>],
+    functional: Functional,
+    luse2: i32,
+) -> Result<Vec<SphereXc>> {
     if !available(functional) {
         return Err(Error::Invalid(format!(
             "the functional {functional:?} is not available for crystals yet"
@@ -401,14 +442,17 @@ pub fn spheres(system: &System, density: &Density, functional: Functional, luse2
     let gradients = functional.uses_gradient();
     let sqfpi = 1.0 / (4.0 * PI).sqrt();
     let wnorm = 4.0 * PI;
-    let mut result = SphereXc {
-        directions: Vec::new(),
-        potential: Vec::new(),
-        energy: Vec::new(),
-        sigma: Vec::new(),
-    };
+    let spins = clm.len();
+    let mut result: Vec<SphereXc> = (0..spins)
+        .map(|_| SphereXc {
+            directions: Vec::new(),
+            potential: Vec::new(),
+            energy: Vec::new(),
+            sigma: Vec::new(),
+        })
+        .collect();
     for (jatom, atom) in system.atoms.iter().enumerate() {
-        let lm = &density.lm[jatom];
+        let lm = &harmonics[jatom];
         if lm.first() != Some(&(0, 0)) {
             return Err(Error::Invalid(format!(
                 "the LM list of atom {} does not start with 0 0",
@@ -439,113 +483,146 @@ pub fn spheres(system: &System, density: &Density, functional: Functional, luse2
                 .map(|y| y.iter().zip(&a.weights).map(|(y, w)| y * w).collect())
                 .collect();
         let r = atom.mesh();
-        // spin-up density: half of the total
-        let clmsp: Vec<Vec<f64>> = density.clm[jatom]
+        // the spin densities of this atom and their radial derivatives
+        let clmsp: Vec<&Vec<Vec<f64>>> = clm.iter().map(|c| &c[jatom]).collect();
+        let radial: Vec<Vec<(Vec<f64>, Vec<f64>)>> = clmsp
             .iter()
-            .map(|f| f.iter().map(|x| x * 0.5).collect())
+            .map(|c| {
+                if gradients {
+                    c.iter().zip(lm).map(|(f, &(l, _))| dfundr(&r, f, l)).collect()
+                } else {
+                    Vec::new()
+                }
+            })
             .collect();
-        let radial: Vec<(Vec<f64>, Vec<f64>)> = if gradients {
-            clmsp.iter().zip(lm).map(|(f, &(l, _))| dfundr(&r, f, l)).collect()
-        } else {
-            Vec::new()
-        };
         let at = |f: &dyn Fn(usize) -> f64| -> Vec<f64> { (0..lm.len()).map(f).collect() };
         let rows = in_parallel(atom.points, |ir| {
             let rp = r[ir];
             let rpp = 1.0 / (r[ir] * r[ir]);
-            let rho = at(&|i| clmsp[i][ir]);
-            let rho_r2 = at(&|i| clmsp[i][ir] * rpp);
-            let (first, second) = if gradients {
-                (at(&|i| radial[i].0[ir]), at(&|i| radial[i].1[ir]))
-            } else {
-                (Vec::new(), Vec::new())
-            };
-            let mut vxcsu = vec![0.0; npt];
-            let mut exu = vec![0.0; npt];
+            // per spin: the harmonics at this radius, the same over r², first and second derivative
+            let here: Vec<[Vec<f64>; 4]> = clmsp
+                .iter()
+                .zip(&radial)
+                .map(|(c, d)| {
+                    let (first, second) = if gradients {
+                        (at(&|i| d[i].0[ir]), at(&|i| d[i].1[ir]))
+                    } else {
+                        (Vec::new(), Vec::new())
+                    };
+                    [at(&|i| c[i][ir]), at(&|i| c[i][ir] * rpp), first, second]
+                })
+                .collect();
+            let mut vxcs = vec![vec![0.0; npt]; spins];
+            let mut exs = vec![vec![0.0; npt]; spins];
             for k in 0..npt {
-                let fu = srolyl(&rho, &members, &a.yy, k, sqfpi) * rpp;
-                let mut up = Spin {
-                    density: fu,
+                let mut f = [0.0; 2];
+                let mut polar = [Polar::default(); 2];
+                for (s, [rho, rho_r2, first, second]) in here.iter().enumerate() {
+                    f[s] = srolyl(rho, &members, &a.yy, k, sqfpi) * rpp;
+                    if gradients {
+                        let [dt, dt2, dp, dp2, dtp] = &a.derivatives;
+                        polar[s] = Polar {
+                            d2r: srolyl(second, &members, &a.yy, k, sqfpi),
+                            dt: srolyl(rho_r2, &members, dt, k, sqfpi),
+                            d2t: srolyl(rho_r2, &members, dt2, k, sqfpi),
+                            dp: srolyl(rho_r2, &members, dp, k, sqfpi),
+                            d2p: srolyl(rho_r2, &members, dp2, k, sqfpi),
+                            dtp: srolyl(rho_r2, &members, dtp, k, sqfpi),
+                            drt: srolyl(first, &members, dt, k, sqfpi),
+                            drp: srolyl(first, &members, dp, k, sqfpi),
+                            dr: srolyl(first, &members, &a.yy, k, sqfpi),
+                        };
+                    }
+                }
+                if spins == 1 {
+                    f[1] = f[0];
+                    polar[1] = polar[0];
+                }
+                let mut both = [0, 1].map(|s| Spin {
+                    density: f[s],
                     ..Spin::default()
-                };
+                });
                 let mut total_dot = 0.0;
                 if gradients {
-                    let [dt, dt2, dp, dp2, dtp] = &a.derivatives;
-                    let u = Polar {
-                        d2r: srolyl(&second, &members, &a.yy, k, sqfpi),
-                        dt: srolyl(&rho_r2, &members, dt, k, sqfpi),
-                        d2t: srolyl(&rho_r2, &members, dt2, k, sqfpi),
-                        dp: srolyl(&rho_r2, &members, dp, k, sqfpi),
-                        d2p: srolyl(&rho_r2, &members, dp2, k, sqfpi),
-                        dtp: srolyl(&rho_r2, &members, dtp, k, sqfpi),
-                        drt: srolyl(&first, &members, dt, k, sqfpi),
-                        drp: srolyl(&first, &members, dp, k, sqfpi),
-                        dr: srolyl(&first, &members, &a.yy, k, sqfpi),
-                    };
-                    // the total is the sum of two equal spins
+                    // the total is the sum of the two spins
+                    let (u, d) = (&polar[0], &polar[1]);
                     let t = Polar {
-                        dr: u.dr + u.dr,
-                        dt: u.dt + u.dt,
-                        dp: u.dp + u.dp,
-                        d2r: u.d2r + u.d2r,
-                        d2t: u.d2t + u.d2t,
-                        d2p: u.d2p + u.d2p,
-                        drt: u.drt + u.drt,
-                        drp: u.drp + u.drp,
-                        dtp: u.dtp + u.dtp,
+                        dr: u.dr + d.dr,
+                        dt: u.dt + d.dt,
+                        dp: u.dp + d.dp,
+                        d2r: u.d2r + d.d2r,
+                        d2t: u.d2t + d.d2t,
+                        d2p: u.d2p + d.d2p,
+                        drt: u.drt + d.drt,
+                        drp: u.drp + d.drp,
+                        dtp: u.dtp + d.dtp,
                     };
                     total_dot = grans(rp, a.sin[k], a.cos[k], &t, 0.0).gradient_dot;
-                    up = grans(rp, a.sin[k], a.cos[k], &u, fu);
+                    both[0] = grans(rp, a.sin[k], a.cos[k], u, f[0]);
+                    both[1] = if spins == 2 {
+                        grans(rp, a.sin[k], a.cos[k], d, f[1])
+                    } else {
+                        both[0]
+                    };
                 }
-                let xc = evaluate(functional, &up, &up, total_dot, CUT_SPHERES);
-                vxcsu[k] = xc.potential[0];
-                exu[k] = xc.energy[0];
-            }
-            let vxcua = ddotk(&yyb[0], &vxcsu);
-            let excua = ddotk(&yyb[0], &exu);
-            for v in &mut vxcsu {
-                *v -= vxcua / sum0;
-            }
-            for e in &mut exu {
-                *e -= excua / sum0;
-            }
-            let mut bbu: Vec<f64> = yyb.iter().map(|y| ddotk(y, &vxcsu)).collect();
-            let mut bbbu: Vec<f64> = yyb.iter().map(|y| ddotk(y, &exu)).collect();
-            bbu[0] += vxcua;
-            bbbu[0] += excua;
-            for v in &mut vxcsu {
-                *v += vxcua / sum0;
-            }
-            let mut sigma = 0.0;
-            for k in 0..npt {
-                let mut test = 0.0;
-                for (b, y) in bbu.iter().zip(&a.yy) {
-                    test += b * y[k];
+                let xc = evaluate(functional, &both[0], &both[1], total_dot, CUT_SPHERES);
+                for s in 0..spins {
+                    vxcs[s][k] = xc.potential[s];
+                    exs[s][k] = xc.energy[s];
                 }
-                let d = vxcsu[k] - test;
-                sigma += a.weights[k] * (d * d);
             }
-            Row {
-                potential: bbu,
-                energy: bbbu,
-                sigma: (sigma / wnorm).sqrt(),
-            }
+            vxcs.iter_mut()
+                .zip(&mut exs)
+                .map(|(vxcsu, exu)| {
+                    let vxcua = ddotk(&yyb[0], vxcsu);
+                    let excua = ddotk(&yyb[0], exu);
+                    for v in vxcsu.iter_mut() {
+                        *v -= vxcua / sum0;
+                    }
+                    for e in exu.iter_mut() {
+                        *e -= excua / sum0;
+                    }
+                    let mut bbu: Vec<f64> = yyb.iter().map(|y| ddotk(y, vxcsu)).collect();
+                    let mut bbbu: Vec<f64> = yyb.iter().map(|y| ddotk(y, exu)).collect();
+                    bbu[0] += vxcua;
+                    bbbu[0] += excua;
+                    for v in vxcsu.iter_mut() {
+                        *v += vxcua / sum0;
+                    }
+                    let mut sigma = 0.0;
+                    for k in 0..npt {
+                        let mut test = 0.0;
+                        for (b, y) in bbu.iter().zip(&a.yy) {
+                            test += b * y[k];
+                        }
+                        let d = vxcsu[k] - test;
+                        sigma += a.weights[k] * (d * d);
+                    }
+                    Row {
+                        potential: bbu,
+                        energy: bbbu,
+                        sigma: (sigma / wnorm).sqrt(),
+                    }
+                })
+                .collect::<Vec<Row>>()
         });
-        // back to the entries of the LM list (`cub_xc_back` for cubic sites)
-        let unfold = |which: &dyn Fn(&Row) -> &Vec<f64>| -> Vec<Vec<f64>> {
-            let mut out = vec![vec![0.0; atom.points]; lm.len()];
-            for (ir, row) in rows.iter().enumerate() {
-                for (i, member) in members.iter().enumerate() {
-                    let b = which(row)[i];
-                    out[member.first][ir] = if member.count == 1 { b } else { b / member.c[0] };
+        for (s, result) in result.iter_mut().enumerate() {
+            // back to the entries of the LM list (`cub_xc_back` for cubic sites)
+            let unfold = |which: &dyn Fn(&Row) -> &Vec<f64>| -> Vec<Vec<f64>> {
+                let mut out = vec![vec![0.0; atom.points]; lm.len()];
+                for (ir, row) in rows.iter().enumerate() {
+                    for (i, member) in members.iter().enumerate() {
+                        let b = which(&row[s])[i];
+                        out[member.first][ir] = if member.count == 1 { b } else { b / member.c[0] };
+                    }
                 }
-            }
-            out
-        };
-        result.directions.push(npt);
-        result.potential.push(unfold(&|row| &row.potential));
-        result.energy.push(unfold(&|row| &row.energy));
-        result.sigma.push(rows.last().map_or(0.0, |row| row.sigma));
+                out
+            };
+            result.directions.push(npt);
+            result.potential.push(unfold(&|row| &row.potential));
+            result.energy.push(unfold(&|row| &row.energy));
+            result.sigma.push(rows.last().map_or(0.0, |row| row[s].sigma));
+        }
     }
     Ok(result)
 }

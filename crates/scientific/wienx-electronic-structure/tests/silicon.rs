@@ -226,9 +226,39 @@ fn complete_run_agrees<T: wienx_electronic_structure::lapw::element::Element>(go
         klist: "GAMMA              0         0         0         1  1.0\n\
                 GENERAL            1         2         3         7  1.0\nEND\n",
         nohns: false,
+        at_once: wienx_electronic_structure::lapw::run::AtOnce::ONE,
     };
     let out = run(&request, T::COMPLEX).expect("lapw1");
     assert_eq!((out.k_points, out.eigenvalues.clone()), (2, vec![15, 17]));
+    // Several k-points at the same time change nothing: with room for all of them, with room for two of five,
+    // and with room for none beyond the one that is always worked on.
+    {
+        use wienx_electronic_structure::lapw::run::AtOnce;
+        let klist = "GAMMA              0         0         0         1  1.0\n\
+                     GENERAL            1         2         3         7  1.0\n\
+                     THIRD              1         1         3         7  1.0\n\
+                     FOURTH             0         2         5         7  1.0\n\
+                     FIFTH              3         3         3         7  1.0\nEND\n";
+        let five = Request { klist, ..request };
+        let one_by_one = run(&five, T::COMPLEX).expect("one by one");
+        assert_eq!(one_by_one.k_points, 5);
+        let largest = (one_by_one.energy.lines())
+            .filter(|l| l.len() > 79 && l[..57].matches('E').count() == 3)
+            .map(|l| l[67..73].trim().parse::<usize>().expect("matrix size"))
+            .max()
+            .expect("k-points");
+        for (threads, matrices) in [(4, 100), (8, 2), (3, 0)] {
+            let at_once = AtOnce {
+                threads,
+                matrix_bytes: matrices * AtOnce::bytes(largest, T::COMPLEX),
+            };
+            let together = run(&Request { at_once, ..five }, T::COMPLEX).expect("together");
+            assert!(
+                together == one_by_one,
+                "{threads} threads, room for {matrices} matrices"
+            );
+        }
+    }
     // Written to a file k-point by k-point, the vectors are the same bytes; and read from the file one k-point
     // at a time, the same k-points as from memory.
     {
