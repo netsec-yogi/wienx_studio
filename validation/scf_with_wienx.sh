@@ -1,9 +1,9 @@
 #!/bin/bash
 # Run a complete SCF cycle of the original WIEN2k twice, from a struct file: once as it is, once with commands of
 # WienX in place of the original programs named, and print the energies of both. Everything else (init_lapw,
-# lapw2, lcore, mixer, the run_lapw script) is the original in ../.reference.
+# lcore, mixer, the run_lapw script) is the original in ../.reference.
 # usage: scf_with_wienx.sh FILE.struct WORKDIR PROGRAMS [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
-#   PROGRAMS: lapw0, lapw1 or lapw0,lapw1   (lapw1 stands for lapw1 and lapw1c)
+#   PROGRAMS: a list of lapw0, lapw1, lapw2 with commas   (lapw1 stands for lapw1 and lapw1c, lapw2 likewise)
 #
 # The original programs depend in their last digits on the number of threads (DECISIONS D-017) and lapw1 leaves
 # sums to BLAS and the eigenvectors to LAPACK (D-021, D-022), so the two runs are compared as numbers, not as
@@ -12,7 +12,7 @@ set -e
 root=$(cd "$(dirname "$0")/../.." && pwd); n=$(basename "$1" .struct); src=$(realpath "$1"); w=$(realpath -m "$2"); programs=$3; t=${4:-1}
 ref=$root/wienx/.reference/wienroot; new=$root/wienx/target/release/wienx
 [ -x "$new" ] || { echo "build first: cargo build --release -p wienx-cli"; exit 2; }
-[ -n "$programs" ] || { echo "name the programs to replace: lapw0, lapw1 or lapw0,lapw1"; exit 2; }
+[ -n "$programs" ] || { echo "name the programs to replace: a list of lapw0, lapw1, lapw2 with commas"; exit 2; }
 # a copy of the program directory in which the programs named are wrappers around the new commands
 alt=$w/wienroot_wienx; rm -rf "$alt"; mkdir -p "$alt"
 for f in "$ref"/*; do ln -s "$f" "$alt/$(basename "$f")"; done
@@ -33,6 +33,7 @@ for p in ${programs//,/ }; do
   case $p in
     lapw0) wrapper lapw0 lapw0 "" output0 ;;
     lapw1) wrapper lapw1 lapw1 "" log1; wrapper lapw1c lapw1 "-c" log1 ;;
+    lapw2) wrapper lapw2 lapw2 "" log2; wrapper lapw2c lapw2 "-c" log2 ;;
     *) echo "cannot replace $p"; exit 2 ;;
   esac
 done

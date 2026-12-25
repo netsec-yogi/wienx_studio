@@ -185,6 +185,20 @@ Second variation in the basis of scalar-relativistic eigenstates, optionally wit
 - The Fermi energy is carried as `EF + 0.5` and printed as that minus 0.5, which need not be the same number in the last digit; `case.weight` and `:FER` hold the result of the two operations.
 - The semicore check stops the program for a band below -2 Ry that is wider than 0.3 Ry unless `iqtlsave` is not 1.
 
+**Valence density as migrated** (`wienx-electronic-structure::valence`, `case.scf2` identical to the original, `case.clmval` within the tolerances of DECISIONS D-023). Details a port must keep:
+
+- `lapw2` has its own `LATGEN` and `ROTDEF`: the test for right angles is 1e-12 here, and of several symmetry operations that map an atom on the first of its kind the last one found is used.
+- The radial functions are recomputed from `case.vsp` with the energies stored in the head of `case.vector`, not read from `case.in1`; `case.in1` only tells which functions are APW+lo, local orbitals or second derivatives (`HDLO`).
+- Its `SPHBES` differs from the one of `lapw1`: the start order of the downward recurrence has no upper limit.
+- Bands are summed from the first one above `EMIN` to the last one with a weight; the band range of the interstitial part is counted again from `case.energy` (states up to `EF + 0.5` Ry, less those inside the window whose weight is below 1e-13) and its bands are added in descending order.
+- The matching coefficients carry `i^l 4π R² / √V` and the phase of the atom's position; the sums over plane waves are DGEMM/ZGEMM in the original, so their last digits are not defined.
+- Partial charges: the l-like charge is split by the symmetry given with `ISPLIT`; the `p` split in `P3SPLT` takes for one of its cross terms only `u` and its energy derivative, without the local-orbital terms; the `f` split has no local-orbital terms at all. Copied.
+- `:EPL` and `:EPH` are mean energies weighted with the partial charges below and above the separation energy; an energy without charge is printed as 10.0, and values are clamped to the width of the field.
+- The total charge of a sphere is the integral of the `L = 0` density by `charge.f`; densities of harmonics with `M ≠ 0` carry a factor √2.
+- Interstitial density: the Fourier mesh is found from the largest plane-wave index of the first k-point only (`kmax + 1`, then the next size with factors 2, 3, 5 that holds twice the range); every band is transformed, its squared modulus weighted and added, the sum transformed back and divided by the number of mesh points and the cell volume; the coefficient of a star is the mean over its members with their phases (real part only in the real version).
+- With exactly 17 lattice harmonics the format of the `LM=` line of `case.scf2` writes one more empty line.
+
+
 ## Mixing (`mixer`)
 
 - Unknowns: plane-wave coefficients, sphere densities and, optionally, atom positions, density matrices and orbital potentials, each scaled to a common metric (`PackValues9.f`).
@@ -258,6 +272,7 @@ Found while migrating programs. These were **reproduced by running the original*
 | D-20 `SRC_lapw0/sphbes.f`, called from `lapw0.F` with `ib_max+1` | For order 1 and an argument above 0.1 the downward recurrence runs one step too far: it writes one element in front of the array and counts `-j₋₁²` in the normalisation | `lapw0` needs order `L_max+1`, so this happens for a sphere whose LM list holds only `0 0`. Measured: `j₀(1.3)` = 0.7574 instead of 0.7412, and the gfortran build aborts with `free(): invalid size`. The Rust code refuses such a list |
 | `SRC_lapw0/ykav.f`, `cart_2_kugel` | The second scaling takes the maximum of `1/max(|x|,|y|)` and `|z|` | None: only the scaling against overflow is affected. Copied as is |
 | D-21 `SRC_lapw1/hamilt.F:413`, `make_alblH.F` | Bessel functions are reused if the sphere radius differs from the previous atom's by less than 1e-10, but the radii are `R0 exp(DX (N-1))` and differ in the last digits for equal `RMT` with different `R0` | Matching coefficients of the later atom are evaluated at the earlier atom's radius: elements of H and S change by about 1e-15 (CsCl with `R0` 1e-5 and 1e-4). With several threads the state is per thread, so the last digits depend on the schedule. Copied as is |
+| D-22 `SRC_lapw2/getfft.F:25-27` | When a member of a star lies outside the Fourier mesh the loop over its members is left (`GOTO 22`) without counting the members that remain, so the values of all later stars are stored at places that are too low by that number, while `fourir` reads them at their proper places | Coefficients of stars after the first one that leaves the mesh are built from values of other stars or from what the array held before. It happens only when `GMAX` reaches beyond twice the plane-wave range of the first k-point, where the density built from the bands is zero up to rounding; the size of the effect was not measured separately. Copied as is, so that the files agree |
 | `SRC_lapw1/inilpw.f:563,576` | 200 Ry is added to the energies of APW+lo for the file headers and subtracted again in place | The energies used afterwards differ from those of `ATPAR` by about 1e-14 Ry. Copied as is |
 | `SRC_lapw1/hamilt.F:811,1166` | The factor `i^l` of the local-orbital part is reset for every atom and turned once after all `l` instead of per `l` | None: it cancels in every product. Copied as is |
 | `SRC_lapw1/hns.F` | Arrays of the local-orbital part keep the values of the atom before | None found. Copied as is |

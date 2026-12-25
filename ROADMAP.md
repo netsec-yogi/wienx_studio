@@ -20,6 +20,6 @@ evidence is in [STATUS.md](STATUS.md).
 
 1. Install the package on a machine with a display and go through the interface by hand.
 2. `lapw0`: Coulomb potential first (compared through `case.vcoul`), then exchange-correlation in the spheres and on the FFT mesh, then the potential files, the energy terms, field gradients and `case.scf0` (all done without spin polarization); spin polarization later.
-3. `lapw2`: Fermi energy and weights (done, identical to the original); then the valence density, validated file by file and inside the SCF cycle.
+3. `lapw2`: Fermi energy and weights (done, identical to the original); valence density (done without spin polarization: 100 cases against the original, and inside the SCF cycle on Si and GaAs).
 4. `lapw1` with k-points in parallel (its eigensolver runs on `faer` kernels and is as fast as the original on one thread).
 5. `mixer` and the SCF driver → first SCF cycle on silicon run by WienX alone, compared iteration by iteration with the reference.

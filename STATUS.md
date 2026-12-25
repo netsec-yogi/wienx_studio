@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX cannot run a DFT calculation on its own: the valence density of `lapw2`, `mixer` and the SCF driver are missing. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX cannot run a DFT calculation on its own: `mixer` and the SCF driver are missing (`lapw0`, `lapw1` and `lapw2` are there for calculations without spin polarization and run in place of the originals inside WIEN2k's SCF cycle). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -129,15 +129,38 @@ tests pass, their full comparisons were not rerun since.
   1e-10, which they do for equal `RMT` even though the radii it uses differ in the last digits (defect D-21,
   effect 1e-15, copied). In the complex version the vectors on file belong to the conjugated problem
   (docs/NUMERICAL_ALGORITHMS.md); a case with inversion symmetry cannot show this, GaAs does.
-- `wienx lapw2 CASE -fermi`: the first part of `lapw2`, as its mode `FERMI`: Fermi energy and the weight of every
-  state by the tetrahedron method with Blöchl's correction, equal weights for degenerate states, gap, ranges and
-  occupation of the bands, the energy that separates semicore from valence states; writes `case.weight` and the
-  first lines of `case.scf2`. Against WIEN2k 24.1 (`validation/compare_fermi.py`): **83 of 83 cases identical
-  byte for byte**, each with ten variants of the input (number of electrons, switches of the method, separation
-  parameters): 3.56 million states with energy and weight at 17 digits, 20,555 lines of `case.scf2`, meshes of up
-  to 198 k-points, insulators and metals. **Not migrated:** the density itself (`case.clmval`, partial charges,
-  the rest of `case.scf2`), the methods `GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`, spin polarization, spin-orbit
-  coupling, `EECE`, `case.output2`. The command refuses what it cannot do.
+- `wienx lapw2 CASE [-c] [-fermi]`: Fermi energy and valence density for calculations without spin polarization.
+  - *Fermi energy and weights* (also alone, with `-fermi` or mode `FERMI`): tetrahedron method with Blöchl's
+    correction, equal weights for degenerate states, gap, ranges and occupation of the bands, the energy that
+    separates semicore from valence states; `case.weight` and the first lines of `case.scf2`. Against WIEN2k 24.1
+    (`validation/compare_fermi.py`): **83 of 83 cases identical byte for byte**, each with ten variants of the
+    input: 3.56 million states with energy and weight at 17 digits, 20,555 lines of `case.scf2`.
+  - *Valence density* (mode `TOT`): lattice and rotations, radial functions with their local orbitals, matching
+    coefficients `A_lm`, `B_lm`, `C_lm` of every band, density of every lattice harmonic in the spheres, partial
+    charges with their decomposition (`ISPLIT` 1 to 8 and 15, p, d and f), the mean energies below and above the
+    separation energy, the field gradient of the valence density (`:VZZ`), the density between the spheres by
+    Fourier transforms and its projection on stars; writes `case.scf2`, `case.weight` and `case.clmval`.
+    Against WIEN2k 24.1 (`validation/compare_alm.py`, original with write statements added, on one thread),
+    **100 of 100 cases** (66 without inversion symmetry; 23 more could not be prepared because `lapw1` refuses
+    them at the small basis used): 273,110 numbers of the setup identical at 17 digits; 17.4 million matching
+    coefficients within 1.2e-16 of the largest of their case; 5.0 million numbers of sphere density and partial
+    charges within 1.1e-15 of the largest of their block; 12.9 million star coefficients of the interstitial
+    density, same stars in the same order, within 4.9e-14 of the largest of their case; the files `case.scf2`
+    and `case.weight` written by the command **byte-identical** to the original's in all 100 cases;
+    `case.clmval` the same lines, its numbers within the tolerances of DECISIONS D-023.
+  - *Inside the SCF cycle of the original* (`validation/scf_with_wienx.sh`, original `lcore`, `mixer` and
+    scripts): with `wienx lapw2` alone on Si, and with `wienx lapw0`, `lapw1` and `lapw2` together on Si and
+    GaAs, both runs take the same number of iterations (10 and 12) and reach the same total energy (Si equal as
+    printed, GaAs within 2e-8 Ry; convergence criterion 1e-6 Ry). The cycles take 68 s instead of 108 s (Si) and
+    120 s instead of 179 s (GaAs) on one thread.
+  - **Found in the original:** when a member of a star lies outside the Fourier mesh, `getfft` leaves out the
+    rest of that star and the values of the following stars move up; copied, it concerns the highest stars only
+    (docs/NUMERICAL_ALGORITHMS.md). With exactly 17 lattice harmonics the format of the `LM=` line adds an empty
+    line to `case.scf2`; copied.
+  - **Not migrated:** the methods `GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`; spin polarization and spin-orbit
+    coupling; modes `FOR`, `QTL`, `EFG`, `CLM` and the band-selection options; forces; `ISPLIT` 88 and 99 and
+    the rotated frames `OCTAH`/`TRIGO`; density matrices, `EECE`, `-almd`, `-qdmft`; `case.output2`, `case.qtl`,
+    `case.help*`; k-points in parallel. The command refuses what it cannot do.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -149,6 +172,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`lapw2` after the Fermi energy: atomic part, matching coefficients, partial charges and valence density in the
-spheres, density between them (`case.clmval`, the rest of `case.scf2`), validated like `lapw1` and then run in
-place of the original inside the SCF cycle. Then `mixer` and the SCF driver. `lapw1` with k-points in parallel.
+`mixer` (the last program of the cycle that is still the original, with `lcore` already done), then the SCF driver:
+first SCF cycle on silicon run by WienX alone, compared iteration by iteration with the reference. `lapw1` with k-points in parallel.

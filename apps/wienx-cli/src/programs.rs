@@ -664,7 +664,7 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
 /// `lapw2`: so far the part that ends with the Fermi energy and the weights of the states (`-fermi`, the mode
 /// `FERMI` of the original). `-c` reads `CASE.in2c`.
 pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
-    use wienx_electronic_structure::valence::{bands, fermi, input, tetrahedron};
+    use wienx_electronic_structure::valence::{bands, fermi, input, output::Linearization, run, tetrahedron};
     let mut flags = Flags(options.to_vec());
     let complex = flags.switch("-c");
     let only_fermi = flags.switch("-fermi");
@@ -679,18 +679,7 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     let atoms = structure.sites.len();
     let extension = if complex { "in2c" } else { "in2" };
     let input = in_file(case, extension, input::read(&read(case, extension)?, atoms))?;
-    if !only_fermi && input.mode != "FERMI" {
-        return Err(Error::Invalid(format!(
-            "the valence density (mode {} of {case}.{extension}) is not available yet; -fermi gives the Fermi energy and the weights",
-            input.mode
-        )));
-    }
-    let bands = bands::read(&read(case, "energy")?, atoms)?;
-    let tetrahedra = tetrahedron::read(&read(case, "kgen")?, bands.points())?;
-    let out = fermi::occupation(&input, &bands, &tetrahedra)?;
-    write(case, "scf2", &out.scf)?;
-    write(case, "weight", &out.weight_file)?;
-    match out.gap {
+    let report = |out: &fermi::Occupation| match out.gap {
         Some(gap) => println!(
             "lapw2: Fermi energy {:.10} Ry, {} occupied bands, gap {gap:.6} Ry",
             out.fermi, out.occupied_bands
@@ -699,6 +688,51 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
             "lapw2: Fermi energy {:.10} Ry, {} bands occupied at least in part, metal",
             out.fermi, out.occupied_bands
         ),
+    };
+    if only_fermi || input.mode == "FERMI" {
+        let bands = bands::read(&read(case, "energy")?, atoms)?;
+        let tetrahedra = tetrahedron::read(&read(case, "kgen")?, bands.points())?;
+        let out = fermi::occupation(&input, &bands, &tetrahedra)?;
+        write(case, "scf2", &out.scf)?;
+        write(case, "weight", &out.weight_file)?;
+        report(&out);
+        return Ok(true);
+    }
+    let vector = std::fs::read(format!("{case}.vector")).map_err(|e| Error::Invalid(format!("{case}.vector: {e}")))?;
+    let (in1, energy, kgen, vsp) = (
+        read(case, if complex { "in1c" } else { "in1" })?,
+        read(case, "energy")?,
+        read(case, "kgen")?,
+        read(case, "vsp")?,
+    );
+    let files = run::Files {
+        in1: &in1,
+        energy: &energy,
+        kgen: &kgen,
+        vsp: &vsp,
+        vector: &vector,
+        complex,
+    };
+    let out = run::total(&structure, &input, &files)?;
+    write(case, "scf2", &out.scf)?;
+    write(case, "weight", &out.occupation.weight_file)?;
+    write(case, "clmval", &out.density)?;
+    report(&out.occupation);
+    println!(
+        "lapw2: {:.6} valence electrons, sum of eigenvalues {:.9} Ry, charge in the spheres {}",
+        out.electrons,
+        out.eigenvalue_sum,
+        out.charges
+            .iter()
+            .map(|c| format!("{c:.4}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    if out.linearization == Linearization::Ghostbands && input.qtl_check >= 0 {
+        return Err(Error::Invalid(format!(
+            "QTL-B = {:.2}: the energy derivative carries too much charge in one band (ghost bands?); see {case}.scf2",
+            out.derivative_share
+        )));
     }
     Ok(true)
 }

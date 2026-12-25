@@ -1,0 +1,129 @@
+//! The valence density of `lapw2`: the loop over k-points, bands and atoms.
+
+use super::atomic::{self, Basis, Sphere};
+use super::charge::{harmonics, Accumulator, SphereCharge};
+use super::fermi::Occupation;
+use super::input::Input;
+use super::lattice::Geometry;
+use super::matching::{coefficients, window, Bessel};
+use super::vector::Reader;
+use wienx_core::{Error, Result};
+use wienx_crystal::Structure;
+use wienx_potential::System;
+
+/// The density inside the spheres and the sums over the occupied states.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spheres {
+    /// Radial functions per inequivalent atom.
+    pub functions: Vec<Sphere>,
+    /// Density and charges per inequivalent atom.
+    pub charges: Vec<SphereCharge>,
+    /// Sum of the eigenvalues times their weights (`:SUM`), Ry.
+    pub eigenvalue_sum: f64,
+    /// Sum of the weights: the number of valence electrons in the cell (`:CHA`).
+    pub electrons: f64,
+    /// Number of k-points in `case.vector`.
+    pub points: usize,
+}
+
+/// Sums the density inside all spheres.
+///
+/// `vector` holds `case.vector`, `vsp` the spherical potential `r V` of every atom in Ry.
+///
+/// # Errors
+/// If the files do not fit together or ask for something that is not available.
+#[allow(clippy::too_many_arguments)]
+pub fn spheres(
+    structure: &Structure,
+    system: &System,
+    geometry: &Geometry,
+    basis: &Basis,
+    input: &Input,
+    occupation: &Occupation,
+    vector: &[u8],
+    complex: bool,
+    vsp: &[Vec<f64>],
+) -> Result<Spheres> {
+    let coordinates = input.coordinates.trim();
+    if coordinates == "OCTAH" || coordinates == "TRIGO" {
+        return Err(Error::Invalid(format!(
+            "case.in2: the coordinate system {coordinates} for the d charges is not available"
+        )));
+    }
+    let atoms = system.atoms.len();
+    let relativistic = !structure.mode.starts_with("NREL");
+    let (mut reader, energies) = Reader::new(vector, atoms, complex)?;
+    let functions = (0..atoms)
+        .map(|jatom| atomic::sphere(&system.atoms, jatom, basis, &energies, relativistic, &vsp[jatom]))
+        .collect::<Result<Vec<_>>>()?;
+    let mut accumulators = Vec::with_capacity(atoms);
+    for (jatom, sphere) in functions.iter().enumerate() {
+        let lm = harmonics(input.lm.get(jatom).map_or("", String::as_str))?;
+        accumulators.push(Accumulator::new(
+            sphere,
+            basis.lmax,
+            system.atoms[jatom].multiplicity,
+            structure.sites[jatom].isplit,
+            lm,
+            relativistic,
+            occupation.separation,
+        )?);
+    }
+    let (mut eigenvalue_sum, mut electrons, mut points) = (0.0, 0.0f64, 0);
+    while let Some(point) = reader.next_point()? {
+        let ne = point.energies.len();
+        let row = occupation.weights.get(points * occupation.width..).unwrap_or(&[]);
+        if row.len() < ne || occupation.width < ne {
+            return Err(Error::Invalid(format!(
+                "case.vector has more k-points or states than case.energy (k-point {})",
+                points + 1
+            )));
+        }
+        let weights = &row[..ne];
+        for (e, w) in point.energies.iter().zip(weights) {
+            if *e >= input.emin && w.abs() > 1.0e-13 {
+                eigenvalue_sum += e * w * 1.0 * 1.0;
+                electrons += w * 1.0 * 1.0;
+            }
+        }
+        let bands = window(&point.energies, weights, input.emin);
+        for (jatom, accumulator) in accumulators.iter_mut().enumerate() {
+            let atom = &system.atoms[jatom];
+            let sphere = &functions[jatom];
+            let orbitals: usize = sphere.orbitals.iter().sum();
+            let waves =
+                point.indices.len().checked_sub(orbitals).ok_or_else(|| {
+                    Error::Invalid("case.vector has fewer basis functions than local orbitals".into())
+                })?;
+            let bessel = Bessel::new(geometry, &point, waves, atom.rmt)?;
+            for mu in 0..atom.multiplicity {
+                let c = coefficients(
+                    geometry,
+                    system,
+                    jatom,
+                    atom.first + mu,
+                    sphere,
+                    basis.lmax,
+                    &point,
+                    &bessel,
+                    bands.clone(),
+                );
+                accumulator.add(mu, &c, &weights[bands.clone()]);
+            }
+            accumulator.finish_point(&point.energies[bands.clone()], &weights[bands.clone()]);
+        }
+        points += 1;
+    }
+    let charges = accumulators
+        .into_iter()
+        .zip(&system.atoms)
+        .map(|(a, atom)| a.finish(atom.dx))
+        .collect();
+    Ok(Spheres {
+        functions,
+        charges,
+        eigenvalue_sum,
+        electrons,
+        points,
+    })
+}

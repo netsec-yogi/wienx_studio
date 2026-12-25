@@ -7,7 +7,16 @@
 // The loops keep the index form of the formulas they implement.
 #![allow(clippy::needless_range_loop)]
 
+pub mod atomic;
 pub mod bands;
+pub mod charge;
+pub mod density;
 pub mod fermi;
 pub mod input;
+pub mod interstitial;
+pub mod lattice;
+pub mod matching;
+pub mod output;
+pub mod run;
 pub mod tetrahedron;
+pub mod vector;

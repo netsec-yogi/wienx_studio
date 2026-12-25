@@ -14,6 +14,19 @@ use wienx_core::{Error, Result};
 /// If `n < 2` or `x < 0` (the original prints a message and leaves the values undefined), or if `x > 15` asks for
 /// a downward recursion longer than the original allows.
 pub fn sphbes(n: usize, x: f64, fj: &mut [f64]) -> Result<()> {
+    bessel(n, x, fj, true)
+}
+
+/// `SPHBES` of `lapw2`: the same recursion without a limit on the order it starts from, so that every
+/// argument is allowed.
+///
+/// # Errors
+/// If `n < 2` or `x < 0`.
+pub fn sphbes_unlimited(n: usize, x: f64, fj: &mut [f64]) -> Result<()> {
+    bessel(n, x, fj, false)
+}
+
+fn bessel(n: usize, x: f64, fj: &mut [f64], limited: bool) -> Result<()> {
     if n < 2 || x < 0.0 {
         return Err(Error::Invalid(format!(
             "spherical Bessel functions up to order {n} of {x} are not available"
@@ -45,7 +58,7 @@ pub fn sphbes(n: usize, x: f64, fj: &mut [f64]) -> Result<()> {
     }
     let mut ns = (nf + 5.0 + x * cufac) as i64;
     ns = (ns as f64 + 15.0 / (1.0 + x.sqrt())) as i64;
-    if ns + 2 > 100 {
+    if limited && ns + 2 > 100 {
         if x > 15.0 {
             return Err(Error::Invalid(format!(
                 "spherical Bessel functions of {x}: the recursion would start at order {ns} (SPHBES)"

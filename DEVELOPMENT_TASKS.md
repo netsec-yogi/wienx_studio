@@ -42,9 +42,9 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | `lapw0`: spin polarization (`clmup`/`clmdn`, `vspdn`/`vnsdn`), Wu-Cohen, `case.output0` | `lapw1`/`lapw2` to make use of it |
 | `lapw1` speed: k-points in parallel (the diagonalization itself is as fast as the original on one thread since the `faer` kernels, D-022) | – |
 | `lapw1`: spin polarization, `-band`, iterative diagonalization, orbital potentials, meta-GGA, `NVEC` doubling, timing lines of `case.output1` | – |
-| `lapw2` (stage 1, Fermi energy and weights, is done): stage 2: lattice, rotations, atomic part (`atpar`, `abc`) and matching coefficients; stage 3: density in the spheres and partial charges; stage 4: interstitial density (`fourir`), `case.clmval`, the rest of `case.scf2` | – |
-| `lapw2`: the other integration methods (`GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`), spin polarization | – |
-| `mixer`, SCF driver | `lapw2` |
+| `lapw2` speed: k-points in parallel; the sums over plane waves use complex arithmetic also in the real version; one FFT plan per run | – |
+| `lapw2`: the other integration methods (`GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`), spin polarization, forces (`FOR`), modes `QTL` and `EFG`, `case.output2`, `ISPLIT` 88/99, `OCTAH`/`TRIGO`, density matrices | – |
+| `mixer`, SCF driver | – (`lapw0`, `lapw1`, `lapw2`, `lcore` are done without spin polarization) |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
 | Job manager, checkpoints, HDF5 results | SCF driver |

@@ -1,0 +1,169 @@
+//! `lapw2` from its input files to its output files.
+
+use super::atomic::Basis;
+use super::fermi::{self, Occupation};
+use super::input::Input;
+use super::interstitial::{self, Stars};
+use super::lattice::Geometry;
+use super::output::{self, Linearization};
+use super::{bands, density, tetrahedron};
+use crate::lapw;
+use wienx_core::radial_file::read_spherical;
+use wienx_core::{Error, Result};
+use wienx_crystal::Structure;
+use wienx_potential::System;
+
+/// The contents of the input files of `lapw2`.
+#[derive(Debug, Clone, Copy)]
+pub struct Files<'a> {
+    /// `case.in1` or `case.in1c`.
+    pub in1: &'a str,
+    /// `case.energy`.
+    pub energy: &'a str,
+    /// `case.kgen`.
+    pub kgen: &'a str,
+    /// `case.vsp`.
+    pub vsp: &'a str,
+    /// `case.vector`.
+    pub vector: &'a [u8],
+    /// True if `lapw1c` wrote the vectors (no inversion symmetry).
+    pub complex: bool,
+}
+
+/// What `lapw2` writes.
+#[derive(Debug, Clone)]
+pub struct Output {
+    /// Fermi energy, weights and the lines about the bands.
+    pub occupation: Occupation,
+    /// `case.scf2`.
+    pub scf: String,
+    /// `case.clmval`.
+    pub density: String,
+    /// Number of valence electrons found (`:CHA`).
+    pub electrons: f64,
+    /// Sum of eigenvalues (`:SUM`), Ry.
+    pub eigenvalue_sum: f64,
+    /// Charge inside each sphere.
+    pub charges: Vec<f64>,
+    /// The verdict on the share of the energy derivative in the charge of any band (`QTL-B`). With
+    /// [`Linearization::Ghostbands`] the original ends with an error after it has written its files, unless
+    /// `case.in2` has a negative switch after the separation energies.
+    pub linearization: Linearization,
+    /// That share in percent.
+    pub derivative_share: f64,
+}
+
+/// The valence density of mode `TOT`.
+///
+/// # Errors
+/// If a file cannot be read, the files do not fit together, or `case.in2` asks for something that is not
+/// available.
+pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<Output> {
+    if input.mode != "TOT" {
+        return Err(Error::Invalid(format!(
+            "case.in2: mode {} is not available, only TOT and FERMI",
+            input.mode
+        )));
+    }
+    if !input.selection.trim().is_empty() {
+        return Err(Error::Invalid(format!(
+            "case.in2: the selection {} is not available",
+            input.selection.trim()
+        )));
+    }
+    let system = System::new(structure)?;
+    let atoms = system.atoms.len();
+    let points: Vec<usize> = system.atoms.iter().map(|a| a.points).collect();
+    let band_list = bands::read(files.energy, atoms)?;
+    let tetrahedra = tetrahedron::read(files.kgen, band_list.points())?;
+    let occupation = fermi::occupation(input, &band_list, &tetrahedra)?;
+    let basis = Basis::new(&lapw::input::read(files.in1, atoms)?)?;
+    let (_, vsp) = read_spherical(files.vsp, &points)?;
+    let geometry = Geometry::new(structure, &system)?;
+    let spheres = density::spheres(
+        structure,
+        &system,
+        &geometry,
+        &basis,
+        input,
+        &occupation,
+        files.vector,
+        files.complex,
+        &vsp,
+    )?;
+
+    let mut scf = occupation.scf.clone();
+    if basis.truncated {
+        // The original writes this before the lines of the Fermi energy; the place does not matter to readers
+        // of the file, which look for the labels.
+        scf.insert_str(
+            0,
+            &format!(
+                ":WARN    LMAX2 too small in lapw2 as compared to lapw1. Recompile with larger LMAX2 in module.F. LMAX2N truncated to{:3}\n",
+                basis.lmax
+            ),
+        );
+    }
+    let mut share = (0.0, 0.0, 0, 0);
+    for (jatom, c) in spheres.charges.iter().enumerate() {
+        scf.push_str(&output::atom(
+            jatom + 1,
+            &structure.sites[jatom],
+            &system.atoms[jatom],
+            c,
+        ));
+        if c.derivative_share.0 > share.0 {
+            share = (
+                c.derivative_share.0,
+                c.derivative_share.1,
+                jatom + 1,
+                c.derivative_share.2,
+            );
+        }
+    }
+    let (text, linearization) = output::summary(spheres.electrons, spheres.eigenvalue_sum, share);
+    scf.push_str(&text);
+    if linearization != Linearization::Good {
+        scf.push_str(&output::warning(share));
+    }
+
+    // The iteration number of the potential, columns 50 to 52 of its first line.
+    let iteration = files
+        .vsp
+        .lines()
+        .next()
+        .and_then(|l| l.get(49..l.len().min(52)))
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0);
+    let mut text = output::density_head(iteration);
+    for (jatom, c) in spheres.charges.iter().enumerate() {
+        text.push_str(&output::density(jatom + 1, c));
+    }
+    let gmax = input
+        .gmax
+        .ok_or_else(|| Error::Invalid("case.in2 has no line with GMAX".into()))?;
+    let stars = Stars::new(structure, &geometry, gmax, files.complex)?;
+    let orbitals: usize = spheres.functions.first().map_or(0, |s| s.orbitals.iter().sum());
+    let coefficients = interstitial::density(
+        &geometry,
+        &stars,
+        files.vector,
+        atoms,
+        files.complex,
+        orbitals,
+        &band_list,
+        &occupation,
+        input.emin,
+    )?;
+    text.push_str(&interstitial::text(&stars, &coefficients));
+    Ok(Output {
+        scf,
+        density: text,
+        electrons: spheres.electrons,
+        eigenvalue_sum: spheres.eigenvalue_sum,
+        charges: spheres.charges.iter().map(|c| c.total).collect(),
+        linearization,
+        derivative_share: share.0,
+        occupation,
+    })
+}

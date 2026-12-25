@@ -16,6 +16,8 @@ wienx-math.workspace = true
 wienx-potential.workspace = true
 wienx-linear-algebra.workspace = true
 wienx-faer.workspace = true
+wienx-fft.workspace = true
+wienx-density.workspace = true
 num-complex.workspace = true
 
 [dev-dependencies]
