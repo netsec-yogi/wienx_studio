@@ -227,9 +227,10 @@ pub fn memory_with(case: &str, shared: lapw::run::AtOnce) -> Result<Estimate> {
     let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
     let spin_polarized = filled("clmup") && filled("clmdn");
     let spins = if spin_polarized { 2.0 } else { 1.0 };
-    // 40 bytes a point are counted; 2 more and the megabytes were measured. With two spins 24 to 27 bytes a
-    // point more were measured (six structures, meshes of 0.5 to 3 million points).
-    let lapw0 = 6.0 * MIB + (if spin_polarized { 68.0 } else { 42.0 }) * points + 32.0 * radial * spins;
+    // 40 bytes a point are counted; 2 more and the megabytes were measured. With two spins the energy integral
+    // holds the step function, the sum over the spins, one density and one product: 56 bytes a point counted
+    // and measured (bcc Fe, 13.8 million points), with the same margin 60.
+    let lapw0 = 6.0 * MIB + (if spin_polarized { 60.0 } else { 42.0 }) * points + 32.0 * radial * spins;
     // three matrices while the array of both is copied, then two and the eigenvectors: as the solver found
     // them (real), with their phases, transformed back, and as they are written
     let matrices = (3.0 * width * n * n).max(2.0 * width * n * n + (8.0 + 2.0 * width) * n * eigenvalues);

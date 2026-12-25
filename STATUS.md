@@ -105,8 +105,10 @@ without symmetry, 7 in which the original fails.
   plane waves differ from those of the total are refused (the original reads them without a check). Against the
   original on 24 spin-polarized cases (PBE, LDA, PBEsol, `KXC`, charged cells, vacuum; table in
   SCIENTIFIC_VALIDATION): `vspup`, `vspdn` byte-identical, the rest to rounding as without spin; the 76 cases
-  without spin polarization unchanged. The memory estimate counts 68 bytes a mesh point with two spins (42 without): measured on six
-  cases, the second spin costs 24 to 27 bytes a point.
+  without spin polarization unchanged. With two spins `lapw0` holds 56 bytes a mesh point (40 without): the largest part is
+  the energy integral, which keeps the step function, the sum over the spins, one spin density and one
+  product on the mesh. It held both spin densities there before (64 bytes; FeCl2 with a mesh of 240³ points:
+  854 MiB then, 749 MiB now, all files unchanged byte for byte). The memory estimate counts 60 (42 without).
   **Not migrated:** functionals other than LDA, PBE and PBEsol, `EECE`/`HYBR`, electric and external magnetic
   fields (`case.vorbup` with mode 3), stress, the test switches of `LDMTest`, `case.output0`, MPI. `wienx lapw0`
   refuses these inputs.

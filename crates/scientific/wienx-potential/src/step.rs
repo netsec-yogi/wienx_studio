@@ -235,17 +235,33 @@ pub fn integrals(
     let size = step.size();
     let scale = 1.0 / (size[0] * size[1] * size[2]) as f64;
     let stars: Vec<Vec<([i32; 3], Complex64)>> = vectors.iter().map(|g| stern(*g, system)).collect();
-    // of the densities on the mesh only the real parts are used
-    let mut rho: Vec<Vec<f64>> = Vec::with_capacity(spins.len());
-    for c in spins {
+    // of a density on the mesh only the real parts are used
+    let on_mesh = |c: &[Complex64]| -> Result<Vec<f64>> {
         let mut grid = place(&stars, c, size)?;
         Fast.transform(&mut grid, Direction::Forward);
-        rho.push(grid.values().iter().map(|r| r.re).collect());
-    }
+        Ok(grid.values().iter().map(|r| r.re).collect())
+    };
+    // Without spin polarization the one density is kept for all products. With it the density of a spin is
+    // made when its product is: the mesh then holds the step function, the sum, one density and one product
+    // (56 bytes a point) and not both densities (64); the numbers are the same, and for the one product of a
+    // usual run so is the count of transforms.
+    let kept = if spins.len() == 1 {
+        Some(on_mesh(spins[0])?)
+    } else {
+        None
+    };
     // density of one spin times its potential, summed over both spins, as mesh coefficients
     let product = |coefficients: &dyn Fn(&Potentials) -> Vec<Complex64>| -> Result<Grid> {
         let mut sum: Option<Grid> = None;
-        for (rho, p) in rho.iter().zip(potentials) {
+        for (c, p) in spins.iter().zip(potentials) {
+            let made;
+            let rho: &[f64] = match &kept {
+                Some(rho) => rho,
+                None => {
+                    made = on_mesh(c)?;
+                    &made
+                }
+            };
             let mut u = place(&stars, &coefficients(p), size)?;
             Fast.transform(&mut u, Direction::Forward);
             for (u, r) in u.values_mut().iter_mut().zip(rho) {
@@ -263,7 +279,7 @@ pub fn integrals(
             }
         }
         let mut u = sum.ok_or_else(|| Error::Invalid("no spin density was given".into()))?;
-        if rho.len() == 1 {
+        if spins.len() == 1 {
             for u in u.values_mut() {
                 *u = *u + *u;
             }
