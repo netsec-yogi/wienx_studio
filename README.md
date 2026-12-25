@@ -68,6 +68,7 @@ wienx lstart CASE -xc PBE -ecut -6   # x lstart
 wienx lcore CASE [-up|-dn]       # x lcore
 wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
 wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEsol); spin-polarized if CASE.clmup/clmdn exist
+# spin-polarized: wienx lapw1 CASE -up, -dn and wienx lapw2 CASE -up, -dn as x lapw1/lapw2 -up/-dn (no mixer yet)
 wienx coulomb CASE                                     # only the Coulomb part of lapw0: writes CASE.vcoul
 wienx lapw1 CASE [-c] [-nohns]                         # x lapw1 [-c] without spin polarization: energy, vector, scf1, nsh
 wienx lapw2 CASE -fermi [-c]                           # x lapw2 -fermi (TETRA, TEMP, TEMPS): weight, first part of scf2
@@ -90,6 +91,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/compare_fermi.py WORKDIR [FILTER]` | Compares the Fermi energy and the weights of `wienx lapw2 -fermi` with the original lapw2 in its mode FERMI, byte for byte, over many structures and variants of the input |
 | `validation/compare_threads.sh CASEDIR WORKDIR [THREADS...]` | Runs `wienx lapw1` and `wienx lapw2` on the files of a calculation with one thread and with several, and compares every file they write byte for byte |
 | `validation/scf_with_wienx.sh FILE.struct WORKDIR lapw0,lapw1` | Runs a full SCF of the original twice, once with the named programs replaced by WienX commands, and compares every iteration |
+| `validation/compare_spin.py WORKDIR` | `wienx lapw2 -up/-dn` against the original on spin-polarized cases (potentials and eigenvectors from WienX) |
 | `validation/scf_with_lapw0.sh FILE.struct WORKDIR` | Runs a full SCF of the original twice, once with `wienx lapw0` in place of its `lapw0`, and compares the energies of every iteration |
 | `validation/compare_init.py WORKDIR` | Compares `wienx init` with `init_lapw -b` in all files it writes, over 162 structures and nine sets of options; with `SETRMT=1` after `setrmt`, with `SGROUP=1` after writing each structure atom by atom and running `sgroup` and `setrmt` (the way of a calculation from the structure of a project) |
 | `validation/build_sgroup_reference.sh`, `validation/compare_sgroup.py WORKDIR [FILTER]` | Builds the original `sgroup` without optimisation and compares `wienx sgroup` with it on about 5400 struct files, among them three for each of the 230 space groups; `TOL=0.001` in the environment sets another tolerance on both sides |

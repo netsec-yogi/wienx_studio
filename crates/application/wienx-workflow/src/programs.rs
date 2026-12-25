@@ -744,31 +744,40 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let complex = flags.switch("-c");
     let nohns = flags.switch("-nohns");
+    // The potential of one spin and the files named after it, as `x lapw1 -up` and `-dn` name them.
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
     flags.finish()?;
-    for (extension, what) in [
-        ("vspup", "spin polarization"),
-        ("vorbup", "orbital potentials"),
-        ("vtau", "meta-GGA potentials"),
-    ] {
-        let path = format!("{case}.{extension}");
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+    let there = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
+    for (extension, what) in [("vorbup", "orbital potentials"), ("vtau", "meta-GGA potentials")] {
+        if there(extension) {
             return Err(Error::Invalid(format!(
-                "{path} exists: {what} is not available in lapw1 yet"
+                "{case}.{extension} exists: {what} is not available in lapw1 yet"
             )));
         }
     }
+    if spin.is_empty() && !there("vsp") && there("vspup") {
+        return Err(Error::Invalid(format!(
+            "{case}.vsp is not there but {case}.vspup is: the calculation is spin-polarized, give -up or -dn"
+        )));
+    }
+    let name = |extension: &str| format!("{extension}{spin}");
     let structure = load(&format!("{case}.struct"))?;
     let in1 = read(case, if complex { "in1c" } else { "in1" })?;
-    let vns_path = format!("{case}.vns");
+    let vns_path = format!("{case}.{}", name("vns"));
     let vns = if Path::new(&vns_path).exists() {
-        read(case, "vns")?
+        read(case, &name("vns"))?
     } else {
         String::new()
     };
     let request = run::Request {
         structure: &structure,
         in1: &in1,
-        vsp: &read(case, "vsp")?,
+        vsp: &read(case, &name("vsp"))?,
         vns: &vns,
         klist: &read(case, "klist")?,
         nohns,
@@ -776,7 +785,7 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
     };
     // The eigenvectors go to the file k-point by k-point: in memory they would be the largest thing lapw1
     // holds when there are many k-points.
-    let vector_path = format!("{case}.vector");
+    let vector_path = format!("{case}.{}", name("vector"));
     let named = |e: std::io::Error| {
         Error::Io(std::io::Error::new(
             e.kind(),
@@ -787,10 +796,10 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
     let out = run::run_into(&request, complex, &mut vector)?;
     std::io::Write::flush(&mut vector).map_err(named)?;
     drop(vector);
-    write(case, "output1", &out.output)?;
-    write(case, "scf1", &out.scf)?;
-    write(case, "energy", &out.energy)?;
-    wienx_core::files::write(format!("{case}.nsh"), &out.nsh)?;
+    write(case, &name("output1"), &out.output)?;
+    write(case, &name("scf1"), &out.scf)?;
+    write(case, &name("energy"), &out.energy)?;
+    wienx_core::files::write(format!("{case}.{}", name("nsh")), &out.nsh)?;
     let total: usize = out.eigenvalues.iter().sum();
     println!(
         "lapw1: {} k-points, {} eigenvalues ({} to {} per k-point)",
@@ -809,13 +818,27 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let complex = flags.switch("-c");
     let only_fermi = flags.switch("-fermi");
+    // One spin of a spin-polarized calculation: its files are named after it, and the eigenvalues of the other
+    // spin are read too, for the Fermi energy.
+    let (spin, other) = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => ("up", "dn"),
+        (false, true) => ("dn", "up"),
+        (false, false) => ("", ""),
+    };
     flags.finish()?;
-    let path = format!("{case}.energyup");
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+    let there = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
+    if spin.is_empty() && !there("energy") && there("energyup") {
         return Err(Error::Invalid(format!(
-            "{path} exists: spin polarization is not available in lapw2 yet"
+            "{case}.energy is not there but {case}.energyup is: the calculation is spin-polarized, give -up or -dn"
         )));
     }
+    let name = |extension: &str| format!("{extension}{spin}");
+    let energy_other = if spin.is_empty() {
+        None
+    } else {
+        Some(read(case, &format!("energy{other}"))?)
+    };
     let structure = load(&format!("{case}.struct"))?;
     let atoms = structure.sites.len();
     let extension = if complex { "in2c" } else { "in2" };
@@ -831,24 +854,29 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         ),
     };
     if only_fermi || input.mode == "FERMI" {
-        let bands = bands::read(&read(case, "energy")?, atoms)?;
+        let bands = bands::read(&read(case, &name("energy"))?, atoms)?;
+        let other = match &energy_other {
+            Some(text) => Some(bands::read(text, atoms)?),
+            None => None,
+        };
         let tetrahedra = tetrahedron::read(&read(case, "kgen")?, bands.points())?;
-        let out = fermi::occupation(&input, &bands, &tetrahedra)?;
-        write(case, "scf2", &out.scf)?;
-        write(case, "weight", &out.weight_file)?;
+        let out = fermi::occupation_of_spin(&input, &bands, other.as_ref(), &tetrahedra)?;
+        write(case, &name("scf2"), &out.scf)?;
+        write(case, &name("weight"), &out.weight_file)?;
         report(&out);
         return Ok(true);
     }
-    let vector = format!("{case}.vector");
+    let vector = format!("{case}.{}", name("vector"));
     let (in1, energy, kgen, vsp) = (
         read(case, if complex { "in1c" } else { "in1" })?,
-        read(case, "energy")?,
+        read(case, &name("energy"))?,
         read(case, "kgen")?,
-        read(case, "vsp")?,
+        read(case, &name("vsp"))?,
     );
     let files = run::Files {
         in1: &in1,
         energy: &energy,
+        energy_other: energy_other.as_deref(),
         kgen: &kgen,
         vsp: &vsp,
         vector: wienx_electronic_structure::valence::vector::Source::File(Path::new(&vector)),
@@ -856,9 +884,9 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         threads: crate::estimate::threads(),
     };
     let out = run::total(&structure, &input, &files)?;
-    write(case, "scf2", &out.scf)?;
-    write(case, "weight", &out.occupation.weight_file)?;
-    write(case, "clmval", &out.density)?;
+    write(case, &name("scf2"), &out.scf)?;
+    write(case, &name("weight"), &out.occupation.weight_file)?;
+    write(case, &name("clmval"), &out.density)?;
     report(&out.occupation);
     println!(
         "lapw2: {:.6} valence electrons, sum of eigenvalues {:.9} Ry, charge in the spheres {}",

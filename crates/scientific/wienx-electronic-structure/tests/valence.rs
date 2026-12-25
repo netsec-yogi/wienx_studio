@@ -118,3 +118,52 @@ fn methods_that_are_not_migrated_are_refused() {
         "{error}"
     );
 }
+
+/// Spin-polarized bcc iron (`init_lapw -sp`, `x lapw1 -up/-dn` and `x lapw2 -up/-dn` of the original): one Fermi
+/// energy from the eigenvalues of both spins, the weights and the lines of `case.scf2up` and `case.scf2dn` up to
+/// the charges, with the tetrahedron method and with a Fermi function of 0.004 Ry.
+#[test]
+fn weights_of_both_spins_are_identical_to_the_original() {
+    let in2 = reference("golden/lapw2_fe_sp.in2");
+    let energies =
+        |spin: &str| bands::read(&reference(&format!("golden/lapw2_fe_sp.energy{spin}")), 1).expect("energy");
+    let (up, down) = (energies("up"), energies("dn"));
+    assert_ne!(up.width, down.width);
+    let tetrahedra = tetrahedron::read(&reference("golden/lapw2_fe_sp.kgen"), up.points()).expect("kgen");
+    for (method, files) in [(None, "lapw2_fe_sp"), (Some("TEMP     0.004 "), "lapw2_fe_sp_temp")] {
+        let mut text = in2.clone();
+        if let Some(method) = method {
+            assert!(text.contains("TETRA    0.000 "));
+            text = text.replacen("TETRA    0.000 ", method, 1);
+        }
+        let input = input::read(&text, 1).expect("in2");
+        let mut fermi_energies = Vec::new();
+        for (spin, this, other) in [("up", &up, &down), ("dn", &down, &up)] {
+            let out = fermi::occupation_of_spin(&input, this, Some(other), &tetrahedra).expect("occupation");
+            assert_eq!(
+                out.weight_file,
+                reference(&format!("golden/{files}.weight{spin}")),
+                "{files} {spin}"
+            );
+            assert_eq!(
+                out.scf,
+                reference(&format!("golden/{files}.scf2{spin}")),
+                "{files} {spin}"
+            );
+            // a state holds one electron
+            assert!(out.weights.iter().all(|w| *w < 1.0 + 1e-12));
+            fermi_energies.push((out.fermi, out.weights.iter().sum::<f64>()));
+        }
+        // the same Fermi energy for both spins, 14 electrons together, more of them with spin up
+        assert_eq!(fermi_energies[0].0, fermi_energies[1].0);
+        assert!((fermi_energies[0].1 + fermi_energies[1].1 - 14.0).abs() < 1e-6);
+        assert!(fermi_energies[0].1 > fermi_energies[1].1 + 2.0);
+    }
+    // the two spins must have the same k-points
+    let mut fewer = down.clone();
+    fewer.counts.pop();
+    fewer.weights.pop();
+    fewer.energies.truncate(fewer.counts.len() * fewer.width);
+    let input = input::read(&in2, 1).expect("in2");
+    assert!(fermi::occupation_of_spin(&input, &up, Some(&fewer), &tetrahedra).is_err());
+}

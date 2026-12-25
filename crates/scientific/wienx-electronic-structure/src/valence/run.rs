@@ -18,8 +18,11 @@ use wienx_potential::System;
 pub struct Files<'a> {
     /// `case.in1` or `case.in1c`.
     pub in1: &'a str,
-    /// `case.energy`.
+    /// `case.energy`; with spin polarization the eigenvalues of the spin the density is wanted for.
     pub energy: &'a str,
+    /// With spin polarization the eigenvalues of the other spin (`case.energydn` for the density of spin up):
+    /// both give the Fermi energy.
+    pub energy_other: Option<&'a str>,
     /// `case.kgen`.
     pub kgen: &'a str,
     /// `case.vsp`.
@@ -79,7 +82,11 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
     let points: Vec<usize> = system.atoms.iter().map(|a| a.points).collect();
     let band_list = bands::read(files.energy, atoms)?;
     let tetrahedra = tetrahedron::read(files.kgen, band_list.points())?;
-    let occupation = fermi::occupation(input, &band_list, &tetrahedra)?;
+    let other = match files.energy_other {
+        Some(text) => Some(bands::read(text, atoms)?),
+        None => None,
+    };
+    let occupation = fermi::occupation_of_spin(input, &band_list, other.as_ref(), &tetrahedra)?;
     let basis = Basis::new(&lapw::input::read(files.in1, atoms)?)?;
     let (_, vsp) = read_spherical(files.vsp, &points)?;
     let geometry = Geometry::new(structure, &system)?;

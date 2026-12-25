@@ -1,8 +1,9 @@
 //! Fermi energy and weights of all states: the part of `lapw2` before the density (the routines `FERMI`,
 //! `fermi_tetra` and `eweigh` and the lines of the main program that follow them).
 //!
-//! Migrated without spin polarization: the tetrahedron method (`TETRA`) and the broadening with the Fermi
-//! function (`TEMP` and `TEMPS`, the routine `fermi5`), which the initialisation chooses for metals.
+//! Migrated: the tetrahedron method (`TETRA`) and the broadening with the Fermi function (`TEMP` and `TEMPS`,
+//! the routine `fermi5`), which the initialisation chooses for metals. With spin polarization the eigenvalues
+//! of both spins give one Fermi energy, and the weights are those of the spin the program was called for.
 
 use super::bands::Bands;
 use super::input::Input;
@@ -114,6 +115,21 @@ fn equalize(energies: &[f64], weights: &mut [f64], tolerance: f64) {
 /// cannot be found, and, as in the original, for semicore bands wider than 0.3 Ry (ghost bands) unless the check
 /// is switched off in `case.in2`.
 pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Result<Occupation> {
+    occupation_of_spin(input, bands, None, tetrahedra)
+}
+
+/// As [`occupation`]; with `other`, for a spin-polarized calculation: `bands` are the eigenvalues of the spin
+/// the weights are wanted for (`case.energyup` for `lapw2 -up`), `other` those of the other spin. A state then
+/// holds one electron.
+///
+/// # Errors
+/// Those of [`occupation`], and if the two spins do not have the same k-points.
+pub fn occupation_of_spin(
+    input: &Input,
+    bands: &Bands,
+    other: Option<&Bands>,
+    tetrahedra: &Tetrahedra,
+) -> Result<Occupation> {
     let smearing = input.method.starts_with("TEMP");
     if input.method != "TETRA" && !smearing {
         return Err(Error::Invalid(format!(
@@ -136,12 +152,40 @@ pub fn occupation(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra) -> Resu
         ));
     }
     let electrons = input.electrons - 1e-10;
+    if let Some(other) = other {
+        if other.points() != bands.points() {
+            return Err(Error::Invalid(format!(
+                "# of k-points in up and down not equal: {} and {}; check the inputs of lapw1",
+                bands.points(),
+                other.points()
+            )));
+        }
+    }
     let found = if smearing {
-        smeared(input, bands, electrons)?
+        smeared(input, bands, other, electrons)?
     } else {
-        tetrahedral(input, bands, tetrahedra, electrons)?
+        tetrahedral(input, bands, other, tetrahedra, electrons)?
     };
     finish(input, bands, gmax, electrons, found)
+}
+
+/// The eigenvalues of this spin followed, k-point by k-point (`interleaved`) or as further k-points, by those of
+/// the other spin, both in rows of the larger number of bands.
+fn both(bands: &Bands, other: &Bands, interleaved: bool) -> (usize, Vec<f64>) {
+    let width = bands.width.max(other.width);
+    let points = bands.points();
+    let mut energies = vec![super::bands::ABSENT; 2 * width * points];
+    for (s, spin) in [bands, other].into_iter().enumerate() {
+        for k in 0..points {
+            let at = if interleaved {
+                (2 * k + s) * width
+            } else {
+                (s * points + k) * width
+            };
+            energies[at..at + spin.width].copy_from_slice(&spin.energies[k * spin.width..(k + 1) * spin.width]);
+        }
+    }
+    (width, energies)
 }
 
 /// What a method of integration hands to the common end of the routine.
@@ -178,7 +222,41 @@ fn fermi_function(de: f64, beta: f64) -> f64 {
 
 /// `fermi5` and the lines of the main program for `TEMP`: occupation by the Fermi function with the broadening
 /// of `case.in2`, the chemical potential by bisection.
-fn smeared(input: &Input, bands: &Bands, electrons: f64) -> Result<Found> {
+///
+/// With spin polarization the original reads the k-points of the other spin behind those of this spin and
+/// treats them as further k-points; the weights of the k-points then add up to one for each spin.
+fn smeared(input: &Input, this: &Bands, other: Option<&Bands>, electrons: f64) -> Result<Found> {
+    let combined;
+    let bands = match other {
+        Some(other) => {
+            let (mut sum_up, mut sum) = (0.0, 0.0);
+            for w in &this.weights {
+                sum_up += w;
+            }
+            sum += sum_up;
+            for w in &other.weights {
+                sum += w;
+            }
+            let difference: f64 = 2.0 * sum_up - sum;
+            if difference.abs() > 1e-10 {
+                return Err(Error::Invalid(format!(
+                    "the weights of the k-points of the two spins do not add up to the same: {sum_up:.7} of \
+                     {sum:.7}"
+                )));
+            }
+            let (width, energies) = both(this, other, false);
+            combined = Bands {
+                counts: [this.counts.as_slice(), other.counts.as_slice()].concat(),
+                weights: [this.weights.as_slice(), other.weights.as_slice()].concat(),
+                width,
+                energies,
+                lowest: Vec::new(),
+                highest: Vec::new(),
+            };
+            &combined
+        }
+        None => this,
+    };
     let (points, width) = (bands.points(), bands.width);
     // The broadening is the fraction of the number in case.in2; outside its range, room temperature.
     let mut etemp = input.value - input.value.trunc();
@@ -253,7 +331,8 @@ fn smeared(input: &Input, bands: &Bands, electrons: f64) -> Result<Found> {
             }
         }
     }
-    let ts = etemp * entropy;
+    // for spin-polarized systems the original divides by two
+    let ts = etemp * entropy / if other.is_some() { 2.0 } else { 1.0 };
     let full = input.method == "TEMPS";
     let entropy_term = if full { ts } else { ts / 2.0 };
     let _ = writeln!(scf, "          -S / Kb           = {}", fixed_or_stars(entropy, 12, 8));
@@ -264,11 +343,12 @@ fn smeared(input: &Input, bands: &Bands, electrons: f64) -> Result<Found> {
         fixed_or_stars(entropy_term, 12, 8)
     );
     let _ = writeln!(scf, "          Chem Pot          = {}", fixed_or_stars(emu, 12, 8));
-    // the first band that holds less than a tenth of an electron ends the occupied ones
+    // the first band that holds less than a tenth of an electron ends the occupied ones; counted over the
+    // k-points of this spin, and over as many bands as either spin has
     let mut highest_band = -5;
     for band in 0..width {
         let mut held = 0.0;
-        for k in 0..points {
+        for k in 0..this.points() {
             held += weights[k * width + band];
         }
         if held < 1.0e-1 {
@@ -276,6 +356,12 @@ fn smeared(input: &Input, bands: &Bands, electrons: f64) -> Result<Found> {
             break;
         }
     }
+    // the weights of this spin, in rows of its own number of bands
+    let mut own = vec![0.0; this.points() * this.width];
+    for k in 0..this.points() {
+        own[k * this.width..(k + 1) * this.width].copy_from_slice(&weights[k * width..k * width + this.width]);
+    }
+    let weights = own;
     Ok(Found {
         weights,
         scf,
@@ -323,31 +409,47 @@ fn bisection(f: impl Fn(f64) -> f64, x1: f64, x2: f64) -> Result<f64> {
 }
 
 /// The tetrahedron method (`fermi_tetra` and `eweigh`).
-fn tetrahedral(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra, electrons: f64) -> Result<Found> {
-    let (points, width) = (bands.points(), bands.width);
+///
+/// With spin polarization the bands of the other spin stand behind those of this spin at every k-point, and the
+/// states together hold all electrons, one each.
+fn tetrahedral(
+    input: &Input,
+    this: &Bands,
+    other: Option<&Bands>,
+    tetrahedra: &Tetrahedra,
+    electrons: f64,
+) -> Result<Found> {
+    let points = this.points();
     let switches = Switches::new(input.value);
-    let per_spin = electrons / 2.0;
+    let spins = if other.is_some() { 2 } else { 1 };
+    // `width` bands of each spin in a row of `spins * width` at every k-point
+    let (width, energies) = match other {
+        Some(other) => both(this, other, true),
+        None => (this.width, this.energies.clone()),
+    };
+    let row = spins * width;
+    let states = electrons / 2.0 * spins as f64;
     let mut scf = String::new();
 
-    let mut fermi = tetrahedron::fermi_energy(per_spin, width, &bands.energies, tetrahedra)?;
-    let mut weights = tetrahedron::weights(width, &bands.energies, fermi, switches.correction, tetrahedra)?;
+    let mut fermi = tetrahedron::fermi_energy(states, row, &energies, tetrahedra)?;
+    let mut weights = tetrahedron::weights(row, &energies, fermi, switches.correction, tetrahedra)?;
     let mut sum = 0.0;
     for w in &weights {
         sum += w;
     }
-    if (sum - per_spin).abs() > 10.0 * TOLERANCE {
+    if (sum - states).abs() > 10.0 * TOLERANCE {
         let _ = writeln!(
             scf,
             ":WARN : RESULT OF INTEGRATION: {}; SHOULD BE: {}",
             fixed_or_stars(sum, 13, 7),
-            fixed_or_stars(per_spin, 13, 7)
+            fixed_or_stars(states, 13, 7)
         );
-        if (sum - per_spin).abs() > 0.1 {
+        if (sum - states).abs() > 0.1 {
             // The original stops here too (`FERMI - Error`, "INTEGRATION FAILED"). It happens when states at
             // the Fermi energy are degenerate at all corners of the tetrahedra, which a mesh of one or very few
             // k-points makes likely: the number of states then jumps past the electrons.
             return Err(Error::Invalid(format!(
-                "the tetrahedron integration gives {sum:.7} states instead of {per_spin:.7}: with {points} \
+                "the tetrahedron integration gives {sum:.7} states instead of {states:.7}: with {points} \
                  k-point{} no Fermi energy holds the electrons (states at the Fermi energy are degenerate); \
                  use more k-points. lapw2 of WIEN2k stops in the same way",
                 if points == 1 { "" } else { "s" }
@@ -355,28 +457,54 @@ fn tetrahedral(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra, electrons:
         }
     }
 
-    // Equal weights for degenerate states, then the occupied bands and the gap (`eweigh`).
+    // Equal weights for degenerate states, then the occupied bands and the gaps (`eweigh`): the gap between
+    // all states, and that of this spin alone.
     let (mut occupied_bands, mut highest, mut lowest_empty) = (0, -1000.0_f64, 1000.0_f64);
+    let (mut highest_spin, mut lowest_empty_spin) = (-1000.0_f64, 1000.0_f64);
     for k in 0..points {
-        let e = &bands.energies[k * width..(k + 1) * width];
-        let w = &mut weights[k * width..(k + 1) * width];
-        equalize(e, w, switches.degenerate);
+        for spin in 0..spins {
+            let from = k * row + spin * width;
+            equalize(
+                &energies[from..from + width],
+                &mut weights[from..from + width],
+                switches.degenerate,
+            );
+        }
         for n in 0..width {
-            if w[n].abs() > OCCUPIED {
-                occupied_bands = occupied_bands.max(n + 1);
-                highest = highest.max(e[n]);
-                if n >= 1 && (w[n] - w[n - 1]).abs() > OCCUPIED {
-                    lowest_empty = lowest_empty.min(e[n]);
-                }
-                if n + 1 < width && w[n + 1].abs() < OCCUPIED {
-                    lowest_empty = lowest_empty.min(e[n + 1]);
+            for spin in 0..spins {
+                let from = k * row + spin * width;
+                let (e, w) = (&energies[from..from + width], &weights[from..from + width]);
+                if w[n].abs() > OCCUPIED {
+                    if spin == 0 {
+                        occupied_bands = occupied_bands.max(n + 1);
+                        highest_spin = highest_spin.max(e[n]);
+                    }
+                    highest = highest.max(e[n]);
+                    if n >= 1 && (w[n] - w[n - 1]).abs() > OCCUPIED {
+                        if spin == 0 {
+                            lowest_empty_spin = lowest_empty_spin.min(e[n]);
+                        }
+                        lowest_empty = lowest_empty.min(e[n]);
+                    }
+                    if n + 1 < width && w[n + 1].abs() < OCCUPIED {
+                        if spin == 0 {
+                            lowest_empty_spin = lowest_empty_spin.min(e[n + 1]);
+                        }
+                        lowest_empty = lowest_empty.min(e[n + 1]);
+                    }
                 }
             }
         }
     }
-    for w in &mut weights {
-        *w *= 2.0;
+    // the weights of this spin, with the factor two of spin where one state stands for both
+    let factor = 2.0 / spins as f64;
+    let mut own = vec![0.0; points * this.width];
+    for k in 0..points {
+        for n in 0..this.width {
+            own[k * this.width + n] = weights[k * row + n] * factor;
+        }
     }
+    let weights = own;
     let gap = if lowest_empty - highest > 1e-3 {
         if (highest - fermi).abs() > 1e-4 {
             scf.push_str("       Insulator, EF-inconsistency corrected\n");
@@ -394,6 +522,19 @@ fn tetrahedral(input: &Input, bands: &Bands, tetrahedra: &Tetrahedra, electrons:
         scf.push_str(":GAP (global)   :    0.0    Ry =     0.0   eV (metal)\n");
         None
     };
+    if spins == 2 {
+        let gap = lowest_empty_spin - highest_spin;
+        if gap > 1e-3 {
+            let _ = writeln!(
+                scf,
+                ":GAP (this spin):{} Ry ={} eV (accurate value if proper k-mesh)",
+                fixed_or_stars(gap, 10, 6),
+                fixed_or_stars(gap * RYDBERG, 10, 3)
+            );
+        } else {
+            scf.push_str(":GAP (this spin):    0.0    Ry =     0.0   eV (metal)\n");
+        }
+    }
     // The original carries the Fermi energy shifted by half a Rydberg and subtracts the half again to print it.
     let shifted = fermi + 0.5;
     let printed = shifted - 0.5;

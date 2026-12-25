@@ -82,19 +82,26 @@ const USAGE: &str = "usage:
                                     not available: other functionals, EECE/HYBR, electric and magnetic
                                     fields, stress, CASE.output0
   wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul
-  wienx lapw1 CASE [-c] [-nohns]    eigenvalues and eigenvectors of every k-point, for calculations without
-                                    spin polarization; -c for structures without inversion symmetry
+  wienx lapw1 CASE [-c] [-nohns] [-up|-dn]
+                                    eigenvalues and eigenvectors of every k-point; -c for structures without
+                                    inversion symmetry; -up or -dn for one spin of a spin-polarized
+                                    calculation: reads CASE.vspup, CASE.vnsup and writes CASE.energyup,
+                                    CASE.vectorup, CASE.scf1up, CASE.nshup, CASE.output1up (or dn)
                                     several k-points at the same time: one for each thread (OMP_NUM_THREADS,
                                     else the cores of the machine) while their matrices fit into half of
                                     the free memory; the files do not depend on it
                                     reads CASE.struct, CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vns, CASE.klist
                                     writes CASE.energy, CASE.vector, CASE.scf1, CASE.nsh, CASE.output1
                                     (without the lines on memory and timing)
-                                    not available: spin polarization, orbital potentials, meta-GGA,
-                                    iterative diagonalization, printed wave functions (WFPRI), MPI
-  wienx lapw2 CASE [-c] [-fermi]    Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
-                                    function (TEMP, TEMPS), and the valence density (TOT), without spin
-                                    polarization; -fermi or FERMI in CASE.in2: only the first part
+                                    not available: orbital potentials, meta-GGA, iterative diagonalization,
+                                    printed wave functions (WFPRI), MPI
+  wienx lapw2 CASE [-c] [-fermi] [-up|-dn]
+                                    Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
+                                    function (TEMP, TEMPS), and the valence density (TOT); -fermi or FERMI in
+                                    CASE.in2: only the first part
+                                    -up or -dn for one spin of a spin-polarized calculation: the Fermi energy
+                                    from CASE.energyup and CASE.energydn together, then CASE.vspup,
+                                    CASE.vectorup -> CASE.scf2up, CASE.weightup, CASE.clmvalup (or dn)
                                     the inequivalent atoms side by side, one for each thread
                                     (OMP_NUM_THREADS, else the cores); the files do not depend on it
                                     reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen, and for

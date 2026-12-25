@@ -47,6 +47,7 @@ fn valence_density_of_silicon_agrees_with_the_original() {
     let files = valence::Files {
         in1: &in1,
         energy: &bands.energy,
+        energy_other: None,
         kgen: &reference("reference/si/si.kgen"),
         vsp: &vsp,
         vector: (&bands.vector).into(),
@@ -131,6 +132,7 @@ fn other_modes_are_refused() {
     let files = valence::Files {
         in1: "",
         energy: "",
+        energy_other: None,
         kgen: "",
         vsp: "",
         vector: wienx_electronic_structure::valence::vector::Source::Bytes(&[]),

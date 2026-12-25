@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 309 passed, 0 failed (2026-12-25, with k-points at the same time and spin-polarized `lapw0`) |
+| `cargo test --workspace` | 310 passed, 0 failed (2026-12-25, with spin-polarized `lapw0`, `lapw1`, `lapw2`) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 15 steps passed (2026-12-25; eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -105,13 +105,29 @@ without symmetry, 7 in which the original fails.
   plane waves differ from those of the total are refused (the original reads them without a check). Against the
   original on 24 spin-polarized cases (PBE, LDA, PBEsol, `KXC`, charged cells, vacuum; table in
   SCIENTIFIC_VALIDATION): `vspup`, `vspdn` byte-identical, the rest to rounding as without spin; the 76 cases
-  without spin polarization unchanged. Validated on starting densities only: `lapw1`, `lapw2`, `lcore -up/-dn`
-  in the cycle and the mixer do not take spin polarization yet, so no spin-polarized calculation can be run;
-  `wienx lapw1` refuses when it finds `case.vspup`. The memory estimate does not count the second spin of
+  without spin polarization unchanged. Validated on starting densities only: the mixer and the cycle do not
+  take spin polarization yet, so no spin-polarized calculation can be run to self-consistency. The memory estimate does not count the second spin of
   `lapw0` (48 instead of 32 bytes a mesh point in the exchange-correlation part).
   **Not migrated:** functionals other than LDA, PBE and PBEsol, `EECE`/`HYBR`, electric and external magnetic
   fields (`case.vorbup` with mode 3), stress, the test switches of `LDMTest`, `case.output0`, MPI. `wienx lapw0`
   refuses these inputs.
+- **`lapw1 -up/-dn` and `lapw2 -up/-dn`** (second and third program of the spin-polarized cycle). `lapw1` with
+  `-up` or `-dn` reads the potential of that spin and names its files after it; nothing else changes, and on the
+  same potential the files are the bytes of `lapw1` without the switch (bcc Fe; against `x lapw1 -up/-dn` of
+  the original there: `scf1up`, `scf1dn` byte-identical, eigenvalues within 7e-14 Ry). `lapw2` with `-up` or
+  `-dn` finds one Fermi energy from the eigenvalues of both spins (`fermi_tetra`/`eweigh` with the bands of the
+  other spin behind those of this one; `fermi5` with the k-points of the other spin as further k-points and the
+  entropy halved), writes the gap of all states and that of this spin, gives a state one electron, and sums
+  the density of this spin (`scf2up`, `weightup`, `clmvalup`, or `dn`). Against the original
+  (`validation/compare_spin.py`, the reference build of `compare_alm.py`) on 20 spin-polarized cases, 7 of them
+  complex, with `TETRA`, `TEMP` and `TEMPS`, PBE and LDA: `scf2` and `weight` of both spins byte-identical,
+  `clmval` within the tolerance used without spin polarization (plane waves at most 8.1e-15 of the largest
+  coefficient). 9 of the cases have a spin moment above 0.01 (up to 2.41 in the cell); in the others the two
+  spins are equal, which still passes through the two-spin code. 4 cases were not compared because `lapw1`
+  refuses the prepared input (overlapping spheres, too few plane waves). The calculations without spin
+  polarization are unchanged: `compare_fermi.py` (83 of 83 identical) and `compare_alm.py` (100 of 100) were
+  run again. **Not validated:** inside a cycle,
+  antiferromagnetic cells, the parallel k-point files of the original. `lcore -up/-dn` existed before.
   **Inside a complete SCF cycle** of the original programs, with `wienx lapw0` in place of the original `lapw0`
   (`validation/scf_with_lapw0.sh`, one thread): silicon reproduces every printed total energy, Fermi energy and
   density integral of all 11 iterations; GaAs (12 iterations) agrees within 2e-8 Ry in the total energy and
