@@ -286,6 +286,7 @@ export interface Job {
   scf_options: string[];
   set_radii: boolean;
   find_symmetry: boolean;
+  symmetry_tolerance: string | null;
   from_structure: boolean;
   threads: number | null;
   pid: number | null;
@@ -344,6 +345,8 @@ export interface CalculationSettings {
   set_radii?: boolean;
   /** Absent: looked for in the structure of a project, not in a struct file. */
   find_symmetry?: boolean;
+  /** For rounded positions: the symmetry is found with this tolerance and the structure made exact for it. */
+  symmetry_tolerance?: string;
 }
 
 export interface NewCalculation {

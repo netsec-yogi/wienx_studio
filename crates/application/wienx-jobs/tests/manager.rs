@@ -67,6 +67,7 @@ fn request(name: &str, what: &str) -> Request {
         init_options: vec!["-numk".into(), "10".into()],
         scf_options: vec![what.into()],
         find_symmetry: false,
+        symmetry_tolerance: None,
         from_structure: false,
         set_radii: false,
         threads: Some(3),

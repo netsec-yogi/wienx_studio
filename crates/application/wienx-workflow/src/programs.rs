@@ -155,8 +155,26 @@ pub fn setrmt(case: &str, options: &[&str]) -> Result<bool> {
 pub fn sgroup(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let tolerance = flags.value("-tol")?.unwrap_or(wienx_sgroup::WIEN2K_TOLERANCE);
+    let exact = flags.switch("-exact");
     flags.finish()?;
     let text = read(case, "struct")?;
+    if exact {
+        // not a step of WIEN2k: the group is found with the tolerance given, positions and cell are made
+        // exact for it, and report and struct file are those of the exact structure
+        let made = wienx_sgroup::run_exact(&text, tolerance).map_err(|e| Error::Invalid(e.to_string()))?;
+        for warning in &made.output.warnings {
+            eprintln!("{warning}");
+        }
+        write(case, "outputsgroup", &made.output.report)?;
+        write(case, "struct_sgroup", &made.output.struct_file)?;
+        let head = made.output.struct_file.lines().nth(1).unwrap_or("").trim_end();
+        println!("made exact with tolerance {tolerance}: {head}");
+        println!(
+            "largest changes: {:.8} of a cell edge in a position, {:.6} in an edge, {:.6} degrees in an angle",
+            made.change.position, made.change.edge, made.change.angle
+        );
+        return Ok(true);
+    }
     let found = wienx_sgroup::run(&text, tolerance).map_err(|e| Error::Invalid(e.to_string()))?;
     for warning in &found.warnings {
         eprintln!("{warning}");

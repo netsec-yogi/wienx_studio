@@ -43,6 +43,11 @@ pub struct CalculationSettings {
     /// with its struct file (default: yes for the structure of the project, no for a struct file).
     #[serde(default)]
     pub find_symmetry: Option<bool>,
+    /// For structures whose positions are rounded (1/3 given as 0.3333): the symmetry is found with this
+    /// tolerance, a decimal number between 0.00001 and 0.01, and positions and cell are made exact for it
+    /// before anything else (not a step of WIEN2k). Only where the symmetry is looked for.
+    #[serde(default)]
+    pub symmetry_tolerance: Option<String>,
 }
 
 /// Body of `POST /jobs`.
@@ -141,7 +146,23 @@ pub fn request(
     threads: Option<u32>,
 ) -> Result<Request, String> {
     let (init_options, scf_options) = options(new.settings.as_ref())?;
+    let symmetry_tolerance = match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
+        None => None,
+        Some(_) if !finds_symmetry(&new) => {
+            return Err("a symmetry tolerance was given, but the symmetry is not looked for".into());
+        }
+        Some(text) => {
+            let value = decimal(text, "the symmetry tolerance")?;
+            if !value.parse::<f64>().is_ok_and(|v| (0.00001..=0.01).contains(&v)) {
+                return Err(format!(
+                    "the symmetry tolerance must be between 0.00001 and 0.01, got {value}"
+                ));
+            }
+            Some(value)
+        }
+    };
     Ok(Request {
+        symmetry_tolerance,
         find_symmetry: finds_symmetry(&new),
         from_structure,
         set_radii: from_structure || new.settings.as_ref().is_some_and(|s| s.set_radii),
@@ -244,5 +265,19 @@ mod tests {
         let file =
             new(json!({ "project_id": "p", "name": "n", "struct_file": "f", "settings": { "find_symmetry": true } }));
         assert!(request(file, "f".into(), false, None).unwrap().find_symmetry);
+        // rounded positions: a tolerance, only where the symmetry is looked for and within its range
+        let with = |settings: Value| {
+            request(
+                new(json!({ "project_id": "p", "name": "n", "settings": settings })),
+                "text".into(),
+                true,
+                None,
+            )
+        };
+        let rounded = with(json!({ "symmetry_tolerance": "0.0002" })).unwrap();
+        assert_eq!(rounded.symmetry_tolerance.as_deref(), Some("0.0002"));
+        assert!(with(json!({ "symmetry_tolerance": "0.0002", "find_symmetry": false })).is_err());
+        assert!(with(json!({ "symmetry_tolerance": "0.5" })).is_err());
+        assert!(with(json!({ "symmetry_tolerance": "2e-4" })).is_err());
     }
 }

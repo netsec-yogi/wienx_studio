@@ -168,10 +168,15 @@ CalculationSettings   all optional; unknown entries are refused
                                    continue with its struct file (default: true for the structure of a project,
                                    false for a struct file). false for a structure of a project: the cell as it is,
                                    every atom on its own. If sgroup refuses the structure the job fails with its message
+  symmetry_tolerance: string       for rounded positions (1/3 given as 0.3333): decimal number between 0.00001 and
+                                   0.01, about four times the rounding (0.0002 for four decimals). The symmetry is
+                                   found with it, atoms are moved onto their sites and the cell gets the shape of
+                                   its lattice, then sgroup runs as usual (not a step of WIEN2k). Only where the
+                                   symmetry is looked for, else 400
 Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted",
        message: string (why it failed or was interrupted), created_at, started_at?, finished_at?,
        init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
-       find_symmetry: bool, from_structure: bool (started from the structure of the project),
+       find_symmetry: bool, symmetry_tolerance?: string, from_structure: bool (started from the structure of the project),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int }
 JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend),
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),

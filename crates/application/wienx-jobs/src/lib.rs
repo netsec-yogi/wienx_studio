@@ -100,6 +100,10 @@ pub struct Request {
     /// Whether the engine first finds the conventional cell and the equivalent atoms (`sgroup`).
     #[serde(default)]
     pub find_symmetry: bool,
+    /// With `find_symmetry`: the tolerance with which the symmetry is found before positions and cell are
+    /// made exact for it; without it the structure must be exact to the tolerance of WIEN2k.
+    #[serde(default)]
+    pub symmetry_tolerance: Option<String>,
     /// Whether the struct file was written from the structure of the project.
     #[serde(default)]
     pub from_structure: bool,
@@ -136,6 +140,9 @@ pub struct Job {
     /// Whether the engine finds the conventional cell and the equivalent atoms first.
     #[serde(default)]
     pub find_symmetry: bool,
+    /// The tolerance for rounded positions, if the structure is made exact for its symmetry.
+    #[serde(default)]
+    pub symmetry_tolerance: Option<String>,
     /// Whether the struct file was written from the structure of the project.
     #[serde(default)]
     pub from_structure: bool,
@@ -292,7 +299,11 @@ impl Inner {
         command
             .args(&engine.arguments)
             .args(["calculate", CASE, "-events", "../events.jsonl"])
-            .args(job.find_symmetry.then_some("-sgroup"))
+            .args(match (&job.symmetry_tolerance, job.find_symmetry) {
+                (Some(tolerance), true) => vec!["-exact", tolerance.as_str()],
+                (None, true) => vec!["-sgroup"],
+                (_, false) => vec![],
+            })
             .args(job.set_radii.then_some("-setrmt"))
             .arg("-init")
             .args(&job.init_options)
@@ -526,6 +537,7 @@ impl Manager {
             init_options: request.init_options.clone(),
             scf_options: request.scf_options.clone(),
             find_symmetry: request.find_symmetry,
+            symmetry_tolerance: request.symmetry_tolerance.clone(),
             from_structure: request.from_structure,
             set_radii: request.set_radii,
             threads: request.threads,

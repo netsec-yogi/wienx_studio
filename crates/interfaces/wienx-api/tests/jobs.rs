@@ -264,6 +264,14 @@ fn a_calculation_starts_from_the_structure_of_the_project() {
         file.contains("Si1        NPT=") && file.contains("Si8        NPT="),
         "{file}"
     );
+    // rounded positions: the tolerance goes to the engine, which makes the structure exact
+    let rounded = json!({ "project_id": project, "name": "rounded", "settings": { "symmetry_tolerance": "0.0002" } });
+    let (made, log, _) = run(rounded);
+    assert_eq!(made["job"]["symmetry_tolerance"], "0.0002");
+    assert_eq!(
+        log,
+        "engine called with: engine calculate case -events ../events.jsonl -exact 0.0002 -setrmt -init -scf"
+    );
     // and sgroup for a struct file on request
     let body = json!({ "project_id": project, "name": "file", "struct_file": silicon(), "settings": { "find_symmetry": true } });
     let (made, log, _) = run(body);

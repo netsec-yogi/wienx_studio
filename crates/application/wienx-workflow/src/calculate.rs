@@ -51,13 +51,14 @@ fn gap(case: &str) -> Option<String> {
     words.get(at.checked_sub(1)?).map(|w| (*w).to_string())
 }
 
-/// `wienx calculate CASE [-events FILE] [-sgroup] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]`: with `-sgroup`
+/// `wienx calculate CASE [-events FILE] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]`: with `-sgroup`
 /// first the struct file that `wienx sgroup` writes (conventional cell, equivalent atoms), with `-setrmt` the
 /// sphere radii as `wienx setrmt` chooses them (the file given is kept as `CASE.struct_given`), then
 /// `wienx init` with its options, then `wienx scf` with its options, in the current directory.
 pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut events = None;
     let (mut find_symmetry, mut set_radii) = (false, false);
+    let mut exact: Option<&str> = None;
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     let mut target = 0;
     let mut words = options.iter();
@@ -71,6 +72,13 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 );
             }
             ("-sgroup", 0) => find_symmetry = true,
+            ("-exact", 0) => {
+                // -exact T: as -sgroup, with positions and cell made exact for the group found with tolerance T
+                let Some(tolerance) = words.next().filter(|t| t.parse::<f64>().is_ok_and(|t| t > 0.0)) else {
+                    return Err(Error::Invalid("-exact needs a tolerance such as 0.0002".into()));
+                };
+                (find_symmetry, exact) = (true, Some(*tolerance));
+            }
             ("-setrmt", 0) => set_radii = true,
             ("-init", 0) => target = 1,
             ("-scf", 0 | 1) => target = 2,
@@ -80,7 +88,13 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         }
     }
     let mut record = Record::open(events)?;
-    let outcome = stages(case, (find_symmetry, set_radii), &for_init, &for_scf, &mut record);
+    let outcome = stages(
+        case,
+        (find_symmetry, exact, set_radii),
+        &for_init,
+        &for_scf,
+        &mut record,
+    );
     match &outcome {
         Ok(end) => {
             let result = match end {
@@ -98,7 +112,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
 
 fn stages(
     case: &str,
-    (find_symmetry, set_radii): (bool, bool),
+    (find_symmetry, exact, set_radii): (bool, Option<&str>, bool),
     for_init: &[&str],
     for_scf: &[&str],
     record: &mut Record,
@@ -109,7 +123,8 @@ fn stages(
     }
     if find_symmetry {
         // as by hand: x sgroup; cp case.struct_sgroup case.struct
-        programs::sgroup(case, &[]).map_err(|e| {
+        let options: Vec<&str> = exact.map(|t| vec!["-tol", t, "-exact"]).unwrap_or_default();
+        programs::sgroup(case, &options).map_err(|e| {
             let e = match e {
                 Error::Invalid(message) => message,
                 other => other.to_string(),

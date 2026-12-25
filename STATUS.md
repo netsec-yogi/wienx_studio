@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 285 passed, 0 failed (2026-12-25, with sgroup and calculations from the structure of a project) |
+| `cargo test --workspace` | 288 passed, 0 failed (2026-12-25, with sgroup, calculations from the structure of a project and exact positions) |
 | `npm test` (frontend unit tests) | 62 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 12 steps passed (2026-12-25; two of them silicon calculations in the real engine, one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -289,8 +289,8 @@ without symmetry, 7 in which the original fails.
     `symmetry`, 0 different. End-to-end step 11 stores silicon as 8 atoms in a project and starts it in the
     browser: the engine computes the face-centred cell with one atom, 7 iterations, −1159.95500608 Ry, equal
     to the command line. A structure that `sgroup` refuses ends the job with its message.
-  - **Limits:** `sgroup` needs positions and cell parameters exact to 0.00001 (as in WIEN2k; positions are
-    not made exact for the user, see the paragraph on `sgroup`); one job at a time; cancel ends the process and nothing can be continued; no
+  - **Limits:** `sgroup` needs positions and cell parameters exact to 0.00001 as in WIEN2k, unless the
+    choice for rounded positions is taken (see the paragraph on `sgroup`); one job at a time; cancel ends the process and nothing can be continued; no
     resource figures per job; the LDA and PBEsol paths were validated program by program (lapw0), not as whole
     cycles against WIEN2k; the desktop program was not started with a job (only the server was).
 - **Space group and conventional cell** (`wienx sgroup CASE [-tol T]`, crate `wienx-sgroup`): the program
@@ -310,11 +310,32 @@ without symmetry, 7 in which the original fails.
     (one rotation accepted, its square not) are refused. The original goes on with them as point group 1
     and reads past the table of that group (defect D-28); it then mostly stops with "space group not
     found" and in one case of the comparison writes P1 with two operations.
-  - A larger tolerance does not make an inexact structure usable: `sgroup` names the group but keeps the
-    positions as given, and `symmetry` then finds fewer operations than the file lists and the
+  - A larger tolerance alone does not make an inexact structure usable: `sgroup` names the group but keeps
+    the positions as given, and `symmetry` then finds fewer operations than the file lists and the
     initialisation stops (tried: silicon with positions moved by 3e-5, tolerance 0.001: Fd-3m found, 12 of
-    48 operations confirmed). The tolerance is therefore an option of the command only, not of a
-    calculation in the application.
+    48 operations confirmed).
+  - **Rounded positions made exact** (`wienx sgroup CASE -tol T -exact`, DECISIONS D-034; **not a step of
+    WIEN2k**): the group is found with tolerance T, every atom is moved onto its site (mean of its images
+    under the operations that keep it in place), the cell gets the shape of its lattice, and report and
+    struct file are those of `sgroup` with its usual tolerance for that exact structure. In a calculation:
+    `wienx calculate -exact T`, setting `symmetry_tolerance`, and in the dialog "positions are rounded to 4
+    decimals" (T = 0.0002) or "to 3 decimals" (T = 0.002).
+    Checked on structures whose exact form is known (`validation/validate_exact.py`): 1484 structures
+    (examples of WIEN2k, test crystals, synthetic ones, one setting of each of the 230 space groups; as
+    given and written atom by atom), each spoiled in three ways (positions rounded to 4 decimals; to 3
+    decimals with the edges; moved at random by 3e-5): of 4452 cases **4222 recovered** with the lattice
+    type, sets of atoms and space group of the exact structure (4 decimals: 1437 of 1484; 3 decimals:
+    1397; random: 1388), **77 found as a subgroup** (correct, less symmetry), **153 refused**, **none
+    wrong** (no case with more symmetry than the exact structure, no change larger than twice the
+    tolerance). For every result the original `sgroup` finds the same lattice type, cell volume, group
+    and sets and writes the file `wienx sgroup` writes; `setrmt` and `init` accept it wherever they accept
+    the exact structure (2827 cases; in the others `nn` refuses both for spheres that cannot be placed),
+    and there the neighbour distances agree with the exact structure within the damage done (largest
+    difference 0.07 bohr for 3 decimals, 0.006 bohr for 4).
+    Limits: about one case in thirty is refused, mostly because lattice and operations found with T
+    contradict each other, and the answer then is to give better positions or another tolerance; a
+    subgroup means a correct but more expensive calculation; the tolerance is the user's statement about
+    the accuracy of the positions and is not found by the program.
   - The reference is the original built without optimisation; the optimised build of WIEN2k 24.1 with
     gcc 13 stops on every cubic structure (defect D-27 in docs/NUMERICAL_ALGORITHMS.md).
   - Not taken over: the generic input format of the program and its options `-prim`, `-noeq` (D-030).

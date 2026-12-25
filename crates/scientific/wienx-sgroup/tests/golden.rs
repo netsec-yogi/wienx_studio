@@ -76,3 +76,32 @@ fn operations_that_are_not_a_group_are_refused() {
         "{message}"
     );
 }
+
+/// Not in the original: silicon with its two atoms moved by up to 3e-5 is found as P-1 with the tolerance
+/// of WIEN2k; with a tolerance that covers the damage the atoms are put back on their sites.
+#[test]
+fn rounded_positions_are_made_exact_for_the_group_found() {
+    let case = cases().into_iter().find(|c| c.ends_with("si_noise")).unwrap();
+    let text = std::fs::read_to_string(case.join("c.struct")).unwrap();
+    assert!(run(&text, WIEN2K_TOLERANCE).unwrap().struct_file.contains(" 2 P-1"));
+    let made = wienx_sgroup::run_exact(&text, 0.0002).unwrap();
+    let file = &made.output.struct_file;
+    assert_eq!(file.lines().nth(1).unwrap(), "F   LATTICE,NONEQUIV.ATOMS:  1 227 Fd-3m");
+    assert!(
+        file.contains("ATOM   1: X=0.12500000 Y=0.12500000 Z=0.12500000"),
+        "{file}"
+    );
+    assert!(file.contains("  48      NUMBER OF SYMMETRY OPERATIONS"));
+    assert!(
+        made.change.position > 1e-6 && made.change.position < 1e-4,
+        "{:?}",
+        made.change
+    );
+    // an exact structure stays as it is
+    let exact = run(file, WIEN2K_TOLERANCE).unwrap();
+    assert_eq!(&exact.struct_file, file);
+    assert!(wienx_sgroup::run_exact(file, 0.0002).unwrap().change.position < 1e-12);
+    // and a tolerance too small for the damage finds less
+    let strict = wienx_sgroup::run_exact(&text, WIEN2K_TOLERANCE).unwrap();
+    assert!(strict.output.struct_file.contains(" 2 P-1"));
+}

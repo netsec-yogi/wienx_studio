@@ -1,12 +1,5 @@
 // @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
@@ -14,12 +7,7 @@ import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
 beforeEach(() => {
   window.localStorage.clear();
   window.location.hash = "";
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  }));
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 });
 
 afterEach(() => {
@@ -31,12 +19,8 @@ describe("WienX Studio against a contract-shaped test backend", () => {
   it("shows the dashboard with figures read from the backend", async () => {
     installFakeBackend();
     render(<App />);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Dashboard" }),
-    ).toBeTruthy();
-    expect(
-      await screen.findByRole("link", { name: /Fixture project/ }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /Fixture project/ })).toBeTruthy();
     expect(await screen.findByText("No calculation is running")).toBeTruthy();
     const status = within(screen.getByLabelText("Status bar"));
     await waitFor(() => expect(status.getByText("connected")).toBeTruthy());
@@ -49,69 +33,38 @@ describe("WienX Studio against a contract-shaped test backend", () => {
   it("says so when the backend is unreachable and recovers on retry", async () => {
     const backend = installFakeBackend({ down: true });
     render(<App />);
-    expect(
-      await screen.findByRole("heading", { name: "Backend unavailable" }),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByLabelText("Status bar")).getByText("unavailable"),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Backend unavailable" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Status bar")).getByText("unavailable")).toBeTruthy();
     backend.state.down = false;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Dashboard" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeTruthy();
   });
 
   it("runs the first-run introduction once and stores that it is done", async () => {
-    const backend = installFakeBackend({
-      settings: { ...SETTINGS, onboarding_done: false },
-    });
+    const backend = installFakeBackend({ settings: { ...SETTINGS, onboarding_done: false } });
     render(<App />);
     const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByText(/This version lets you/).textContent,
-    ).toContain("never shows made-up results");
+    expect(within(dialog).getByText(/This version lets you/).textContent).toContain("never shows made-up results");
     fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
     expect(await within(dialog).findByText("Fixture CPU 9000")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() =>
-      expect(backend.requests("PUT", "/settings")).toHaveLength(1),
-    );
-    expect(backend.requests("PUT", "/settings")[0]?.body).toMatchObject({
-      onboarding_done: true,
-      theme: "light",
-    });
+    await waitFor(() => expect(backend.requests("PUT", "/settings")).toHaveLength(1));
+    expect(backend.requests("PUT", "/settings")[0]?.body).toMatchObject({ onboarding_done: true, theme: "light" });
   });
 
   it("guides to project creation when there are no projects, and creates one", async () => {
     const backend = installFakeBackend({ projects: [] });
     render(<App />);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Create your first project" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Create your first project" }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create project" }),
-    );
-    expect(
-      await within(dialog).findByText("A project needs a name."),
-    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    expect(await within(dialog).findByText("A project needs a name.")).toBeTruthy();
     expect(backend.requests("POST", "/projects")).toHaveLength(0);
-    fireEvent.change(within(dialog).getByLabelText("Name"), {
-      target: { value: "  Diamond  " },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create project" }),
-    );
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Diamond" }),
-    ).toBeTruthy();
-    expect(backend.requests("POST", "/projects")[0]?.body).toEqual({
-      name: "Diamond",
-      material: "",
-      description: "",
-    });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "  Diamond  " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Diamond" })).toBeTruthy();
+    expect(backend.requests("POST", "/projects")[0]?.body).toEqual({ name: "Diamond", material: "", description: "" });
     expect(window.location.hash).toBe("#/projects/p-new");
   });
 
@@ -120,22 +73,14 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     render(<App />);
     await screen.findByRole("heading", { level: 1, name: "Dashboard" });
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    const input = await screen.findByRole("combobox", {
-      name: "Search commands",
-    });
+    const input = await screen.findByRole("combobox", { name: "Search commands" });
     fireEvent.change(input, { target: { value: "sys mon" } });
-    const options = within(
-      screen.getByRole("listbox", { name: "Commands" }),
-    ).getAllByRole("option");
+    const options = within(screen.getByRole("listbox", { name: "Commands" })).getAllByRole("option");
     expect(options[0]?.textContent).toContain("Go to System Monitor");
     expect(options[0]?.getAttribute("aria-selected")).toBe("true");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "System Monitor" }),
-    ).toBeTruthy();
-    expect(
-      screen.queryByRole("combobox", { name: "Search commands" }),
-    ).toBeNull();
+    expect(await screen.findByRole("heading", { level: 1, name: "System Monitor" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Search commands" })).toBeNull();
     expect(await screen.findByText("Fixture CPU 9000")).toBeTruthy();
   });
 
@@ -143,20 +88,14 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     const backend = installFakeBackend();
     window.location.hash = "#/validation";
     render(<App />);
-    expect(
-      await screen.findByRole("heading", { name: "Not executed" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Not executed" })).toBeTruthy();
     expect(screen.queryByText("Passed")).toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Run numerical verification" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Run numerical verification" }));
     expect(await screen.findByText("1.50 × 10⁻¹³")).toBeTruthy();
     expect(screen.getByText("1.00 × 10⁻¹⁰")).toBeTruthy();
     expect(screen.getAllByText("Passed")).toHaveLength(1);
     expect(screen.getAllByText("Failed")).toHaveLength(1);
-    expect(backend.requests("POST", "/system/verification/run")).toHaveLength(
-      1,
-    );
+    expect(backend.requests("POST", "/system/verification/run")).toHaveLength(1);
     expect(await screen.findByText("Implemented, not validated")).toBeTruthy();
   });
 
@@ -164,12 +103,8 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     installFakeBackend();
     window.location.hash = "#/calculations";
     render(<App />);
-    expect(
-      await screen.findByText("Not available in this version."),
-    ).toBeTruthy();
-    expect(
-      await screen.findByRole("rowheader", { name: "SCF cycle" }),
-    ).toBeTruthy();
+    expect(await screen.findByText("Not available in this version.")).toBeTruthy();
+    expect(await screen.findByRole("rowheader", { name: "SCF cycle" })).toBeTruthy();
     expect(screen.queryByRole("rowheader", { name: "CIF import" })).toBeNull();
     expect(screen.getByText("Planned")).toBeTruthy();
   });
@@ -183,21 +118,13 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     render(<App />);
 
     // jsdom has no WebGL: the view must say so while the editor keeps working.
-    expect(
-      await screen.findByText("The 3D view is not available.", undefined, {
-        timeout: 5000,
-      }),
-    ).toBeTruthy();
+    expect(await screen.findByText("The 3D view is not available.", undefined, { timeout: 5000 })).toBeTruthy();
     expect(backend.requests("GET", "/projects/p1/structure")).toHaveLength(1);
     const strip = within(screen.getByLabelText("Structure summary"));
     expect(strip.getByText("NaCl")).toBeTruthy();
     expect(strip.getByText("179.406 Å³")).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
-    ).toBe(true);
-    expect(
-      screen.getByRole("button", { name: "Undo" }).hasAttribute("disabled"),
-    ).toBe(true);
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Undo" }).hasAttribute("disabled")).toBe(true);
 
     // Clicking a validation issue selects its sites and opens the atom editor.
     fireEvent.click(screen.getByText("Fixture warning about site 2"));
@@ -210,40 +137,22 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     if (u === undefined) throw new Error("the coordinate field is missing");
     fireEvent.change(u, { target: { value: "0.25" } });
     fireEvent.click(screen.getByRole("button", { name: "Move atom" }));
-    await waitFor(() =>
-      expect(backend.requests("POST", "/structures/edit")).toHaveLength(1),
-    );
-    expect(backend.requests("POST", "/structures/edit")[0]?.body).toMatchObject(
-      {
-        structure: { name: "rock salt" },
-        operation: {
-          type: "move_site",
-          index: 1,
-          fractional: [0.25, 0.5, 0.5],
-        },
-      },
-    );
+    await waitFor(() => expect(backend.requests("POST", "/structures/edit")).toHaveLength(1));
+    expect(backend.requests("POST", "/structures/edit")[0]?.body).toMatchObject({
+      structure: { name: "rock salt" },
+      operation: { type: "move_site", index: 1, fractional: [0.25, 0.5, 0.5] },
+    });
     expect(await screen.findByText("● Unsaved changes")).toBeTruthy();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
-      ).toBe(false),
-    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false));
 
     // Undo returns to the saved snapshot; redo and save follow.
     fireEvent.keyDown(window, { key: "z", ctrlKey: true });
-    await waitFor(() =>
-      expect(screen.queryByText("● Unsaved changes")).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText("● Unsaved changes")).toBeNull());
     fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true });
     expect(await screen.findByText("● Unsaved changes")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(backend.requests("PUT", "/projects/p1/structure")).toHaveLength(1),
-    );
-    await waitFor(() =>
-      expect(screen.queryByText("● Unsaved changes")).toBeNull(),
-    );
+    await waitFor(() => expect(backend.requests("PUT", "/projects/p1/structure")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText("● Unsaved changes")).toBeNull());
   });
 });
 
@@ -252,9 +161,7 @@ describe("calculations", () => {
     const backend = installFakeBackend();
     window.location.hash = "#/jobs";
     render(<App />);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Job Manager" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Job Manager" })).toBeTruthy();
     expect(await screen.findByText("No calculations yet")).toBeTruthy();
     const [open] = screen.getAllByRole("button", { name: "New calculation" });
     if (open === undefined) throw new Error("the button is missing");
@@ -262,80 +169,33 @@ describe("calculations", () => {
     const dialog = await screen.findByRole("dialog");
 
     // Nothing is sent while the form is incomplete or holds a number the backend would refuse.
-    fireEvent.change(within(dialog).getByLabelText("Structure"), {
-      target: { value: "file" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Energy convergence (Ry)"), {
-      target: { value: "1e-4" },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Start calculation" }),
-    );
-    expect(
-      await within(dialog).findByText(
-        "Choose the struct file of the structure.",
-      ),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByText("A calculation needs a name."),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByText(
-        "The energy limit must be a positive decimal number such as 0.0001.",
-      ),
-    ).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Structure"), { target: { value: "file" } });
+    fireEvent.change(within(dialog).getByLabelText("Energy convergence (Ry)"), { target: { value: "1e-4" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    expect(await within(dialog).findByText("Choose the struct file of the structure.")).toBeTruthy();
+    expect(within(dialog).getByText("A calculation needs a name.")).toBeTruthy();
+    expect(within(dialog).getByText("The energy limit must be a positive decimal number such as 0.0001.")).toBeTruthy();
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
 
-    const file = new File(["struct text\n"], "si.struct", {
-      type: "text/plain",
-    });
-    fireEvent.change(within(dialog).getByLabelText("Struct file"), {
-      target: { files: [file] },
-    });
+    const file = new File(["struct text\n"], "si.struct", { type: "text/plain" });
+    fireEvent.change(within(dialog).getByLabelText("Struct file"), { target: { files: [file] } });
     expect(await within(dialog).findByText(/si\.struct \(12 B\)/)).toBeTruthy();
-    await waitFor(() =>
-      expect(
-        within(dialog).getByLabelText<HTMLInputElement>("Name").value,
-      ).toBe("si"),
-    );
-    fireEvent.change(within(dialog).getByLabelText("Energy convergence (Ry)"), {
-      target: { value: "0.00001" },
-    });
-    fireEvent.change(
-      within(dialog).getByLabelText("k-points in the whole Brillouin zone"),
-      { target: { value: "200" } },
-    );
-    fireEvent.change(
-      within(dialog).getByLabelText("Exchange-correlation functional"),
-      { target: { value: "LDA" } },
-    );
-    fireEvent.change(within(dialog).getByLabelText("Sphere radii"), {
-      target: { value: "set" },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Start calculation" }),
-    );
-    await waitFor(() =>
-      expect(backend.requests("POST", "/jobs")).toHaveLength(1),
-    );
+    await waitFor(() => expect(within(dialog).getByLabelText<HTMLInputElement>("Name").value).toBe("si"));
+    fireEvent.change(within(dialog).getByLabelText("Energy convergence (Ry)"), { target: { value: "0.00001" } });
+    fireEvent.change(within(dialog).getByLabelText("k-points in the whole Brillouin zone"), { target: { value: "200" } });
+    fireEvent.change(within(dialog).getByLabelText("Exchange-correlation functional"), { target: { value: "LDA" } });
+    fireEvent.change(within(dialog).getByLabelText("Sphere radii"), { target: { value: "set" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
       project_id: "p1",
       name: "si",
       struct_file: "struct text\n",
-      settings: {
-        precision: 1,
-        functional: "LDA",
-        kpoints: 200,
-        energy_limit: "0.00001",
-        max_iterations: 40,
-        set_radii: true,
-      },
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true },
     });
 
     // The page of the new job says what the engine is doing and invents no numbers.
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "si" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "si" })).toBeTruthy();
     expect(window.location.hash).toBe("#/jobs/j-new");
     expect(screen.getByText("Initialisation")).toBeTruthy();
     expect(screen.getByText(/No iteration is finished yet/)).toBeTruthy();
@@ -344,78 +204,39 @@ describe("calculations", () => {
   });
 
   it("starts a calculation from the structure of the project and leaves symmetry and radii to the engine", async () => {
-    const backend = installFakeBackend({
-      projects: [
-        PROJECT,
-        { ...PROJECT, id: "p2", name: "Empty project", has_structure: false },
-      ],
-    });
+    const backend = installFakeBackend({ projects: [PROJECT, { ...PROJECT, id: "p2", name: "Empty project", has_structure: false }] });
     window.location.hash = "#/jobs";
     render(<App />);
-    const [open] = await screen.findAllByRole("button", {
-      name: "New calculation",
-    });
+    const [open] = await screen.findAllByRole("button", { name: "New calculation" });
     if (open === undefined) throw new Error("the button is missing");
     fireEvent.click(open);
     const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByLabelText<HTMLSelectElement>("Structure").value,
-    ).toBe("project");
-    expect(
-      within(dialog).getByLabelText<HTMLSelectElement>("Symmetry").value,
-    ).toBe("find");
+    expect(within(dialog).getByLabelText<HTMLSelectElement>("Structure").value).toBe("project");
+    expect(within(dialog).getByLabelText<HTMLSelectElement>("Symmetry").value).toBe("find");
     expect(within(dialog).queryByLabelText("Sphere radii")).toBeNull();
     expect(within(dialog).queryByLabelText("Struct file")).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText("Name"), {
-      target: { value: "from the project" },
-    });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "from the project" } });
 
     // a project without a structure has nothing to start from
-    fireEvent.change(within(dialog).getByLabelText("Project"), {
-      target: { value: "p2" },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Start calculation" }),
-    );
-    expect(
-      await within(dialog).findByText(/This project has no structure yet/),
-    ).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Project"), { target: { value: "p2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    expect(await within(dialog).findByText(/This project has no structure yet/)).toBeTruthy();
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
 
-    fireEvent.change(within(dialog).getByLabelText("Project"), {
-      target: { value: "p1" },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Start calculation" }),
-    );
-    await waitFor(() =>
-      expect(backend.requests("POST", "/jobs")).toHaveLength(1),
-    );
+    // positions typed with four decimals: the tolerance that goes with them is sent, nothing is decided here
+    fireEvent.change(within(dialog).getByLabelText("Project"), { target: { value: "p1" } });
+    fireEvent.change(within(dialog).getByLabelText("Symmetry"), { target: { value: "find4" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
       project_id: "p1",
       name: "from the project",
-      settings: {
-        precision: 1,
-        functional: "PBE",
-        energy_limit: "0.0001",
-        max_iterations: 40,
-      },
+      settings: { precision: 1, functional: "PBE", energy_limit: "0.0001", max_iterations: 40, find_symmetry: true, symmetry_tolerance: "0.0002" },
     });
-    expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "from the project",
-      }),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("of the project, written atom by atom"),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("space group and equivalent atoms found first (sgroup)"),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("set from the neighbour distances (setrmt)"),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "from the project" })).toBeTruthy();
+    expect(screen.getByText("of the project, written atom by atom")).toBeTruthy();
+    expect(screen.getByText("found with tolerance 0.0002, atoms moved onto their sites, then sgroup")).toBeTruthy();
+    expect(screen.getByText("set from the neighbour distances (setrmt)")).toBeTruthy();
   });
 
   it("shows a finished calculation as the engine recorded it, and deletes it", async () => {
@@ -430,9 +251,7 @@ describe("calculations", () => {
     expect(row.getByText("30 s")).toBeTruthy();
     fireEvent.click(row.getByRole("button", { name: "Fixture run" }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Fixture run" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Fixture run" })).toBeTruthy();
     expect(screen.getByText("-1160.14339288 Ry")).toBeTruthy();
     expect(screen.getByText("0.603 eV")).toBeTruthy();
     expect(screen.getByText("-prec 1 -vxc PBE -ec 0.0001 -i 40")).toBeTruthy();
@@ -440,28 +259,18 @@ describe("calculations", () => {
     expect(table.getAllByRole("row")).toHaveLength(3);
     expect(table.getByText("0.0456789")).toBeTruthy();
     expect(table.getAllByText("not tested")).toHaveLength(2);
-    expect(
-      screen.getByRole("img", { name: /Charge distance per iteration/ }),
-    ).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Charge distance per iteration/ })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: "Output" }));
-    expect(
-      await screen.findByText(/converged after 2 iterations/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/converged after 2 iterations/)).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     fireEvent.click(await screen.findByRole("button", { name: "case.scf" }));
-    expect(
-      (await screen.findByLabelText("Content of case.scf")).textContent,
-    ).toBe(":ENE  : -1160.14339288\n");
+    expect((await screen.findByLabelText("Content of case.scf")).textContent).toBe(":ENE  : -1160.14339288\n");
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     const confirm = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(confirm).getByRole("button", { name: "Delete calculation" }),
-    );
-    await waitFor(() =>
-      expect(backend.requests("DELETE", "/jobs/j1")).toHaveLength(1),
-    );
+    fireEvent.click(within(confirm).getByRole("button", { name: "Delete calculation" }));
+    await waitFor(() => expect(backend.requests("DELETE", "/jobs/j1")).toHaveLength(1));
     expect(await screen.findByText("No calculations yet")).toBeTruthy();
   });
 

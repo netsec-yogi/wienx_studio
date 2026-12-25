@@ -61,6 +61,7 @@ Each command reads and writes the files of a case, like the program it replaces.
 ```
 wienx nn CASE                    # x nn
 wienx sgroup CASE                # x sgroup
+wienx sgroup CASE -tol 0.0002 -exact   # not in WIEN2k: positions rounded to 4 decimals made exact for their symmetry
 wienx symmetry CASE              # x symmetry
 wienx kgen CASE -n 1000 -shift   # x kgen
 wienx lstart CASE -xc PBE -ecut -6   # x lstart
@@ -91,5 +92,6 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/scf_with_lapw0.sh FILE.struct WORKDIR` | Runs a full SCF of the original twice, once with `wienx lapw0` in place of its `lapw0`, and compares the energies of every iteration |
 | `validation/compare_init.py WORKDIR` | Compares `wienx init` with `init_lapw -b` in all files it writes, over 162 structures and nine sets of options; with `SETRMT=1` after `setrmt`, with `SGROUP=1` after writing each structure atom by atom and running `sgroup` and `setrmt` (the way of a calculation from the structure of a project) |
 | `validation/build_sgroup_reference.sh`, `validation/compare_sgroup.py WORKDIR [FILTER]` | Builds the original `sgroup` without optimisation and compares `wienx sgroup` with it on about 5400 struct files, among them three for each of the 230 space groups; `TOL=0.001` in the environment sets another tolerance on both sides |
+| `validation/validate_exact.py WORKDIR [FILTER]` | Checks the step that makes rounded positions exact: about 1500 structures with a known exact form are spoiled in three ways and must come back with their space group, be left unchanged by the original `sgroup`, pass `setrmt` and `init`, and keep their neighbour distances |
 
 They need `../wien2k-src` (unpacked source) and all but the first and `make_structs.py` need `../wienx/.reference` (original programs built with gfortran by `build_reference.sh`).

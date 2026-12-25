@@ -16,6 +16,7 @@ const summary = (change: Partial<JobSummary>, job: Partial<JobSummary["job"]> = 
     scf_options: [],
     set_radii: false,
     find_symmetry: false,
+    symmetry_tolerance: null,
     from_structure: false,
     threads: null,
     pid: null,

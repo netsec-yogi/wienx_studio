@@ -30,10 +30,16 @@ const USAGE: &str = "usage:
                                     runs nn, then gives all atoms of an element the same radius; -r reduces
                                     them, -orig uses the older rule, -a sets the given radii instead
                                     reads CASE.struct, writes CASE.struct_setrmt (and the files of nn)
-  wienx sgroup CASE [-tol T]       space group and conventional cell of the structure (sgroup):
+  wienx sgroup CASE [-tol T] [-exact]
+                                    space group and conventional cell of the structure (sgroup):
                                     true translations, Bravais lattice, equivalent atoms, standard setting;
                                     T is the tolerance for lengths and positions (default 0.00001)
                                     reads CASE.struct, writes CASE.outputsgroup, CASE.struct_sgroup
+                                    -exact (not in WIEN2k): for positions that are rounded, such as 0.3333 for
+                                    1/3. The group is found with tolerance T (take about four times the
+                                    rounding, 0.0002 for four decimals), atoms are moved onto their sites and
+                                    the cell gets the shape of its lattice; both files are then those of
+                                    sgroup with its usual tolerance for that exact structure
   wienx symmetry CASE              space group, site symmetries, local axes, lattice harmonics
                                     reads CASE.struct, writes CASE.outputs, CASE.struct_st, CASE.in2_sy
   wienx kgen CASE (-n N | -div N1 N2 N3 | -dk D) [-shift] [-fbz] [-so] [-hf]
@@ -120,9 +126,10 @@ const USAGE: &str = "usage:
                                     not available: everything the five programs refuse (spin polarization,
                                     mixing schemes other than PRATT, ...), spin-orbit coupling, k-points in
                                     parallel, forces, the other options of run_lapw
-  wienx calculate CASE [-events FILE] [-sgroup] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
+  wienx calculate CASE [-events FILE] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
-                                    cell and the equivalent atoms of wienx sgroup, with -setrmt the sphere
+                                    cell and the equivalent atoms of wienx sgroup (-exact T: of wienx sgroup
+                                    -tol T -exact), with -setrmt the sphere
                                     radii of wienx setrmt (the file given is kept as CASE.struct_given), then
                                     wienx init with its options, then
                                     wienx scf with its options; FILE receives one JSON object per line for
