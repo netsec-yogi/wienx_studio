@@ -201,6 +201,83 @@ fn a_running_calculation_is_cancelled_and_the_next_one_starts() {
 }
 
 #[test]
+fn a_calculation_starts_from_the_structure_of_the_project() {
+    let f = Fixture::new("structure", true);
+    let project = f.project();
+    // a project without a structure has nothing to start from
+    let (status, answer) = f.call("POST", "/jobs", json!({ "project_id": project, "name": "x" }));
+    assert_eq!(
+        (status, answer["error"]["code"].as_str().unwrap()),
+        (422, "no_structure")
+    );
+    // silicon in its conventional cell: 8 atoms
+    let import = json!({ "format": "wien2k-struct", "filename": "si.struct", "content": silicon() });
+    let structure = f.ok("POST", "/structures/import", import)["structure"].clone();
+    assert_eq!(structure["sites"].as_array().unwrap().len(), 8);
+    f.ok("PUT", &format!("/projects/{project}/structure"), structure);
+    let run = |body: Value| {
+        let made = f.ok("POST", "/jobs", body);
+        let id = made["job"]["id"].as_str().unwrap().to_string();
+        f.wait(&id, "completed");
+        let log = f.ok("GET", &format!("/jobs/{id}/log"), Value::Null)["text"]
+            .as_str()
+            .unwrap()
+            .trim()
+            .to_string();
+        let file = f.ok("GET", &format!("/jobs/{id}/files/case.struct"), Value::Null)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        (made, log, file)
+    };
+    // symmetry and sphere radii are found by the engine: atoms named by their element alone
+    let (made, log, file) = run(json!({ "project_id": project, "name": "from the project" }));
+    assert_eq!(
+        (
+            &made["job"]["from_structure"],
+            &made["job"]["find_symmetry"],
+            &made["job"]["set_radii"]
+        ),
+        (&json!(true), &json!(true), &json!(true))
+    );
+    assert_eq!(
+        log,
+        "engine called with: engine calculate case -events ../events.jsonl -sgroup -setrmt -init -scf"
+    );
+    assert!(
+        file.lines()
+            .nth(1)
+            .unwrap()
+            .starts_with("P   LATTICE,NONEQUIV.ATOMS:  8"),
+        "{file}"
+    );
+    assert_eq!(file.matches("Si         NPT=").count(), 8, "{file}");
+    // the cell as it is: every atom keeps a name of its own, the radii are still set
+    let as_given = json!({ "project_id": project, "name": "as given", "settings": { "find_symmetry": false } });
+    let (made, log, file) = run(as_given);
+    assert_eq!(made["job"]["find_symmetry"], false);
+    assert_eq!(
+        log,
+        "engine called with: engine calculate case -events ../events.jsonl -setrmt -init -scf"
+    );
+    assert!(
+        file.contains("Si1        NPT=") && file.contains("Si8        NPT="),
+        "{file}"
+    );
+    // and sgroup for a struct file on request
+    let body = json!({ "project_id": project, "name": "file", "struct_file": silicon(), "settings": { "find_symmetry": true } });
+    let (made, log, _) = run(body);
+    assert_eq!(
+        (&made["job"]["from_structure"], &made["job"]["set_radii"]),
+        (&json!(false), &json!(false))
+    );
+    assert_eq!(
+        log,
+        "engine called with: engine calculate case -events ../events.jsonl -sgroup -init -scf"
+    );
+}
+
+#[test]
 fn requests_that_cannot_run_are_refused() {
     let f = Fixture::new("refuse", true);
     let project = f.project();

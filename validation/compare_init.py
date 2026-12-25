@@ -19,6 +19,11 @@ reports success).
 With SETRMT=1 in the environment both sides first set the sphere radii (setrmt_lapw, `wienx setrmt`) and take
 the file with the new radii as the struct file: the chain of a calculation that starts without radii.
 
+With SGROUP=1 the chain of a calculation that starts from a structure without known symmetry: every struct
+file is first written anew by `wienx struct expand -elements` (lattice P or H, every atom on its own, named
+by its element, sphere radii 2.0), then both sides run sgroup (the original built by
+build_sgroup_reference.sh; `wienx sgroup`) and take its struct file, then setrmt as with SETRMT=1.
+
 The original runs with one change: its dstart is the copy of compare_dstart.py in which tau_mode is defined
 (defect D-18), because the plane-wave part of its starting density is otherwise not the same in every run.
 init_lapw also runs sgroup, which only reports in batch mode; `wienx init` has no such step.
@@ -28,7 +33,9 @@ from concurrent.futures import ThreadPoolExecutor
 import compare_dstart as ds
 
 work, here, ref, new = ds.work, ds.here, ds.ref, ds.new
-FIRST_RADII = bool(os.environ.get("SETRMT"))
+FIRST_SYMMETRY = bool(os.environ.get("SGROUP"))
+FIRST_RADII = bool(os.environ.get("SETRMT")) or FIRST_SYMMETRY
+SGROUP = os.environ.get("SGROUP_REF", f"{here}/../.reference/sgroup_O0/sgroup")
 only = sys.argv[2] if len(sys.argv) > 2 else ""
 OPTIONS = [[], ["-prec", "0"], ["-numk", "200", "-rkmax", "6"], ["-prec", "1n"], ["-vxc", "5", "-ecut", "-8"],
            ["-numk", "0", "4", "4", "4", "-fftfac", "3", "-lvns", "4"],
@@ -75,6 +82,15 @@ def case(arg):
     for d in (o, w):
         os.makedirs(d); open(f"{d}/c.struct", "w", encoding="latin-1").write(text)
     env = dict(os.environ, WIENROOT=root, PATH=f"{root}:" + os.environ["PATH"], SCRATCH="./", EDITOR="cat", OMP_NUM_THREADS="1")
+    if FIRST_SYMMETRY:
+        e = subprocess.run([new, "struct", "expand", "c.struct", "-elements"], cwd=w, capture_output=True)
+        if e.returncode: shutil.rmtree(top); return f"{job}", "skipped", "cannot be written atom by atom"
+        for d in (o, w): open(f"{d}/c.struct", "wb").write(e.stdout)
+        # as by hand: x sgroup; cp case.struct_sgroup case.struct
+        subprocess.run([SGROUP, "-wi", "c.struct", "-wo", "c.struct_sgroup", "-set-TOL=0.00001"], cwd=o, capture_output=True, timeout=300)
+        subprocess.run([new, "sgroup", "c"], cwd=w, capture_output=True, timeout=300)
+        for d in (o, w):
+            if os.path.exists(f"{d}/c.struct_sgroup"): shutil.copy(f"{d}/c.struct_sgroup", f"{d}/c.struct")
     if FIRST_RADII:
         # as by hand before the initialisation: setrmt_lapw case; cp case.struct_setrmt case.struct
         subprocess.run(["setrmt_lapw", "c"], cwd=o, env=env, capture_output=True, timeout=300)
@@ -124,6 +140,9 @@ def main():
     good = [r for r in results if r[1] == "identical"]
     stopped = [r for r in results if r[1] == "stopped"]
     explained = [r for r in results if r[1] == "explained"]
+    skipped = [r for r in results if r[1] == "skipped"]
+    results = [r for r in results if r[1] != "skipped"]
+    if skipped: print(f"  not used ({len(skipped)}; {skipped[0][2]}): " + " ".join(r[0] for r in skipped))
     for tag, kind, what in results:
         if kind not in ("identical", "stopped", "explained"): print(f"  {kind}: {tag}: {what}")
     for tag, kind, what in explained: print(f"  defect of the original ({EXPLAINED[tag.split()[0]]}): {tag}: {what[:200]}")

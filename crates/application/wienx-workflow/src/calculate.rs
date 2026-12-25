@@ -51,12 +51,13 @@ fn gap(case: &str) -> Option<String> {
     words.get(at.checked_sub(1)?).map(|w| (*w).to_string())
 }
 
-/// `wienx calculate CASE [-events FILE] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]`: with `-setrmt` first the
+/// `wienx calculate CASE [-events FILE] [-sgroup] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]`: with `-sgroup`
+/// first the struct file that `wienx sgroup` writes (conventional cell, equivalent atoms), with `-setrmt` the
 /// sphere radii as `wienx setrmt` chooses them (the file given is kept as `CASE.struct_given`), then
 /// `wienx init` with its options, then `wienx scf` with its options, in the current directory.
 pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut events = None;
-    let mut set_radii = false;
+    let (mut find_symmetry, mut set_radii) = (false, false);
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     let mut target = 0;
     let mut words = options.iter();
@@ -69,6 +70,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                         .ok_or_else(|| Error::Invalid("-events needs a file name".into()))?,
                 );
             }
+            ("-sgroup", 0) => find_symmetry = true,
             ("-setrmt", 0) => set_radii = true,
             ("-init", 0) => target = 1,
             ("-scf", 0 | 1) => target = 2,
@@ -78,7 +80,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         }
     }
     let mut record = Record::open(events)?;
-    let outcome = stages(case, set_radii, &for_init, &for_scf, &mut record);
+    let outcome = stages(case, (find_symmetry, set_radii), &for_init, &for_scf, &mut record);
     match &outcome {
         Ok(end) => {
             let result = match end {
@@ -94,12 +96,34 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     outcome.map(|end| end == End::Converged)
 }
 
-fn stages(case: &str, set_radii: bool, for_init: &[&str], for_scf: &[&str], record: &mut Record) -> Result<End> {
+fn stages(
+    case: &str,
+    (find_symmetry, set_radii): (bool, bool),
+    for_init: &[&str],
+    for_scf: &[&str],
+    record: &mut Record,
+) -> Result<End> {
     record.add(json!({ "event": "stage", "stage": "init" }));
+    if find_symmetry || set_radii {
+        std::fs::copy(format!("{case}.struct"), format!("{case}.struct_given"))?;
+    }
+    if find_symmetry {
+        // as by hand: x sgroup; cp case.struct_sgroup case.struct
+        programs::sgroup(case, &[]).map_err(|e| {
+            let e = match e {
+                Error::Invalid(message) => message,
+                other => other.to_string(),
+            };
+            Error::Invalid(format!(
+                "the symmetry of the structure was not found (sgroup: {e}); lattice parameters or positions \
+                 may be rounded too coarsely for its tolerance of 0.00001"
+            ))
+        })?;
+        std::fs::copy(format!("{case}.struct_sgroup"), format!("{case}.struct"))?;
+    }
     if set_radii {
         // as by hand: setrmt_lapw case; cp case.struct_setrmt case.struct
         programs::setrmt(case, &[])?;
-        std::fs::copy(format!("{case}.struct"), format!("{case}.struct_given"))?;
         std::fs::copy(format!("{case}.struct_setrmt"), format!("{case}.struct"))?;
     }
     if !init::init(case, for_init)? {

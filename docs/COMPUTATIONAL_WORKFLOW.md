@@ -13,7 +13,7 @@ A `linuxgfortran` configuration is provided (`SRC/siteconfig_lapw:4628`).
 | Step | Program | What it does |
 |---|---|---|
 | 1 | `nn` | Compares neighbour shells (distance tolerance 1e-5) and rewrites the structure if atoms are wrongly marked equivalent |
-| 2 | `sgroup` | Finds the space group |
+| 2 | `sgroup` | Finds the space group (migrated: `wienx sgroup`) |
 | 3 | `symmetry` | Finds operations (tolerance 1e-4), site groups, local rotations and LM lists up to l = 6 |
 | 4 | `lstart` | Solves each free atom and writes default `in0`, `in1`, `in2`, `inc`, `inm` files |
 | 5 | `kgen` | Builds the k-mesh and tetrahedra |

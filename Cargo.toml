@@ -29,6 +29,7 @@ wienx-math = { path = "crates/core/wienx-math" }
 wienx-crystal = { path = "crates/scientific/wienx-crystal" }
 wienx-geometry = { path = "crates/scientific/wienx-geometry" }
 wienx-symmetry = { path = "crates/scientific/wienx-symmetry" }
+wienx-sgroup = { path = "crates/scientific/wienx-sgroup" }
 wienx-electronic-structure = { path = "crates/scientific/wienx-electronic-structure" }
 wienx-density-functional = { path = "crates/scientific/wienx-density-functional" }
 wienx-atomic = { path = "crates/scientific/wienx-atomic" }
@@ -41,3 +42,7 @@ wienx-scf = { path = "crates/scientific/wienx-scf" }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
+
+# its test of the decision tables goes through eleven million combinations
+[profile.dev.package.wienx-sgroup]
+opt-level = 2

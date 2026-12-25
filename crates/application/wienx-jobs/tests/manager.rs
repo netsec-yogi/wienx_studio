@@ -66,6 +66,8 @@ fn request(name: &str, what: &str) -> Request {
         struct_file: "a struct file\n".into(),
         init_options: vec!["-numk".into(), "10".into()],
         scf_options: vec![what.into()],
+        find_symmetry: false,
+        from_structure: false,
         set_radii: false,
         threads: Some(3),
     }

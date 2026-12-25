@@ -97,6 +97,12 @@ pub struct Request {
     pub init_options: Vec<String>,
     /// Options of the cycle, as on the command line of `wienx scf`.
     pub scf_options: Vec<String>,
+    /// Whether the engine first finds the conventional cell and the equivalent atoms (`sgroup`).
+    #[serde(default)]
+    pub find_symmetry: bool,
+    /// Whether the struct file was written from the structure of the project.
+    #[serde(default)]
+    pub from_structure: bool,
     /// Whether the engine sets the sphere radii from the neighbour distances first.
     #[serde(default)]
     pub set_radii: bool,
@@ -127,6 +133,12 @@ pub struct Job {
     pub init_options: Vec<String>,
     /// Options of the cycle.
     pub scf_options: Vec<String>,
+    /// Whether the engine finds the conventional cell and the equivalent atoms first.
+    #[serde(default)]
+    pub find_symmetry: bool,
+    /// Whether the struct file was written from the structure of the project.
+    #[serde(default)]
+    pub from_structure: bool,
     /// Whether the engine sets the sphere radii first.
     #[serde(default)]
     pub set_radii: bool,
@@ -280,6 +292,7 @@ impl Inner {
         command
             .args(&engine.arguments)
             .args(["calculate", CASE, "-events", "../events.jsonl"])
+            .args(job.find_symmetry.then_some("-sgroup"))
             .args(job.set_radii.then_some("-setrmt"))
             .arg("-init")
             .args(&job.init_options)
@@ -512,6 +525,8 @@ impl Manager {
             finished_at: None,
             init_options: request.init_options.clone(),
             scf_options: request.scf_options.clone(),
+            find_symmetry: request.find_symmetry,
+            from_structure: request.from_structure,
             set_radii: request.set_radii,
             threads: request.threads,
             pid: None,

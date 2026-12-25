@@ -2,11 +2,28 @@
 // fixed, contract-shaped fixtures and records every request. Used by tests only.
 
 import { vi } from "vitest";
-import type { Checked, Feature, JobDetail, NewCalculation, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
+import type {
+  Checked,
+  Feature,
+  JobDetail,
+  NewCalculation,
+  Project,
+  Report,
+  Resources,
+  Settings,
+  Structure,
+  Verification,
+} from "../types/api";
 
 export const STRUCTURE: Structure = {
   name: "rock salt",
-  lattice: { vectors: [[5.64, 0, 0], [0, 5.64, 0], [0, 0, 5.64]] },
+  lattice: {
+    vectors: [
+      [5.64, 0, 0],
+      [0, 5.64, 0],
+      [0, 0, 5.64],
+    ],
+  },
   sites: [
     { label: "Na1", element: "Na", fractional: [0, 0, 0] },
     { label: "Cl1", element: "Cl", fractional: [0.5, 0.5, 0.5] },
@@ -16,7 +33,13 @@ export const STRUCTURE: Structure = {
 export const REPORT: Report = {
   valid: true,
   issues: [
-    { severity: "warning", code: "test_warning", message: "Fixture warning about site 2", explanation: "Explains why it matters.", sites: [1] },
+    {
+      severity: "warning",
+      code: "test_warning",
+      message: "Fixture warning about site 2",
+      explanation: "Explains why it matters.",
+      sites: [1],
+    },
   ],
   summary: {
     formula: "NaCl",
@@ -62,19 +85,63 @@ export const SETTINGS: Settings = {
 };
 
 export const RESOURCES: Resources = {
-  cpu: { vendor: "TestVendor", model: "Fixture CPU 9000", architecture: "x86_64", sockets: 1, physical_cores: 4, logical_cores: 8, simd: ["avx2"], frequency_mhz: 3000 },
-  memory: { total_bytes: 16 * 1024 ** 3, available_bytes: 12 * 1024 ** 3, swap_total_bytes: 0, swap_free_bytes: 0, limit_bytes: null },
+  cpu: {
+    vendor: "TestVendor",
+    model: "Fixture CPU 9000",
+    architecture: "x86_64",
+    sockets: 1,
+    physical_cores: 4,
+    logical_cores: 8,
+    simd: ["avx2"],
+    frequency_mhz: 3000,
+  },
+  memory: {
+    total_bytes: 16 * 1024 ** 3,
+    available_bytes: 12 * 1024 ** 3,
+    swap_total_bytes: 0,
+    swap_free_bytes: 0,
+    limit_bytes: null,
+  },
   numa: [{ id: 0, cpus: "0-7", memory_total_bytes: 16 * 1024 ** 3 }],
-  disks: [{ purpose: "data", path: "/data", total_bytes: 100 * 1024 ** 3, available_bytes: 40 * 1024 ** 3 }],
+  disks: [
+    {
+      purpose: "data",
+      path: "/data",
+      total_bytes: 100 * 1024 ** 3,
+      available_bytes: 40 * 1024 ** 3,
+    },
+  ],
   gpus: [],
-  libraries: [{ name: "fixture-blas", found: false, detail: "not searched in tests" }],
-  usage: { cpu_percent: 12.5, per_core_percent: [10, 15, 10, 15, 10, 15, 10, 15], load_average: [0.5, 0.4, 0.3], process_rss_bytes: 50 * 1024 ** 2, process_threads: 6 },
+  libraries: [
+    { name: "fixture-blas", found: false, detail: "not searched in tests" },
+  ],
+  usage: {
+    cpu_percent: 12.5,
+    per_core_percent: [10, 15, 10, 15, 10, 15, 10, 15],
+    load_average: [0.5, 0.4, 0.3],
+    process_rss_bytes: 50 * 1024 ** 2,
+    process_threads: 6,
+  },
   measured_at: "2026-02-01T10:00:03Z",
 };
 
 export const FEATURES: Feature[] = [
-  { id: "structure.cif_import", area: "Structure", name: "CIF import", status: "implemented_not_validated", interface: "gui", note: "fixture" },
-  { id: "scf.cycle", area: "Calculation", name: "SCF cycle", status: "planned", interface: "none", note: "fixture" },
+  {
+    id: "structure.cif_import",
+    area: "Structure",
+    name: "CIF import",
+    status: "implemented_not_validated",
+    interface: "gui",
+    note: "fixture",
+  },
+  {
+    id: "scf.cycle",
+    area: "Calculation",
+    name: "SCF cycle",
+    status: "planned",
+    interface: "none",
+    note: "fixture",
+  },
 ];
 
 export const VERIFICATION: Verification = {
@@ -82,8 +149,24 @@ export const VERIFICATION: Verification = {
   started_at: "2026-02-01T10:05:00Z",
   duration_ms: 12.5,
   tests: [
-    { id: "t1", name: "Fixture identity", description: "A fixed test record", quantity: "max |error|", status: "passed", measured: 1.5e-13, tolerance: 1e-10 },
-    { id: "t2", name: "Fixture failure", description: "A fixed failing record", quantity: "residual", status: "failed", measured: 3e-4, tolerance: 1e-8 },
+    {
+      id: "t1",
+      name: "Fixture identity",
+      description: "A fixed test record",
+      quantity: "max |error|",
+      status: "passed",
+      measured: 1.5e-13,
+      tolerance: 1e-10,
+    },
+    {
+      id: "t2",
+      name: "Fixture failure",
+      description: "A fixed failing record",
+      quantity: "residual",
+      status: "failed",
+      measured: 3e-4,
+      tolerance: 1e-8,
+    },
   ],
 };
 
@@ -101,6 +184,8 @@ export const JOB: JobDetail = {
     init_options: ["-prec", "1", "-vxc", "PBE"],
     scf_options: ["-ec", "0.0001", "-i", "40"],
     set_radii: false,
+    find_symmetry: false,
+    from_structure: false,
     threads: null,
     pid: null,
     exit_code: 0,
@@ -114,10 +199,31 @@ export const JOB: JobDetail = {
   distance: "0.0012345",
   result: "converged",
   iteration_records: [
-    { number: 1, energy: "-1160.10000000", distance: "0.0456789", fermi_energy: "0.4100000000", energy_converged: false, charge_converged: null, seconds: 14.2 },
-    { number: 2, energy: "-1160.14339288", distance: "0.0012345", fermi_energy: "0.4120000000", energy_converged: true, charge_converged: null, seconds: 15.1 },
+    {
+      number: 1,
+      energy: "-1160.10000000",
+      distance: "0.0456789",
+      fermi_energy: "0.4100000000",
+      energy_converged: false,
+      charge_converged: null,
+      seconds: 14.2,
+    },
+    {
+      number: 2,
+      energy: "-1160.14339288",
+      distance: "0.0012345",
+      fermi_energy: "0.4120000000",
+      energy_converged: true,
+      charge_converged: null,
+      seconds: 15.1,
+    },
   ],
-  end: { result: "converged", energy: "-1160.14339288", fermi_energy: "0.4120000000", gap_ev: "0.603" },
+  end: {
+    result: "converged",
+    energy: "-1160.14339288",
+    fermi_energy: "0.4120000000",
+    gap_ev: "0.603",
+  },
 };
 
 export interface Recorded {
@@ -135,11 +241,20 @@ export interface FakeBackendOptions {
 }
 
 function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 function notFound(what: string): Response {
-  return json(404, { error: { code: "not_found", message: `${what} does not exist`, details: null } });
+  return json(404, {
+    error: {
+      code: "not_found",
+      message: `${what} does not exist`,
+      details: null,
+    },
+  });
 }
 
 export function installFakeBackend(options: FakeBackendOptions = {}) {
@@ -157,7 +272,11 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
     const key = `${method} ${path}`;
     switch (key) {
       case "GET /system/health":
-        return json(200, { status: "ok", version: "0.1.0-test", data_dir: "/data" });
+        return json(200, {
+          status: "ok",
+          version: "0.1.0-test",
+          data_dir: "/data",
+        });
       case "GET /system/resources":
         return json(200, RESOURCES);
       case "GET /system/verification":
@@ -169,8 +288,20 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
         return json(200, FEATURES);
       case "GET /elements":
         return json(200, [
-          { atomic_number: 11, symbol: "Na", name: "Sodium", mass: 22.99, covalent_radius: 1.66 },
-          { atomic_number: 17, symbol: "Cl", name: "Chlorine", mass: 35.45, covalent_radius: 1.02 },
+          {
+            atomic_number: 11,
+            symbol: "Na",
+            name: "Sodium",
+            mass: 22.99,
+            covalent_radius: 1.66,
+          },
+          {
+            atomic_number: 17,
+            symbol: "Cl",
+            name: "Chlorine",
+            mass: 35.45,
+            covalent_radius: 1.02,
+          },
         ]);
       case "GET /settings":
         return json(200, state.settings);
@@ -180,13 +311,23 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       case "GET /projects":
         return json(200, state.projects);
       case "POST /projects": {
-        const created: Project = { ...PROJECT, ...(body as { name: string }), id: "p-new", has_structure: false, formula: null, site_count: null };
+        const created: Project = {
+          ...PROJECT,
+          ...(body as { name: string }),
+          id: "p-new",
+          has_structure: false,
+          formula: null,
+          site_count: null,
+        };
         state.projects = [...state.projects, created];
         return json(201, created);
       }
       case "POST /structures/edit": {
         const request = body as { structure: Structure };
-        return json(200, { structure: { ...request.structure }, report: REPORT });
+        return json(200, {
+          structure: { ...request.structure },
+          report: REPORT,
+        });
       }
       default:
         break;
@@ -196,7 +337,22 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       const request = body as NewCalculation;
       const created: JobDetail = {
         ...JOB,
-        job: { ...JOB.job, id: "j-new", name: request.name, project_id: request.project_id, state: "running", finished_at: null, exit_code: null },
+        job: {
+          ...JOB.job,
+          id: "j-new",
+          name: request.name,
+          project_id: request.project_id,
+          state: "running",
+          finished_at: null,
+          exit_code: null,
+          from_structure: request.struct_file === undefined,
+          find_symmetry:
+            request.settings?.find_symmetry ??
+            request.struct_file === undefined,
+          set_radii:
+            request.struct_file === undefined ||
+            request.settings?.set_radii === true,
+        },
         elapsed_seconds: 1,
         stage: "init",
         cycle: null,
@@ -211,16 +367,33 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       return json(201, created);
     }
     const jobsOf = /^\/projects\/([^/]+)\/jobs$/.exec(path);
-    if (jobsOf !== null && method === "GET") return json(200, state.jobs.filter((entry) => entry.job.project_id === jobsOf[1]));
+    if (jobsOf !== null && method === "GET")
+      return json(
+        200,
+        state.jobs.filter((entry) => entry.job.project_id === jobsOf[1]),
+      );
     const jobPath = /^\/jobs\/([^/]+)(\/.*)?$/.exec(path);
     if (jobPath !== null) {
       const found = state.jobs.find((entry) => entry.job.id === jobPath[1]);
       if (found === undefined) return notFound("The calculation");
       const rest = jobPath[2] ?? "";
       if (method === "GET" && rest === "") return json(200, found);
-      if (method === "GET" && rest === "/log") return json(200, { text: "cycle 2: energy -1160.14339288 Ry\n\nconverged after 2 iterations\n" });
-      if (method === "GET" && rest === "/files") return json(200, [{ name: "case.scf", size: 2048 }, { name: "case.struct", size: 900 }]);
-      if (method === "GET" && rest === "/files/case.scf") return json(200, { name: "case.scf", size: 2048, truncated: false, text: ":ENE  : -1160.14339288\n" });
+      if (method === "GET" && rest === "/log")
+        return json(200, {
+          text: "cycle 2: energy -1160.14339288 Ry\n\nconverged after 2 iterations\n",
+        });
+      if (method === "GET" && rest === "/files")
+        return json(200, [
+          { name: "case.scf", size: 2048 },
+          { name: "case.struct", size: 900 },
+        ]);
+      if (method === "GET" && rest === "/files/case.scf")
+        return json(200, {
+          name: "case.scf",
+          size: 2048,
+          truncated: false,
+          text: ":ENE  : -1160.14339288\n",
+        });
       if (method === "POST" && rest === "/cancel") {
         found.job = { ...found.job, state: "cancelled" };
         return json(200, found);
@@ -232,19 +405,32 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
     }
     const structureOf = /^\/projects\/([^/]+)\/structure$/.exec(path);
     if (structureOf !== null) {
-      const project = state.projects.find((entry) => entry.id === structureOf[1]);
+      const project = state.projects.find(
+        (entry) => entry.id === structureOf[1],
+      );
       if (project === undefined) return notFound("The project");
-      if (method === "GET") return project.has_structure ? json(200, checked) : notFound("A structure for this project");
-      if (method === "PUT") return json(200, { structure: body, report: REPORT });
+      if (method === "GET")
+        return project.has_structure
+          ? json(200, checked)
+          : notFound("A structure for this project");
+      if (method === "PUT")
+        return json(200, { structure: body, report: REPORT });
     }
-    return json(400, { error: { code: "bad_request", message: `the test backend has no answer for ${key}`, details: null } });
+    return json(400, {
+      error: {
+        code: "bad_request",
+        message: `the test backend has no answer for ${key}`,
+        details: null,
+      },
+    });
   };
 
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     if (state.down) return Promise.reject(new TypeError("connection refused"));
     const path = url.replace(/^\/api\/v1/, "");
     const method = init?.method ?? "GET";
-    const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    const body: unknown =
+      typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     state.requests.push({ method, path, body });
     return Promise.resolve(route(method, path, body));
   });
@@ -252,6 +438,9 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
 
   return {
     state,
-    requests: (method: string, path: string) => state.requests.filter((request) => request.method === method && request.path === path),
+    requests: (method: string, path: string) =>
+      state.requests.filter(
+        (request) => request.method === method && request.path === path,
+      ),
   };
 }

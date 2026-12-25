@@ -259,6 +259,7 @@ Assembled in `SRC_mixer/scfana.f` from labels in `case.scf`: the `:SUM` eigenval
 
 ## Conventions a port must reproduce
 
+- `symmetry` (`latsym.f`, `rstruc.f`, `symmetry.f`) takes a lattice angle closer than 0.00001° to 90° as 90°, in its analysis and in the lattice line of `case.struct_st`. `sgroup` writes cubic cells with angles such as 90.000003 (single-precision π in its conversion), so the two programs in a row depend on it. The migrated `symmetry` lacked this until the chain `sgroup`, `setrmt`, `init` was compared (CoO); no struct file of the earlier comparisons had such an angle.
 - `clmsum` stores `r^2 rho`, with an extra `sqrt(4 pi)` on the first LM component.
 - `vsp` stores `r V / sqrt(4 pi)`; `vns` stores `V` without `r^2`.
 - Cubic sites combine LM pairs with fixed coefficients.
@@ -323,6 +324,12 @@ Found while migrating programs. These were **reproduced by running the original*
 | `SRC/init_lapw`, after `nn` | If `nn` warns and leaves no `case.struct_nn`, the batch mode repeats `nn` for ever | `wienx init` stops with a message |
 | `SRC/init_lapw` with `instgen_lapw`, atom names such as `O1` | `instgen_lapw` needs the element symbol alone in the first two columns; otherwise it writes warnings into `case.inst`, `lstart` stops, the script ends with "Subscript out of range", status 0, "init_lapw finished" in the day file and an empty `case.clmsum` | `wienx init` refuses such names with a message |
 | `SRC/init_lapw -b`, after `sgroup` | `grep ERROR case.outputsgroup` is tested in a way that cannot match in batch mode; `sgroup` has no effect on the files | Not run (D-027) |
+| D-27 `SRC_sgroup` (`sgroup.c:96`, `673`, `986`, `math_sg.c:225`) | Matrices `double[3][3]` are run through as `T[0][i]` with `i` up to 8 (and `[4][3]` arrays up to 11). That is undefined in C; gcc 13.3 with the default optimisation of the WIEN2k build produces a program that ends with `Error lat==CUBIC in det_pgrp()` for every cubic structure (silicon, GaAs), so `x sgroup` of such a build leaves an empty report and no `case.struct_sgroup` | The reference is built with `-O0` (`validation/build_sgroup_reference.sh`); WienX has no such access |
+| `SRC_sgroup/sgroup.c`, `asgn_cell()` | The number of atoms per sort is assigned to itself instead of copied | None: the numbers are counted again before they are used |
+| `SRC_sgroup/sgroup.c`, `find_space_group()` | The branch for the point group C3i is not chained with `else` to the next one | None |
+| `SRC_sgroup/io.c`, `read_WIEN_data()` | Atoms whose names differ after the element symbol (`Si1`, `Si2`) are different sorts and are never found equivalent; a struct file written atom by atom with numbered names therefore keeps all its atoms, whatever its symmetry | Same rule; a structure whose symmetry is to be found is written with the element symbol alone |
+| `SRC_sgroup/io.c`, `write_WIEN_struct()` | Of the nuclear charge only five characters are copied (`Z: 31.0`), so a file with `Z:  31.00000` comes back as `Z:  31.` ; the sphere radius and mesh of the first atom of a sort go to all sets it is divided into | Same output |
+| `SRC_sgroup/io.c`, fixed columns | Lines shorter than the columns read are read past their end (contents of the line before) | WienX reads nothing there |
 | `SRC/setrmt_lapw`, reading `case.outputnn` | The list of neighbours of an atom is read until a distance exceeds 3.3 radii; the line that ends it is consumed, and if that line is the header of the next atom (an atom with fewer near neighbours than the list holds) that atom is skipped and keeps its starting radius | Copied as is (the output of nn is read by the same columns). Not met in 647 calls |
 | `SRC/setrmt_lapw`, writing `case.struct_setrmt` | The first four lines and all other lines are written with `printf` and the line as format, so a per cent sign in the title is taken as a conversion; the old radius is used as a regular expression | The lines are copied literally; a title with a per cent sign therefore differs from the original |
 | `SRC_lapw1/inilpw.f:563,576` | 200 Ry is added to the energies of APW+lo for the file headers and subtracted again in place | The energies used afterwards differ from those of `ATPAR` by about 1e-14 Ry. Copied as is |
@@ -342,4 +349,4 @@ Limits measured while testing:
 
 ## Not yet studied
 
-Individual functional files, stress terms, `sgroup`, `lapwdm`, `orb`, `hf`, `nlvdw`, `nmr`, and all property programs.
+Individual functional files, stress terms, `lapwdm`, `orb`, `hf`, `nlvdw`, `nmr`, and all property programs.

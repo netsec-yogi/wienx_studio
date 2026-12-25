@@ -53,6 +53,15 @@ fn into_cell(x: f64, upper: f64) -> f64 {
 /// # Errors
 /// If the structure is invalid or a site symmetry is not one of the crystallographic point groups.
 pub fn analyse(s: &Structure) -> Result<Analysis> {
+    // As latsym.f, rstruc.f and symmetry.f: an angle closer than 0.00001 degrees to a right angle is a right
+    // angle, in the analysis and in the struct file written (sgroup writes cubic cells with 90.000003).
+    let mut right = s.clone();
+    for angle in &mut right.angles {
+        if (*angle - 90.0).abs() < 0.00001 {
+            *angle = 90.0;
+        }
+    }
+    let s = &right;
     let lattice = Lattice::new(s)?;
     let space_group = SpaceGroup::find(s, &lattice);
     let mut structure = s.clone();

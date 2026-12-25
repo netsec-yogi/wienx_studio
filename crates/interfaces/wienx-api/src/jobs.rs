@@ -39,6 +39,10 @@ pub struct CalculationSettings {
     /// `setrmt_lapw` does (default: the radii of the struct file are used).
     #[serde(default)]
     pub set_radii: bool,
+    /// Find the space group, the conventional cell and the equivalent atoms first, as `x sgroup` does and
+    /// with its struct file (default: yes for the structure of the project, no for a struct file).
+    #[serde(default)]
+    pub find_symmetry: Option<bool>,
 }
 
 /// Body of `POST /jobs`.
@@ -48,8 +52,9 @@ pub struct NewCalculation {
     pub project_id: String,
     /// Name for the list of jobs.
     pub name: String,
-    /// Text of the WIEN2k struct file.
-    pub struct_file: String,
+    /// Text of the WIEN2k struct file. Without it the calculation starts from the structure of the project.
+    #[serde(default)]
+    pub struct_file: Option<String>,
     /// The choices; all optional.
     #[serde(default)]
     pub settings: Option<CalculationSettings>,
@@ -117,17 +122,32 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
     Ok((init, scf))
 }
 
-/// The request for the job manager.
+/// Whether the symmetry is looked for first: as asked, else for the structure of a project only.
+pub fn finds_symmetry(new: &NewCalculation) -> bool {
+    let asked = new.settings.as_ref().and_then(|s| s.find_symmetry);
+    asked.unwrap_or(new.struct_file.is_none())
+}
+
+/// The request for the job manager. `struct_file` is the file the engine starts from: the one given, or the
+/// one written from the structure of the project (`from_structure`), whose sphere radii are provisional and
+/// are therefore always set.
 ///
 /// # Errors
 /// As [`options`].
-pub fn request(new: NewCalculation, threads: Option<u32>) -> Result<Request, String> {
+pub fn request(
+    new: NewCalculation,
+    struct_file: String,
+    from_structure: bool,
+    threads: Option<u32>,
+) -> Result<Request, String> {
     let (init_options, scf_options) = options(new.settings.as_ref())?;
     Ok(Request {
-        set_radii: new.settings.as_ref().is_some_and(|s| s.set_radii),
+        find_symmetry: finds_symmetry(&new),
+        from_structure,
+        set_radii: from_structure || new.settings.as_ref().is_some_and(|s| s.set_radii),
         project_id: new.project_id,
         name: new.name,
-        struct_file: new.struct_file,
+        struct_file,
         init_options,
         scf_options,
         threads,
@@ -197,5 +217,32 @@ mod tests {
             assert!(options(Some(&settings(bad.clone()))).is_err(), "{bad}");
         }
         assert!(serde_json::from_value::<CalculationSettings>(json!({ "spin": true })).is_err());
+    }
+
+    #[test]
+    fn a_structure_of_the_project_gets_symmetry_and_radii_unless_told_otherwise() {
+        let new = |body: Value| serde_json::from_value::<NewCalculation>(body).unwrap();
+        let of_project = request(
+            new(json!({ "project_id": "p", "name": "n" })),
+            "text".into(),
+            true,
+            None,
+        )
+        .unwrap();
+        assert!(of_project.find_symmetry && of_project.set_radii && of_project.from_structure);
+        let as_given = new(json!({ "project_id": "p", "name": "n", "settings": { "find_symmetry": false } }));
+        let as_given = request(as_given, "text".into(), true, None).unwrap();
+        assert!(!as_given.find_symmetry && as_given.set_radii);
+        let file = request(
+            new(json!({ "project_id": "p", "name": "n", "struct_file": "f" })),
+            "f".into(),
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(!file.find_symmetry && !file.set_radii && !file.from_structure);
+        let file =
+            new(json!({ "project_id": "p", "name": "n", "struct_file": "f", "settings": { "find_symmetry": true } }));
+        assert!(request(file, "f".into(), false, None).unwrap().find_symmetry);
     }
 }

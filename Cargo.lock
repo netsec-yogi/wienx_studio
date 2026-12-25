@@ -4855,6 +4855,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wienx-sgroup"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "wienx-structure"
 version = "0.1.0"
 dependencies = [
@@ -4892,6 +4899,7 @@ dependencies = [
  "wienx-mixing",
  "wienx-potential",
  "wienx-scf",
+ "wienx-sgroup",
  "wienx-structure",
  "wienx-symmetry",
 ]

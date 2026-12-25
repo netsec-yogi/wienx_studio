@@ -7,12 +7,27 @@ import { formatBytes } from "../../lib/format";
 import { decimalError, integerError } from "../../lib/jobs";
 import { api } from "../../services/api";
 import { useApp } from "../../state/contexts";
-import type { CalculationSettings, JobSummary, Project } from "../../types/api";
+import type {
+  CalculationSettings,
+  JobSummary,
+  NewCalculation,
+  Project,
+} from "../../types/api";
 
 const FUNCTIONALS = [
   { value: "PBE", label: "PBE (generalised gradient approximation)" },
   { value: "PBESOL", label: "PBEsol" },
   { value: "LDA", label: "LDA" },
+] as const;
+
+const SOURCES = [
+  { value: "project", label: "Structure of the project" },
+  { value: "file", label: "WIEN2k struct file" },
+] as const;
+
+const SYMMETRY = [
+  { value: "find", label: "Find space group and equivalent atoms (sgroup)" },
+  { value: "given", label: "Use the cell as it is" },
 ] as const;
 
 const RADII = [
@@ -37,12 +52,27 @@ interface Props {
  * Collects what a calculation needs and hands it to the backend. Nothing is
  * decided here: empty fields leave the choice to the initialisation of the engine.
  */
-export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted }: Props) {
+export function NewCalculationDialog({
+  projects,
+  projectId,
+  onClose,
+  onSubmitted,
+}: Props) {
   const { reportError } = useApp();
-  const first = projects.find((project) => project.id === projectId) ?? projects[0];
+  const first =
+    projects.find((project) => project.id === projectId) ?? projects[0];
   const [project, setProject] = useState(first?.id ?? "");
   const [name, setName] = useState("");
-  const [file, setFile] = useState<{ name: string; size: number; text: string } | null>(null);
+  const [source, setSource] = useState<"project" | "file">(
+    first?.has_structure === true ? "project" : "file",
+  );
+  // null: as the backend chooses, which is to look for it in a structure of a project and not in a struct file
+  const [symmetry, setSymmetry] = useState<"find" | "given" | null>(null);
+  const [file, setFile] = useState<{
+    name: string;
+    size: number;
+    text: string;
+  } | null>(null);
   const [radii, setRadii] = useState<"file" | "set">("file");
   const [precision, setPrecision] = useState<"0" | "1">("1");
   const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
@@ -55,10 +85,21 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const rkmaxRange = rkmax.trim() !== "" && (Number(rkmax) < 2 || Number(rkmax) > 12) ? "RKmax must be between 2 and 12." : null;
+  const rkmaxRange =
+    rkmax.trim() !== "" && (Number(rkmax) < 2 || Number(rkmax) > 12)
+      ? "RKmax must be between 2 and 12."
+      : null;
   const errors = {
     name: name.trim() === "" ? "A calculation needs a name." : null,
-    file: file === null ? "Choose the struct file of the structure." : null,
+    file:
+      source === "file" && file === null
+        ? "Choose the struct file of the structure."
+        : null,
+    structure:
+      source === "project" &&
+      projects.find((entry) => entry.id === project)?.has_structure !== true
+        ? "This project has no structure yet. Import or build one in the structure editor, or choose a struct file."
+        : null,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),
     rkmax: decimalError(rkmax, "RKmax") ?? rkmaxRange,
     energyLimit: decimalError(energyLimit, "The energy limit"),
@@ -70,7 +111,11 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
 
   const read = async (chosen: File) => {
     try {
-      setFile({ name: chosen.name, size: chosen.size, text: await chosen.text() });
+      setFile({
+        name: chosen.name,
+        size: chosen.size,
+        text: await chosen.text(),
+      });
       if (name.trim() === "") setName(chosen.name.replace(/\.struct$/i, ""));
     } catch (error) {
       reportError(error);
@@ -80,17 +125,27 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (invalid || file === null || project === "") return;
-    const settings: CalculationSettings = { precision: precision === "0" ? 0 : 1, functional };
+    if (invalid || project === "") return;
+    const settings: CalculationSettings = {
+      precision: precision === "0" ? 0 : 1,
+      functional,
+    };
     if (kpoints.trim() !== "") settings.kpoints = Number(kpoints);
     if (rkmax.trim() !== "") settings.rkmax = rkmax.trim();
     if (energyLimit.trim() !== "") settings.energy_limit = energyLimit.trim();
     if (chargeLimit.trim() !== "") settings.charge_limit = chargeLimit.trim();
     if (iterations.trim() !== "") settings.max_iterations = Number(iterations);
-    if (radii === "set") settings.set_radii = true;
+    if (source === "file" && radii === "set") settings.set_radii = true;
+    if (symmetry !== null) settings.find_symmetry = symmetry === "find";
     setBusy(true);
     try {
-      onSubmitted(await api.submitJob({ project_id: project, name: name.trim(), struct_file: file.text, settings }));
+      const request: NewCalculation = {
+        project_id: project,
+        name: name.trim(),
+        settings,
+      };
+      if (source === "file" && file !== null) request.struct_file = file.text;
+      onSubmitted(await api.submitJob(request));
       onClose();
     } catch (error) {
       reportError(error);
@@ -100,52 +155,101 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
 
   return (
     <Dialog title="New calculation" onClose={onClose} size="lg">
-      <form className="stack" onSubmit={(event) => void submit(event)} noValidate>
+      <form
+        className="stack"
+        onSubmit={(event) => void submit(event)}
+        noValidate
+      >
         <p className="muted">
-          A self-consistent calculation without spin polarisation: initialisation as <code>init_lapw</code> of WIEN2k in batch mode, then the SCF
-          cycle. It starts from a WIEN2k struct file, which carries the sphere radii; the structure stored in a project cannot be used directly yet.
+          A self-consistent calculation without spin polarisation:
+          initialisation as <code>init_lapw</code> of WIEN2k in batch mode, then
+          the SCF cycle. It starts from the structure stored in the project or
+          from a WIEN2k struct file.
         </p>
         <SelectField
           label="Project"
           value={project}
-          options={projects.map((entry) => ({ value: entry.id, label: entry.name }))}
+          options={projects.map((entry) => ({
+            value: entry.id,
+            label: entry.name,
+          }))}
           onChange={setProject}
           hint="The calculation is listed under this project."
         />
-        <div className="stack">
-          <input
-            ref={inputRef}
-            type="file"
-            className="sr-only"
-            accept=".struct"
-            aria-label="Struct file"
-            onChange={(event) => {
-              const chosen = event.target.files?.[0];
-              event.target.value = "";
-              if (chosen !== undefined) void read(chosen);
-            }}
-          />
-          <div className="row">
-            <Button icon={<FileUp size={15} aria-hidden />} onClick={() => inputRef.current?.click()}>
-              Choose struct file…
-            </Button>
-            <span className={file === null ? "muted" : "mono"}>{file === null ? "No file chosen" : `${file.name} (${formatBytes(file.size)})`}</span>
+        <SelectField
+          label="Structure"
+          value={source}
+          options={SOURCES}
+          onChange={setSource}
+          hint={
+            source === "project"
+              ? "The cell is written with every atom on its own; the sphere radii are set from the neighbour distances (setrmt)."
+              : "The file is used as it is, with its lattice type, equivalent atoms and sphere radii, unless chosen otherwise below."
+          }
+        />
+        {source === "project" && shown(errors.structure) !== null && (
+          <span className="field__error" role="alert">
+            {errors.structure}
+          </span>
+        )}
+        {source === "file" && (
+          <div className="stack">
+            <input
+              ref={inputRef}
+              type="file"
+              className="sr-only"
+              accept=".struct"
+              aria-label="Struct file"
+              onChange={(event) => {
+                const chosen = event.target.files?.[0];
+                event.target.value = "";
+                if (chosen !== undefined) void read(chosen);
+              }}
+            />
+            <div className="row">
+              <Button
+                icon={<FileUp size={15} aria-hidden />}
+                onClick={() => inputRef.current?.click()}
+              >
+                Choose struct file…
+              </Button>
+              <span className={file === null ? "muted" : "mono"}>
+                {file === null
+                  ? "No file chosen"
+                  : `${file.name} (${formatBytes(file.size)})`}
+              </span>
+            </div>
+            {shown(errors.file) !== null && (
+              <span className="field__error" role="alert">
+                {errors.file}
+              </span>
+            )}
           </div>
-          {shown(errors.file) !== null && (
-            <span className="field__error" role="alert">
-              {errors.file}
-            </span>
-          )}
-        </div>
-        <TextField label="Name" value={name} onChange={setName} error={shown(errors.name)} required />
+        )}
+        <TextField
+          label="Name"
+          value={name}
+          onChange={setName}
+          error={shown(errors.name)}
+          required
+        />
         <div className="grid grid--2">
           <SelectField
-            label="Sphere radii"
-            value={radii}
-            options={RADII}
-            onChange={setRadii}
-            hint="Setting them gives all atoms of an element the same radius, as setrmt_lapw of WIEN2k does."
+            label="Symmetry"
+            value={symmetry ?? (source === "project" ? "find" : "given")}
+            options={SYMMETRY}
+            onChange={setSymmetry}
+            hint="Finding it gives the conventional cell with its lattice type, as sgroup of WIEN2k does; it needs positions and cell parameters exact to 0.00001."
           />
+          {source === "file" && (
+            <SelectField
+              label="Sphere radii"
+              value={radii}
+              options={RADII}
+              onChange={setRadii}
+              hint="Setting them gives all atoms of an element the same radius, as setrmt_lapw of WIEN2k does."
+            />
+          )}
           <SelectField
             label="Precision of the initialisation"
             value={precision}
@@ -153,7 +257,12 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             onChange={setPrecision}
             hint="Sets RKmax, the k-mesh and the Fourier cut-offs unless given below."
           />
-          <SelectField label="Exchange-correlation functional" value={functional} options={FUNCTIONALS} onChange={setFunctional} />
+          <SelectField
+            label="Exchange-correlation functional"
+            value={functional}
+            options={FUNCTIONALS}
+            onChange={setFunctional}
+          />
           <TextField
             label="k-points in the whole Brillouin zone"
             value={kpoints}
@@ -162,8 +271,22 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             hint="Empty: chosen from the precision."
             numeric
           />
-          <TextField label="RKmax" value={rkmax} onChange={setRkmax} error={shown(errors.rkmax)} hint="Empty: chosen from the smallest sphere." numeric />
-          <TextField label="Energy convergence" value={energyLimit} onChange={setEnergyLimit} error={shown(errors.energyLimit)} unit="Ry" numeric />
+          <TextField
+            label="RKmax"
+            value={rkmax}
+            onChange={setRkmax}
+            error={shown(errors.rkmax)}
+            hint="Empty: chosen from the smallest sphere."
+            numeric
+          />
+          <TextField
+            label="Energy convergence"
+            value={energyLimit}
+            onChange={setEnergyLimit}
+            error={shown(errors.energyLimit)}
+            unit="Ry"
+            numeric
+          />
           <TextField
             label="Charge convergence"
             value={chargeLimit}
@@ -173,7 +296,13 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             hint="Empty: the charge distance is not tested."
             numeric
           />
-          <TextField label="Largest number of iterations" value={iterations} onChange={setIterations} error={shown(errors.iterations)} numeric />
+          <TextField
+            label="Largest number of iterations"
+            value={iterations}
+            onChange={setIterations}
+            error={shown(errors.iterations)}
+            numeric
+          />
         </div>
         <div className="row row--end">
           <Button onClick={onClose}>Cancel</Button>

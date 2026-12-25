@@ -15,9 +15,12 @@ use wienx_crystal::Structure;
 const USAGE: &str = "usage:
   wienx struct check FILE...       validate case.struct files
   wienx struct format FILE         print the file in standard WIEN2k layout
-  wienx struct expand FILE         print the structure as the application writes a struct file: the whole
+  wienx struct expand FILE [-elements]
+                                    print the structure as the application writes a struct file: the whole
                                     conventional cell as lattice P (or H), every atom on its own, all sphere
-                                    radii 2.0 bohr (to be set with wienx setrmt)
+                                    radii 2.0 bohr (to be set with wienx setrmt); with -elements the atoms
+                                    are named by their element alone, the form wienx sgroup needs to find
+                                    equivalent atoms (atoms with different names stay different)
   wienx nn CASE [-factor F] [-dlimit D] [-dstmax D] [-add] [-first]
                                     neighbours, sphere overlaps, equivalence of atoms
                                     reads CASE.struct, writes CASE.outputnn, CASE.nnshells
@@ -27,6 +30,10 @@ const USAGE: &str = "usage:
                                     runs nn, then gives all atoms of an element the same radius; -r reduces
                                     them, -orig uses the older rule, -a sets the given radii instead
                                     reads CASE.struct, writes CASE.struct_setrmt (and the files of nn)
+  wienx sgroup CASE [-tol T]       space group and conventional cell of the structure (sgroup):
+                                    true translations, Bravais lattice, equivalent atoms, standard setting;
+                                    T is the tolerance for lengths and positions (default 0.00001)
+                                    reads CASE.struct, writes CASE.outputsgroup, CASE.struct_sgroup
   wienx symmetry CASE              space group, site symmetries, local axes, lattice harmonics
                                     reads CASE.struct, writes CASE.outputs, CASE.struct_st, CASE.in2_sy
   wienx kgen CASE (-n N | -div N1 N2 N3 | -dk D) [-shift] [-fbz] [-so] [-hf]
@@ -113,9 +120,10 @@ const USAGE: &str = "usage:
                                     not available: everything the five programs refuse (spin polarization,
                                     mixing schemes other than PRATT, ...), spin-orbit coupling, k-points in
                                     parallel, forces, the other options of run_lapw
-  wienx calculate CASE [-events FILE] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
-                                    a whole calculation from CASE.struct: with -setrmt the sphere radii of
-                                    wienx setrmt first (the file given is kept as CASE.struct_given), then
+  wienx calculate CASE [-events FILE] [-sgroup] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
+                                    a whole calculation from CASE.struct: with -sgroup first the conventional
+                                    cell and the equivalent atoms of wienx sgroup, with -setrmt the sphere
+                                    radii of wienx setrmt (the file given is kept as CASE.struct_given), then
                                     wienx init with its options, then
                                     wienx scf with its options; FILE receives one JSON object per line for
                                     every stage, program and iteration (what the application shows of a job)
@@ -131,10 +139,10 @@ fn load(path: &str) -> Result<Structure> {
 
 /// The struct file as the application writes a structure: the whole conventional cell with lattice type
 /// `P` (or `H`), every atom on its own, provisional sphere radii.
-fn expand(path: &str) -> Result<String> {
+fn expand(path: &str, names: wienx_structure::wien2k::AtomNames) -> Result<String> {
     let invalid = |e: wienx_structure::Error| Error::Invalid(e.to_string());
     let import = wienx_structure::wien2k::read_struct(&std::fs::read_to_string(path)?).map_err(invalid)?;
-    Ok(wienx_structure::wien2k::write_struct(&import.structure)
+    Ok(wienx_structure::wien2k::write_struct(&import.structure, names)
         .map_err(invalid)?
         .text)
 }
@@ -171,12 +179,17 @@ pub fn run(args: &[String]) -> ExitCode {
             print!("{t}");
             true
         }),
-        ["struct", "expand", file] => expand(file).map(|t| {
+        ["struct", "expand", file] => expand(file, wienx_structure::wien2k::AtomNames::Numbered).map(|t| {
+            print!("{t}");
+            true
+        }),
+        ["struct", "expand", file, "-elements"] => expand(file, wienx_structure::wien2k::AtomNames::Element).map(|t| {
             print!("{t}");
             true
         }),
         ["nn", case, ref options @ ..] => programs::nn(case, options),
         ["setrmt", case, ref options @ ..] => programs::setrmt(case, options),
+        ["sgroup", case, ref options @ ..] => programs::sgroup(case, options),
         ["symmetry", case, ref options @ ..] => programs::symmetry(case, options),
         ["kgen", case, ref options @ ..] => programs::kgen(case, options),
         ["lstart", case, ref options @ ..] => programs::lstart(case, options),

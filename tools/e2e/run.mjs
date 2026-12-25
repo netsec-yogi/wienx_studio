@@ -5,7 +5,7 @@
 //        (build first: cargo build --release -p wienx-server; npm run build in frontend/)
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -194,6 +194,38 @@ try {
     await page.getByLabel("Content of case.scf").getByText(/:ENE/).first().waitFor();
     await page.goto(`${base}/#/projects/${project.id}`);
     await page.getByRole("row", { name: /si/ }).getByText("Converged after 7 iterations").waitFor();
+  });
+
+  await step("a calculation from the structure of a project: the engine finds symmetry and sphere radii", async () => {
+    // silicon as 8 atoms in its cubic cell, stored in a project as the structure editor would store it
+    const project = (await api("POST", "/projects", { name: "Silicon cell" })).body;
+    const content = readFileSync(join(here, "../../validation/reference/si/si.struct"), "utf8");
+    const imported = (await api("POST", "/structures/import", { format: "wien2k-struct", filename: "si.struct", content })).body;
+    assert.equal(imported.structure.sites.length, 8);
+    assert.equal((await api("PUT", `/projects/${project.id}/structure`, imported.structure)).status, 200);
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Silicon cell" });
+    await dialog.getByLabel("Structure").selectOption("project");
+    assert.equal(await dialog.getByLabel("Symmetry").inputValue(), "find");
+    await dialog.getByLabel("Name").fill("cell");
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
+    await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "cell" }).waitFor();
+    // the same as `wienx struct expand -elements` and `wienx calculate -sgroup -setrmt` give on the command line
+    await page.getByText("Converged after 7 iterations").waitFor({ timeout: 180000 });
+    await page.getByText("-1159.95500608 Ry").waitFor();
+    await page.getByText("0.599 eV").waitFor();
+    const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
+    assert.deepEqual([job.job.from_structure, job.job.find_symmetry, job.job.set_radii], [true, true, true]);
+    // 8 atoms were given; the engine computed the face-centred cell with one of them
+    const given = (await api("GET", `/jobs/${job.job.id}/files/case.struct_given`)).body.text;
+    const used = (await api("GET", `/jobs/${job.job.id}/files/case.struct`)).body.text;
+    assert.match(given.split("\n")[1], /^P   LATTICE,NONEQUIV\.ATOMS: {2}8/);
+    assert.match(used.split("\n")[1], /^F   LATTICE,NONEQUIV\.ATOMS: {2}1 227 Fd-3m/);
   });
 
   await step("the system monitor shows this machine", async () => {

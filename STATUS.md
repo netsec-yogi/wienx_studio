@@ -24,9 +24,9 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 268 passed, 0 failed (2026-12-25, with the job manager and setrmt) |
-| `npm test` (frontend unit tests) | 61 passed, 0 failed (2026-12-25) |
-| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 11 steps passed (2026-12-25; one of them a silicon calculation in the real engine) |
+| `cargo test --workspace` | 284 passed, 0 failed (2026-12-25, with sgroup and calculations from the structure of a project) |
+| `npm test` (frontend unit tests) | 62 passed, 0 failed (2026-12-25) |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 12 steps passed (2026-12-25; two of them silicon calculations in the real engine, one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
@@ -279,10 +279,34 @@ without symmetry, 7 in which the original fails.
     `wienx calculate` on the command line (test `apps/wienx-cli/tests/calculate.rs`). By hand through the
     server: Si with 200 k-points, limits 0.00001 Ry and 0.0001 e: 9 iterations, −1160.13834604 Ry, 11 s; Si
     with LDA: 7 iterations, −1155.96886471 Ry.
-  - **Limits:** a calculation needs a WIEN2k struct file (the structure of a project has no sphere radii or
-    WIEN2k lattice type yet); one job at a time; cancel ends the process and nothing can be continued; no
+  - **From the structure of a project** (DECISIONS D-031): without a struct file the backend writes the
+    structure of the project atom by atom, and the engine finds the conventional cell and the equivalent
+    atoms (`sgroup`), sets the sphere radii (`setrmt`) and initialises (`wienx calculate -sgroup -setrmt`;
+    setting `find_symmetry`, also for struct files). The dialog offers "Structure of the project" or "WIEN2k
+    struct file" and the choice of symmetry. Against the original chain `sgroup`, `setrmt_lapw`, `init_lapw
+    -b` on structures written atom by atom (`SGROUP=1 validation/compare_init.py`): **146 of 162 cases
+    identical in all files** (20,117,056 lines), 15 stopped by both, 1 with a recorded defect of the original
+    `symmetry`, 0 different. End-to-end step 11 stores silicon as 8 atoms in a project and starts it in the
+    browser: the engine computes the face-centred cell with one atom, 7 iterations, −1159.95500608 Ry, equal
+    to the command line. A structure that `sgroup` refuses ends the job with its message.
+  - **Limits:** `sgroup` needs positions and cell parameters exact to 0.00001 (as in WIEN2k; no tolerance
+    setting yet); one job at a time; cancel ends the process and nothing can be continued; no
     resource figures per job; the LDA and PBEsol paths were validated program by program (lapw0), not as whole
     cycles against WIEN2k; the desktop program was not started with a job (only the server was).
+- **Space group and conventional cell** (`wienx sgroup CASE [-tol T]`, crate `wienx-sgroup`): the program
+  `sgroup` as `x sgroup` uses it. From a struct file it finds the true translations, the Bravais lattice
+  (Niggli reduction, the 44 cases of International Tables), the operations, the point group and the space
+  group with its standard axes and origin, divides the atoms into sets of equivalent atoms and writes the
+  report `case.outputsgroup` and the struct file `case.struct_sgroup` (rhombohedral lattices in the primitive
+  basis, centred monoclinic ones B-centred, as WIEN2k wants them).
+  - Against the original (`validation/compare_sgroup.py`, 5435 struct files, see SCIENTIFIC_VALIDATION.md):
+    **5104 cases with both files byte for byte identical** (1,479,109 lines), **331 refused by both with the
+    same message**, none different. All 230 space groups occur; every structure generated from a space
+    group is found as that group.
+  - The reference is the original built without optimisation; the optimised build of WIEN2k 24.1 with
+    gcc 13 stops on every cubic structure (defect D-27 in docs/NUMERICAL_ALGORITHMS.md).
+  - Not taken over: the generic input format of the program and its options `-prim`, `-noeq` (D-030).
+    `wienx init` does not call it (as `init_lapw -b`, where it has no effect on the files).
 - **Sphere radii** (`wienx setrmt CASE [-r %] [-orig] [-a ...]`, `wienx-init::radii`): the script
   `setrmt_lapw`, which reads the output of `nn` by columns, shares every bond out between its two atoms and
   gives all atoms of an element the smallest radius found.
@@ -296,9 +320,9 @@ without symmetry, 7 in which the original fails.
     different otherwise.
   - **Struct file from a structure of the application** (`wienx-structure::wien2k::write_struct`, `wienx
     struct expand`): the cell as given, lattice `P` or `H`, each atom on its own, meshes as `cif2struct`
-    chooses them. Tested by reading the file back. **Not offered in the interface** (DECISIONS D-029):
-    silicon written this way runs with one symmetry operation, about 90 s per iteration instead of one
-    second. What is missing is the step of `sgroup`.
+    chooses them; atoms numbered (`Si1`, `Si2`) or, with `-elements`, named by the element alone as `sgroup`
+    needs them. Tested by reading the file back. Used for calculations from the structure of a project
+    (above).
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 

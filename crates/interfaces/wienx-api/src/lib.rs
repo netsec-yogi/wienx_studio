@@ -416,22 +416,51 @@ impl App {
                         "this installation has no engine to run calculations",
                     ));
                 }
-                if new.struct_file.len() > IMPORT_LIMIT {
-                    return Err(Failure::bad(format!(
-                        "the struct file has {} bytes; the limit is {IMPORT_LIMIT}",
-                        new.struct_file.len()
-                    )));
-                }
-                // The engine reads the file again; this only refuses at once what is not a struct file.
-                if let Err(e) = wien2k::read_struct(&new.struct_file) {
-                    return Err(Failure::new(
-                        422,
-                        "invalid_structure",
-                        format!("the struct file cannot be used: {e}"),
-                    ));
-                }
+                let (struct_file, from_structure) = match &new.struct_file {
+                    Some(text) => {
+                        if text.len() > IMPORT_LIMIT {
+                            return Err(Failure::bad(format!(
+                                "the struct file has {} bytes; the limit is {IMPORT_LIMIT}",
+                                text.len()
+                            )));
+                        }
+                        // The engine reads the file again; this only refuses at once what is not a struct file.
+                        if let Err(e) = wien2k::read_struct(text) {
+                            return Err(Failure::new(
+                                422,
+                                "invalid_structure",
+                                format!("the struct file cannot be used: {e}"),
+                            ));
+                        }
+                        (text.clone(), false)
+                    }
+                    None => {
+                        let Some(structure) = self.store.load_structure(&new.project_id)? else {
+                            return Err(Failure::new(
+                                422,
+                                "no_structure",
+                                "the project has no structure yet: import one, or give a struct file",
+                            ));
+                        };
+                        // Atoms named by their element alone are what sgroup takes as one sort; without it
+                        // every atom stays an atom of its own.
+                        let names = if jobs::finds_symmetry(&new) {
+                            wien2k::AtomNames::Element
+                        } else {
+                            wien2k::AtomNames::Numbered
+                        };
+                        let export = wien2k::write_struct(&structure, names).map_err(|e| {
+                            Failure::new(
+                                422,
+                                "invalid_structure",
+                                format!("the structure of the project cannot be written as a struct file: {e}"),
+                            )
+                        })?;
+                        (export.text, true)
+                    }
+                };
                 let threads = self.store.settings()?.thread_budget;
-                let request = jobs::request(new, threads).map_err(Failure::bad)?;
+                let request = jobs::request(new, struct_file, from_structure, threads).map_err(Failure::bad)?;
                 let job = self.jobs.submit(&request)?;
                 tracing::info!(id = %job.id, project = %job.project_id, "calculation submitted");
                 Ok((201, jobs::summary(&job, &self.jobs.progress(&job.id)?)))

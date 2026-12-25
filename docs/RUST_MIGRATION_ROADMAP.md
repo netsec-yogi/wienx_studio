@@ -47,7 +47,7 @@ A phase starts only when the previous one meets its criteria.
 
 Because programs communicate through files, one Rust program can replace one original program at a time. Any discrepancy is then confined to a single step.
 
-`sgroup` is not on the critical path. Its 10,500 lines of C can wait, or be replaced by an established space-group library.
+`sgroup` was first left aside as not on the critical path. It became necessary for calculations that start from a structure without known symmetry and is migrated (`wienx-sgroup`, DECISIONS D-030).
 
 ## Size
 
@@ -146,6 +146,7 @@ Si gave identical printed values with 1 and 4 threads.
 | `SRC/run_lapw` (the plain cycle), `SRC/x_lapw` (the Fermi energy in `case.in1` after `lapw2`), `SRC/testconv_lapw` | `wienx-scf::{cycle, in1, convergence}`, `wienx scf`, `wienx testconv` | `testconv`: 1,584 tests identical. Si and GaAs by WienX alone against unmodified WIEN2k with PRATT: same iterations, energies equal as printed in every iteration. Without spin, spin-orbit coupling, forces, parallel k-points and the other options |
 | `SRC/init_lapw` (batch mode, precision 0 and 1), `SRC/instgen_lapw` (spin-up table), the struct files written by `nn` (`struct_nn`) and `symmetry` (`struct_st`) | `wienx-init::{table, configurations, choices, decimal, edits}`, `wienx init`, `wienx-geometry::nn_report::struct_nn`, `wienx-symmetry::report::struct_st` | 139 of 162 cases: every file byte-identical to `init_lapw -b`. Without `sgroup`, `setrmt`, precision 2 and 3, spin, the interactive mode (D-027) |
 | `SRC/setrmt_lapw` (all options) | `wienx-init::radii`, `wienx setrmt`, option `-setrmt` of `wienx calculate` | 647 of 647 calls: `case.struct_setrmt` byte-identical, the printed table and the `nn` output equal (`validation/compare_setrmt.py`); followed by the initialisation (`SETRMT=1 compare_init.py`): 139 of 162 cases identical in all files, 19 stopped by both, none different beyond the recorded defects |
+| `SRC_sgroup` (as called by `x sgroup`: `-wi`, `-wo`, `-set-TOL`) | `wienx-sgroup::{lattice, point_group, space_group, analysis, wien, report, tables}`, `wienx sgroup`, option `-sgroup` of `wienx calculate` | 5435 cases (`validation/compare_sgroup.py`): 5104 with `case.outputsgroup` and `case.struct_sgroup` byte-identical (1,479,109 lines), 331 refused by both with the same message; all 230 space groups, each found as itself from three generated structures |
 | All others | | | Not started |
 
 A module counts as migrated only when it compiles and passes its validation tests.

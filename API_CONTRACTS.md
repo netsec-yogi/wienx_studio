@@ -15,7 +15,7 @@ Errors: status >= 400 and body
 { "error": { "code": "not_found", "message": "what failed, in plain words", "details": null } }
 ```
 
-Codes: `bad_request`, `not_found`, `conflict`, `invalid_structure`, `unsupported`, `storage`, `unavailable`, `internal`.
+Codes: `bad_request`, `not_found`, `conflict`, `invalid_structure`, `no_structure`, `unsupported`, `storage`, `unavailable`, `internal`.
 
 ## Types
 
@@ -141,7 +141,7 @@ and queued jobs become `interrupted`.
 |---|---|---|---|
 | GET | `/jobs` | – | `[JobSummary]`, newest first |
 | GET | `/projects/{id}/jobs` | – | `[JobSummary]` of one project; 404 if the project does not exist |
-| POST | `/jobs` | `NewCalculation` | `JobSummary` (201); 404 unknown project; 422 `invalid_structure` if the text is not a struct file; 400 for settings out of range; 503 `unavailable` if the installation has no engine |
+| POST | `/jobs` | `NewCalculation` | `JobSummary` (201); 404 unknown project; 422 `invalid_structure` if the text is not a struct file or the structure of the project cannot be written as one; 422 `no_structure` if no struct file is given and the project has no structure; 400 for settings out of range; 503 `unavailable` if the installation has no engine |
 | GET | `/jobs/{id}` | – | `JobDetail` |
 | POST | `/jobs/{id}/cancel` | – | `JobSummary`; a queued job leaves the queue, the process of a running one is ended, its files stay; 400 if the job has ended |
 | DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
@@ -150,7 +150,10 @@ and queued jobs become `interrupted`.
 | GET | `/jobs/{id}/files/{name}` | – | `{ name, size, truncated: bool, text: string }`: the end of one file, at most 256 KiB |
 
 ```text
-NewCalculation  { project_id: string, name: string (1 to 120 characters), struct_file: string, settings?: CalculationSettings }
+NewCalculation  { project_id: string, name: string (1 to 120 characters), struct_file?: string, settings?: CalculationSettings }
+  struct_file                      text of a WIEN2k struct file. Without it the calculation starts from the structure
+                                   of the project: the backend writes its cell atom by atom as a struct file, and the
+                                   sphere radii are always set by the engine (as with set_radii)
 CalculationSettings   all optional; unknown entries are refused
   precision: 0 | 1                 precision setting of the initialisation (default 1)
   kpoints: int 1..1000000          k-points in the whole Brillouin zone (default: from the precision)
@@ -161,9 +164,14 @@ CalculationSettings   all optional; unknown entries are refused
   max_iterations: int 1..500       (default 40)
   set_radii: bool                  set the sphere radii from the neighbour distances first, as setrmt_lapw
                                    (default false: the radii of the struct file)
+  find_symmetry: bool              find space group, conventional cell and equivalent atoms first, as x sgroup, and
+                                   continue with its struct file (default: true for the structure of a project,
+                                   false for a struct file). false for a structure of a project: the cell as it is,
+                                   every atom on its own. If sgroup refuses the structure the job fails with its message
 Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted",
        message: string (why it failed or was interrupted), created_at, started_at?, finished_at?,
        init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
+       find_symmetry: bool, from_structure: bool (started from the structure of the project),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int }
 JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend),
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),

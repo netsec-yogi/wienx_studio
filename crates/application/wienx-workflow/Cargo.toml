@@ -13,6 +13,7 @@ wienx-core.workspace = true
 wienx-crystal.workspace = true
 wienx-geometry.workspace = true
 wienx-symmetry.workspace = true
+wienx-sgroup.workspace = true
 wienx-electronic-structure.workspace = true
 wienx-atomic.workspace = true
 wienx-density.workspace = true

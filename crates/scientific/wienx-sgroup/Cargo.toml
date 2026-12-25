@@ -1,0 +1,12 @@
+[package]
+name = "wienx-sgroup"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true

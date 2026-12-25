@@ -148,6 +148,39 @@ pub fn setrmt(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
+/// `sgroup`: space group of the structure and its struct file in the standard setting.
+///
+/// As `x sgroup` the analysis is repeated with a tenth of the tolerance; a different
+/// report points to rounded lattice parameters or positions.
+pub fn sgroup(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let tolerance = flags.value("-tol")?.unwrap_or(wienx_sgroup::WIEN2K_TOLERANCE);
+    flags.finish()?;
+    let text = read(case, "struct")?;
+    let found = wienx_sgroup::run(&text, tolerance).map_err(|e| Error::Invalid(e.to_string()))?;
+    for warning in &found.warnings {
+        eprintln!("{warning}");
+    }
+    write(case, "outputsgroup", &found.report)?;
+    write(case, "struct_sgroup", &found.struct_file)?;
+    for line in found.report.lines() {
+        let point_group = line.contains("of point group") && !line.contains("this") && !line.contains("Short");
+        let space_group = line.contains("space group") && !line.contains("Note");
+        if point_group || space_group || line.contains("!!") {
+            println!("{line}");
+        }
+    }
+    if let Ok(finer) = wienx_sgroup::run(&text, tolerance / 10.) {
+        if finer.report != found.report {
+            println!(
+                "WARNING: Accuracy problem in your struct file. Please check for rounding errors of lattice \
+                 parameters or positions in {case}.struct or {case}.struct_sgroup"
+            );
+        }
+    }
+    Ok(true)
+}
+
 /// `symmetry`. Returns false if multiplicities and site symmetries contradict each other.
 pub fn symmetry(case: &str, options: &[&str]) -> Result<bool> {
     Flags(options.to_vec()).finish()?;

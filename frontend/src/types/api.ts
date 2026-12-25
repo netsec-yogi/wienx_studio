@@ -285,6 +285,8 @@ export interface Job {
   init_options: string[];
   scf_options: string[];
   set_radii: boolean;
+  find_symmetry: boolean;
+  from_structure: boolean;
   threads: number | null;
   pid: number | null;
   exit_code: number | null;
@@ -340,12 +342,15 @@ export interface CalculationSettings {
   charge_limit?: string;
   max_iterations?: number;
   set_radii?: boolean;
+  /** Absent: looked for in the structure of a project, not in a struct file. */
+  find_symmetry?: boolean;
 }
 
 export interface NewCalculation {
   project_id: string;
   name: string;
-  struct_file: string;
+  /** Absent: the calculation starts from the structure of the project. */
+  struct_file?: string;
   settings?: CalculationSettings;
 }
 

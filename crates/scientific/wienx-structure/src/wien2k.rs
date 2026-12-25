@@ -121,17 +121,29 @@ fn first_mesh_point(z: u32) -> f64 {
 /// Sphere radius written before `setrmt` chooses the radii, in bohr (as `cif2struct`).
 pub const PROVISIONAL_RMT: f64 = 2.0;
 
-/// Write a structure as a `case.struct` file that the initialisation can start from.
+/// How the atoms of a struct file written by [`write_struct`] are named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtomNames {
+    /// The element symbol and a running number (`Si1`, `Si2`): every atom stays an atom of its own,
+    /// because `sgroup` and the initialisation take atoms with different names as different.
+    Numbered,
+    /// The element symbol alone: the form for `sgroup`, which then finds the equivalent atoms, the
+    /// lattice type and the conventional cell, and numbers the atoms itself.
+    Element,
+}
+
+/// Write a structure as a `case.struct` file.
 ///
 /// The cell is written as it is, with its lengths and angles and every atom as an atom of its own:
 /// lattice type `H` if the cell is hexagonal (a = b, α = β = 90°, γ = 120°), else `P`. No symmetry is
-/// looked for and no smaller cell: that is left to `nn` and `symmetry`, which find the operations of the
-/// cell as given. Radial meshes are those `cif2struct` gives (781 points, first point by nuclear charge),
-/// all sphere radii are [`PROVISIONAL_RMT`] and must be set by `setrmt` before use.
+/// looked for and no smaller cell. With [`AtomNames::Numbered`] the file can go to the initialisation as
+/// it is (`nn` and `symmetry` find the operations of the cell as given); with [`AtomNames::Element`] it is
+/// the input of `sgroup`. Radial meshes are those `cif2struct` gives (781 points, first point by nuclear
+/// charge), all sphere radii are [`PROVISIONAL_RMT`] and must be set by `setrmt` before use.
 ///
 /// # Errors
 /// If the structure has no atoms, an unknown element, a degenerate cell, or more atoms than the format holds.
-pub fn write_struct(structure: &Structure) -> Result<Export> {
+pub fn write_struct(structure: &Structure, names: AtomNames) -> Result<Export> {
     let refuse = |message: String| Error::Edit(message);
     if structure.sites.is_empty() {
         return Err(refuse(
@@ -166,7 +178,10 @@ pub fn write_struct(structure: &Structure) -> Result<Export> {
             positions: vec![site.fractional.map(wrap)],
             isplit: 15,
             // the symbol alone in the first two columns, then the number: `instgen_lapw` reads the element there
-            name: format!("{:<2}{}", element.symbol, count),
+            name: match names {
+                AtomNames::Numbered => format!("{:<2}{}", element.symbol, count),
+                AtomNames::Element => element.symbol.to_string(),
+            },
             mesh_points: 781,
             r0: first_mesh_point(element.atomic_number),
             rmt: PROVISIONAL_RMT,
@@ -198,7 +213,10 @@ pub fn write_struct(structure: &Structure) -> Result<Export> {
             file.lattice,
             file.sites.len()
         ),
-        "No symmetry was looked for and no smaller cell: a centred cell is computed as the primitive lattice it is given as, which is correct but takes longer.".to_string(),
+        match names {
+            AtomNames::Numbered => "No symmetry was looked for and no smaller cell: a centred cell is computed as the primitive lattice it is given as, which is correct but takes longer.".to_string(),
+            AtomNames::Element => "Atoms carry the symbol of their element alone: the file is meant for sgroup, which finds lattice type, conventional cell and equivalent atoms.".to_string(),
+        },
         format!("All sphere radii are {PROVISIONAL_RMT} bohr and must be set from the neighbour distances (setrmt) before the initialisation."),
     ];
     if volume < 0.0 {
@@ -248,7 +266,7 @@ mod tests {
     fn a_structure_written_as_a_struct_file_reads_back_the_same() {
         // the conventional cell of silicon from the reference case: 8 atoms
         let diamond = read_struct(&reference("si")).unwrap().structure;
-        let export = write_struct(&diamond).unwrap();
+        let export = write_struct(&diamond, AtomNames::Numbered).unwrap();
         assert!(
             export
                 .text
@@ -267,6 +285,9 @@ mod tests {
             export.text
         );
         assert!(export.text.contains("Si8 "));
+        // for sgroup: the element alone, so that the atoms count as one sort
+        let unnamed = write_struct(&diamond, AtomNames::Element).unwrap().text;
+        assert_eq!(unnamed.matches("Si         NPT=  781").count(), 8, "{unnamed}");
         let back = read_struct(&export.text).unwrap().structure;
         assert_eq!(back.sites.len(), 8);
         let (old, new) = (
@@ -309,21 +330,24 @@ mod tests {
                 },
             ],
         };
-        let text = write_struct(&hexagonal).unwrap().text;
+        let text = write_struct(&hexagonal, AtomNames::Numbered).unwrap().text;
         assert!(text.lines().nth(1).unwrap().starts_with("H "), "{text}");
         assert!(
             text.contains("\nB 1        NPT=") && text.contains("\nN 1        NPT="),
             "{text}"
         );
         assert!(text.contains("X=0.66666667 Y=0.33333333"), "{text}");
-        assert!(write_struct(&Structure {
-            sites: Vec::new(),
-            ..hexagonal.clone()
-        })
+        assert!(write_struct(
+            &Structure {
+                sites: Vec::new(),
+                ..hexagonal.clone()
+            },
+            AtomNames::Numbered
+        )
         .is_err());
         let mut unknown = hexagonal;
         unknown.sites[0].element = "Xx".into();
-        assert!(write_struct(&unknown).is_err());
+        assert!(write_struct(&unknown, AtomNames::Numbered).is_err());
     }
 
     #[test]
