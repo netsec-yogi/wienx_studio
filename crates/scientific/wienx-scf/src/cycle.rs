@@ -1,4 +1,5 @@
-//! The loop over the programs, as `run_lapw` runs it for a calculation without spin polarization.
+//! The loop over the programs, as `run_lapw` runs it for a calculation without spin polarization and
+//! `runsp_lapw` for a spin-polarized one.
 //!
 //! One iteration: `lapw0` (potential from the density), `lapw1` (eigenvalues and eigenvectors), `lapw2`
 //! (valence density), `lcore` (core density), `mixer` (density for the next iteration, total energy). Between
@@ -7,6 +8,11 @@
 //! are added to `case.scf`, from which the convergence tests read. All of that is done here; the programs are
 //! reached through [`Programs`]. After `lapw2` the Fermi energy is worked into the first line of the input of
 //! `lapw1`, as the script `x` does ([`crate::in1`]).
+//!
+//! In a spin-polarized calculation ([`Settings::spin_polarized`]) `lapw1`, `lapw2` and `lcore` run for spin up
+//! and then for spin down; the files kept and recorded are those of both spins (`case.vspup`, `case.vspdn`,
+//! ..., `case.clmsum`, `case.clmup`, `case.clmdn`; `case.scf1up`, `scf1dn`, `scf2up`, `scf2dn`, `scfcup`,
+//! `scfcdn`), and the Fermi energy for the input of `lapw1` is that of `case.scf2up`, as in the original.
 //!
 //! Differences from the script, on purpose: `case.scfso`, `case.scf1s` and `case.scf2s` are not added to
 //! `case.scf`, because this cycle does not produce them and a file left by an earlier calculation would end up
@@ -52,14 +58,36 @@ impl Step {
     }
 }
 
+/// One of the two spins of a spin-polarized calculation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spin {
+    /// Spin up (`-up`).
+    Up,
+    /// Spin down (`-dn`).
+    Down,
+}
+
+impl Spin {
+    /// The ending that the files of this spin carry, `up` or `dn`.
+    #[must_use]
+    pub fn ending(self) -> &'static str {
+        match self {
+            Spin::Up => "up",
+            Spin::Down => "dn",
+        }
+    }
+}
+
 /// What runs the programs.
 pub trait Programs {
     /// Runs one program on the files of `case` (a path without ending); `complex` selects the version for
-    /// structures without inversion symmetry, where there are two.
+    /// structures without inversion symmetry, where there are two. `spin` is given in a spin-polarized
+    /// calculation to the programs that run once for each spin (`lapw1`, `lapw2`, `lcore`, and `dstart` for the
+    /// superposed core densities).
     ///
     /// # Errors
     /// Whatever stops the program; the cycle ends with that error.
-    fn run(&mut self, step: Step, case: &str, complex: bool) -> Result<()>;
+    fn run(&mut self, step: Step, case: &str, complex: bool, spin: Option<Spin>) -> Result<()>;
 }
 
 /// The limits and the length of a run. The default is that of `run_lapw`: energy within 0.0001 Ry, no test of
@@ -76,6 +104,8 @@ pub struct Settings {
     pub command: String,
     /// Name and version of the program that runs the cycle, for the record.
     pub version: String,
+    /// True for a spin-polarized calculation (the cycle of `runsp_lapw`).
+    pub spin_polarized: bool,
 }
 
 impl Default for Settings {
@@ -86,6 +116,7 @@ impl Default for Settings {
             iterations: 40,
             command: String::new(),
             version: String::new(),
+            spin_polarized: false,
         }
     }
 }
@@ -208,6 +239,7 @@ struct Run<'a> {
     case: &'a str,
     complex: bool,
     dayfile: String,
+    spin_polarized: bool,
     programs: &'a mut dyn Programs,
     observe: &'a mut dyn FnMut(&Event),
     times: Vec<(Step, Duration)>,
@@ -215,20 +247,37 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn step(&mut self, step: Step) -> Result<()> {
-        (self.observe)(&Event::Started(step));
-        let version = if self.complex && matches!(step, Step::Lapw1 | Step::Lapw2) {
-            " -c"
-        } else if step == Step::CoreSuperposition {
-            " -lcore"
+        self.step_of(step, None)
+    }
+
+    /// The programs that run for each spin: once, or for spin up and then for spin down.
+    fn each_spin(&mut self, step: Step) -> Result<()> {
+        if self.spin_polarized {
+            self.step_of(step, Some(Spin::Up))?;
+            self.step_of(step, Some(Spin::Down))
         } else {
-            ""
-        };
+            self.step_of(step, None)
+        }
+    }
+
+    fn step_of(&mut self, step: Step, spin: Option<Spin>) -> Result<()> {
+        (self.observe)(&Event::Started(step));
+        let mut version = String::new();
+        if step == Step::CoreSuperposition {
+            version.push_str(" -lcore");
+        }
+        if let Some(spin) = spin {
+            let _ = write!(version, " -{}", spin.ending());
+        }
+        if self.complex && matches!(step, Step::Lapw1 | Step::Lapw2) {
+            version.push_str(" -c");
+        }
         append(
             &self.dayfile,
             &format!(">   {}{version}\t({} UTC) ", step.name(), now()),
         )?;
         let start = Instant::now();
-        let done = self.programs.run(step, self.case, self.complex);
+        let done = self.programs.run(step, self.case, self.complex, spin);
         let time = start.elapsed();
         if let Err(e) = done {
             append(&self.dayfile, &format!("\n\n>   stop error: {e}\n"))?;
@@ -303,10 +352,28 @@ pub fn run(
     let mut run = Run {
         case,
         complex,
+        spin_polarized: settings.spin_polarized,
         dayfile: dayfile.clone(),
         programs,
         observe,
         times: Vec::new(),
+    };
+    // The files of one spin or of both, by their endings.
+    let polarized = settings.spin_polarized;
+    let (potentials, parts, densities, up): (&[&str], &[&str], &[&str], &str) = if polarized {
+        (
+            &["vspup", "vspdn", "vnsup", "vnsdn", "r2v", "r2vdn"],
+            &["scf0", "scf1up", "scf1dn", "scf2up", "scf2dn", "scfcup", "scfcdn"],
+            &["clmsum", "clmup", "clmdn"],
+            "up",
+        )
+    } else {
+        (
+            &["vsp", "vns", "r2v"],
+            &["scf0", "scf1", "scf2", "scfc"],
+            &["clmsum"],
+            "",
+        )
     };
     let mut iterations: Vec<Iteration> = Vec::new();
     let end = loop {
@@ -316,19 +383,19 @@ pub fn run(
             &dayfile,
             &format!("\n    cycle {number} \t({} UTC) \t({left} to go)\n\n", now()),
         )?;
-        for name in ["vsp", "vns", "r2v"] {
+        for name in potentials {
             keep(case, name)?;
         }
         run.step(Step::Lapw0)?;
-        run.step(Step::Lapw1)?;
-        run.step(Step::Lapw2)?;
+        run.each_spin(Step::Lapw1)?;
+        run.each_spin(Step::Lapw2)?;
         // What the script x does after lapw2: the Fermi energy goes into the input of lapw1.
         let input = if complex {
             format!("{case}.in1c")
         } else {
             format!("{case}.in1")
         };
-        let printed = std::fs::read_to_string(format!("{case}.scf2")).unwrap_or_default();
+        let printed = std::fs::read_to_string(format!("{case}.scf2{up}")).unwrap_or_default();
         if let Some(new) = crate::in1::update(&wienx_core::files::read_to_string(&input)?, &printed)? {
             // old or new, never a part: the file lives on into the next iteration and into a run continued
             let beside = format!("{input}.writing");
@@ -336,16 +403,19 @@ pub fn run(
             wienx_core::files::rename(&beside, &input)?;
         }
         if present(&format!("{case}.inc")) {
-            run.step(Step::Lcore)?;
+            run.each_spin(Step::Lcore)?;
             if superposed_core {
                 // As run_lapw: the mixer then takes the core density from case.clmsc, with its parts outside
                 // the spheres of their atoms, and case.clmcor must not be added a second time.
-                run.step(Step::CoreSuperposition)?;
-                let core = format!("{case}.clmcor");
-                if present(&core) {
-                    wienx_core::files::remove(&core)?;
+                run.each_spin(Step::CoreSuperposition)?;
+                let spins: &[&str] = if polarized { &["up", "dn"] } else { &[""] };
+                for spin in spins {
+                    let core = format!("{case}.clmcor{spin}");
+                    if present(&core) {
+                        wienx_core::files::remove(&core)?;
+                    }
                 }
-                let density = wienx_core::files::read_to_string(format!("{case}.clmsc"))?;
+                let density = wienx_core::files::read_to_string(format!("{case}.clmsc{up}"))?;
                 let mut note = String::from(
                     ":LCORE   core superposition due to .lcore file
          First and last fourier coefficient of PW \
@@ -360,16 +430,18 @@ pub fn run(
                     note.push_str(line);
                     note.push('\n');
                 }
-                append(&format!("{case}.scfc"), &note)?;
+                append(&format!("{case}.scfc{up}"), &note)?;
             }
         }
-        for part in ["scf0", "scf1", "scf2", "scfc"] {
+        for part in parts {
             if let Ok(text) = std::fs::read(format!("{case}.{part}")) {
                 let mut file = wienx_core::files::append(&scf)?;
                 file.write_all(&text)?;
             }
         }
-        keep(case, "clmsum")?;
+        for name in densities {
+            keep(case, name)?;
+        }
         run.step(Step::Mixer)?;
         append(&scf, &wienx_core::files::read_to_string(format!("{case}.scfm"))?)?;
 

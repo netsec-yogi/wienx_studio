@@ -1,0 +1,103 @@
+:CINT001 Core Integral Atom   1 Up    5.99881939 Dn   5.998772 Total  11.99759117
+
+       DENSITY AT NUCLEUS
+        JATOM        VALENCE       SEMI-CORE          CORE           TOTAL
+:RTO001:   1        7.541779        0.000000    15301.342418    15308.884198
+
+       HYPERFINE FIELDS FOR THOMSON RADIUS
+:HFF001:           45.678           0.000        -288.085        -242.407 (KGAUSS)
+:K-LIST:Reduced k-vector list      164      16
+     
+       CHARGES OF NEW CHARGE DENSITY
+:NTO   : INTERSTITIAL      UP =     0.841817 DN =     0.782251 TOT =     1.624068
+:NPC   : INTERSTITIAL      UP =     1.278488 DN =     1.012719 TOT =     2.291207
+:NTO001: CHARGE SPHERE   1 UP =   13.270935 DN =   11.102588 TOT =   24.373523
+
+:NEC01: NUCLEAR AND ELECTRONIC CHARGE     26.00000000    25.99759117 Plane Wave
+     
+       CHARGES OF OLD CHARGE DENSITY
+:OTO   : INTERSTITIAL      UP =     0.799651 DN =     0.416800 TOT =     1.216450
+:OPC   : INTERSTITIAL      UP =     2.332210 DN =     1.222885 TOT =     3.555094
+:OTO001: CHARGE SPHERE   1 UP =   13.700352 DN =   11.083202 TOT =   24.783555
+
+:NEC02: NUCLEAR AND ELECTRONIC CHARGE     26.00000000    26.00000515 Total
+
+:VSOld: Total Rescaling   0.99999980
+     
+       CONVERGENCE TEST
+:DTO001: DIFFERENCE SPHERE  1 UP =  0.5227532 DN =  0.3758546 TOT =  0.8986079
+
+:DIS  :  CHARGE DISTANCE      (  0.5227532 for atom    1 spin 1)      1.7972158
+ 
+******************************************************
+* Multisecant Mixing Release 10.8.9                  *
+* Standard Mode with step bound                      *
+* Multisecant MSR1 Algorithm                         *
+* Regularization       2.000E-04                     *
+* Minimum Greed        1.000E-03                     *
+* Max Number of Memory Steps    8                    *
+******************************************************
+ 
+
+:FULLRMS/Atom   1.2025408740
+:PLANE:  PW /ATOM     2.31753 DISTAN   1.38E+00 %  5.97E+01
+:CHARG:  CLM/ATOM   230.30365 DISTAN   9.88E-01 %  4.29E-01
+
+Step History
+        Dmix         Dmixt        Red     Pred      Step      Lambda    MagAbs    Beta
+  1   3.5000E-01   3.5000E-01  1.00E+00  1.00E+00  1.00E-01  1.00E+00  4.21E-02  1.00E+00
+:NOTE :  :INFO: Pratt in use
+:TRUST:  Step  1.0E-01 Charge  3.3E-02 (e) CTO  2.0E-01 (e) PW  2.0E-01 (e)
+:DIRP : |PRAT|= 3.019E-03 |PRATT|= 9.787E-01 ANGLE=   0.0 DEGREES
+:DIRQ : |PRAT|= 2.156E-03 |PRATT|= 6.988E-01 ANGLE=   0.0 DEGREES
+:DIRT : |PRAT|= 3.710E-03 |PRATT|= 1.203E+00 ANGLE=   0.0 DEGREES
+  
+:INFO: Pseudo Compensation for mesh of   64
+  
+:INFO: Pseudo Compensation Rescaling     9.99152E-01
+  
+:INFO: Pseudo Compensation Rescaling     1.00308E+00
+  
+:MIX  :  PRATT  REGULARIZATION:  2.00E-04 GREED: 0.00309                 
+     
+       CHARGES OF MIXED CHARGE DENSITY
+:CTO   : INTERSTITIAL      UP =     0.799784 DN =     0.417931 TOT =     1.217715
+:CPC   : INTERSTITIAL      UP =     1.785024 DN =     1.003381 TOT =     2.788405
+:CTO001: CHARGE SPHERE   1 UP =   13.699025 DN =   11.083260 TOT =   24.782285
+
+       SPIN MAGNETIC MOMENTS OF MIXED CHARGE DENSITY
+:MMINT:  MAGNETIC MOMENT IN INTERSTITIAL  =    0.38185
+:MMI001: MAGNETIC MOMENT IN SPHERE   1    =    2.61576
+:MMTOT:  SPIN MAGNETIC MOMENT IN CELL     =    2.99762
+
+:NEC03: NUCLEAR AND ELECTRONIC CHARGE     26.00000000    26.00000000
+
+PW CHANGE     H    K    L      Current       Change    Residue
+:PUP001:      0    0    0  3.24683710E-02 -6.872E-03 -1.267E-02
+:PUP002:      0   -1   -1  3.05373327E-02 -4.994E-02 -7.903E-02
+:PUP003:      0    0   -2 -4.37079095E-03 -1.449E-02 -1.712E-02
+:PUP004:      1   -1   -2 -2.37180271E-02 -3.156E-02 -2.328E-02
+:PUP005:      0   -2   -2 -8.10489625E-03 -7.752E-03 -2.143E-03
+:PUP006:      0   -1   -3 -8.09776288E-03 -6.171E-03  1.621E-03
+:PUP007:      2   -2   -2 -7.90657267E-04 -3.634E-04  4.941E-04
+:PUP008:      1   -2   -3  1.77191861E-03  2.791E-03  3.089E-03
+:PUP009:      0    0   -4  5.81543979E-04  5.902E-04  2.945E-04
+:PUP010:      1   -1   -4  2.64721900E-03  2.494E-03  4.953E-04
+:PUP011:      0   -3   -3  1.32348141E-03  1.247E-03  2.061E-04
+:PUP012:      0   -2   -4  2.38991033E-03  2.224E-03  1.841E-04
+  
+:PDN001:      0    0    0  1.78534279E-02 -2.743E-03  1.984E-03
+:PDN002:      0   -1   -1  1.98557168E-02 -2.224E-02 -4.614E-02
+:PDN003:      0    0   -2 -1.80914344E-03 -7.076E-03 -1.052E-02
+:PDN004:      1   -1   -2 -1.35775126E-02 -1.694E-02 -1.023E-02
+:PDN005:      0   -2   -2 -5.22336624E-03 -4.644E-03 -4.487E-04
+:PDN006:      0   -1   -3 -5.95157158E-03 -4.371E-03 -4.492E-04
+:PDN007:      2   -2   -2 -7.94416346E-04 -4.615E-04  5.633E-04
+:PDN008:      1   -2   -3 -3.06510620E-04  5.255E-04  1.026E-03
+:PDN009:      0    0   -4  2.43732223E-04  2.600E-04 -5.653E-05
+:PDN010:      1   -1   -4  1.36074164E-03  1.283E-03 -8.132E-05
+:PDN011:      0   -3   -3  6.80535174E-04  6.418E-04  1.261E-05
+:PDN012:      0   -2   -4  1.31848787E-03  1.224E-03 -3.698E-05
+
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -2545.61772184
+

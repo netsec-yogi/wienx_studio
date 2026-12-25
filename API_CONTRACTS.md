@@ -240,10 +240,14 @@ change of the limit applies within half a second.
 
 The estimate: after the initialisation the engine writes
 `{ event: "estimate", memory_bytes: int, largest: "lapw0" | "lapw1" | "lapw2" | "mixer", mesh: [int; 3],
-matrix_size: int, complex: bool, k_points: int, eigenvalues_assumed: int, k_points_at_once: int }` into the
+matrix_size: int, complex: bool, spin_polarized: bool, k_points: int, eigenvalues_assumed: int,
+k_points_at_once: int }` into the
 record of the job (`k_points_at_once`: how many k-points `lapw1` is expected to work on at the same time, from
 the threads of the job and the memory that is free; its memory grows with it)
-(`wienx estimate CASE` prints the same for a directory). `estimated_memory_bytes` of `JobSummary` is its
+(`wienx estimate CASE` prints the same for a directory). `spin_polarized`: the directory holds the densities of
+both spins; the cycle then runs `lapw1`, `lapw2` and `lcore` once for each spin, and the record names each of
+these programs twice in an iteration (DECISIONS D-042). A spin-polarized calculation cannot be started through
+the API yet (no setting for it); on the command line `wienx calculate CASE -init -sp` runs one. `estimated_memory_bytes` of `JobSummary` is its
 `memory_bytes`, of the last run; null before the initialisation has finished and for an engine that gives
 none. The engine of a job is started with `WIENX_MEMORY_LIMIT` (bytes) in its environment when a memory limit
 is set, and with `MALLOC_MMAP_THRESHOLD_=1048576` unless the

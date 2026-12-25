@@ -56,6 +56,24 @@ pub struct Files<'a> {
     pub restart_mark: bool,
     /// The file `.BLim`, if it exists: a step bound for one call of the multisecant scheme.
     pub step_limit: Option<&'a str>,
+    /// The files of spin down in a spin-polarized calculation; the files above are then those of spin up
+    /// (`case.clmvalup`, `case.clmcorup`, `case.clmscup`, `case.clmup_old`).
+    pub down: Option<Down<'a>>,
+    /// `case.incup` and `case.incdn`, if a spin-polarized calculation has them.
+    pub inc_of_spins: Option<(&'a str, &'a str)>,
+}
+
+/// The densities of spin down.
+#[derive(Clone, Copy)]
+pub struct Down<'a> {
+    /// `case.clmvaldn`.
+    pub valence: &'a str,
+    /// `case.clmcordn`, if there is one.
+    pub core: Option<&'a str>,
+    /// `case.clmscdn`, if there is one.
+    pub semicore: Option<&'a str>,
+    /// `case.clmdn_old`, if there is one.
+    pub old: Option<&'a str>,
 }
 
 /// The state files that a multisecant step leaves for the next iteration.
@@ -86,6 +104,8 @@ pub struct Output {
     pub scf: String,
     /// `case.clmsum`.
     pub density: String,
+    /// `case.clmup` and `case.clmdn` of a spin-polarized calculation.
+    pub spins: Option<(String, String)>,
     /// `case.struct` with the positions at full precision, if the file did not have them yet.
     pub structure: Option<String>,
     /// Number of the iteration.
@@ -113,17 +133,37 @@ fn scale(values: &mut [Complex64], factor: f64) {
     }
 }
 
+/// One of the density files of a spin, read if it has content.
+fn density(text: Option<&str>, points: &[usize], name: &str) -> Result<Option<files::Density>> {
+    text.filter(|t| files::present(t))
+        .map(|t| files::read(t, points, name))
+        .transpose()
+}
+
 /// Runs `mixer`.
 ///
 /// # Errors
 /// If a file cannot be read, the files do not fit together, the charge is far from that of the nuclei, or the
 /// input asks for something that is not available.
+#[allow(clippy::too_many_lines)]
 pub fn run(files: &Files<'_>) -> Result<Output> {
     let structure: Structure = files.structure.parse()?;
     let points: Vec<usize> = structure.sites.iter().map(|s| s.mesh_points).collect();
     let multiplicity: Vec<usize> = structure.sites.iter().map(|s| s.positions.len()).collect();
     let cell = Cell::new(&structure)?;
     let inversion = cell::inversion(&structure);
+    let spins = if files.down.is_some() { 2 } else { 1 };
+    // Names of the files for messages: `case.clmval`, or `case.clmvalup` and `case.clmvaldn`.
+    let name = |base: &str, spin: usize| match (spins, spin) {
+        (1, _) => format!("case.{base}"),
+        (_, 0) => format!("case.{base}up"),
+        _ => format!("case.{base}dn"),
+    };
+    let old_name = |spin: usize| match (spins, spin) {
+        (1, _) => "case.clmsum_old",
+        (_, 0) => "case.clmup_old",
+        _ => "case.clmdn_old",
+    };
     let mut w = String::new();
     let (mut warning, mut info) = (false, false);
 
@@ -138,104 +178,163 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     positions::symmetrize(&structure, &mut places.list);
     let new_structure = (!places.precise).then(|| positions::write(files.structure, &places.list));
 
-    let summary = energy::read(files.scf, files.inc, &multiplicity)?;
+    let summary = energy::read(files.scf, files.inc, files.inc_of_spins, spins, &multiplicity)?;
     warning |= summary.warning;
     info |= summary.info;
     let input = input::read(files.inm)?;
-    if !files::present(files.valence) {
-        return Err(Error::Invalid("case.clmval is empty".into()));
+
+    // The files of each spin.
+    let mut texts = vec![(files.valence, files.core, files.semicore, files.old)];
+    if let Some(down) = &files.down {
+        texts.push((down.valence, down.core, down.semicore, down.old));
     }
-    let valence = files::read(files.valence, &points, "case.clmval")?;
-    let core = files
-        .core
-        .filter(|t| files::present(t))
-        .map(|t| files::read(t, &points, "case.clmcor"))
-        .transpose()?;
-    let semicore = files
-        .semicore
-        .filter(|t| files::present(t))
-        .map(|t| files::read(t, &points, "case.clmsc"))
-        .transpose()?;
-    if semicore.as_ref().is_some_and(|s| s.lm != valence.lm) {
-        return Err(Error::Invalid(
-            "the lattice harmonics of case.clmsc and case.clmval differ: such files cannot be added".into(),
-        ));
+    let (mut valence, mut core, mut semicore, mut old) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (spin, (v, c, s, o)) in texts.into_iter().enumerate() {
+        if !files::present(v) {
+            return Err(Error::Invalid(format!("{} is empty", name("clmval", spin))));
+        }
+        valence.push(files::read(v, &points, &name("clmval", spin))?);
+        core.push(density(c, &points, &name("clmcor", spin))?);
+        semicore.push(density(s, &points, &name("clmsc", spin))?);
+        old.push(density(o, &points, old_name(spin))?);
     }
-    let old = files
-        .old
-        .filter(|t| files::present(t))
-        .map(|t| files::read(t, &points, "case.clmsum_old"))
-        .transpose()?;
-    let mut factor = match (input.scheme, &old) {
-        (_, None) => 1.0,
-        (Scheme::Pratt(factor), Some(_)) => factor,
-        (Scheme::Multisecant { .. }, Some(_)) => 0.0,
+    if spins == 2 {
+        for (list, base) in [(&core, "clmcor"), (&semicore, "clmsc")] {
+            if list[0].is_some() != list[1].is_some() {
+                return Err(Error::Invalid(format!(
+                    "only one of {} and {} has a density: a spin-polarized calculation needs both",
+                    name(base, 0),
+                    name(base, 1)
+                )));
+            }
+        }
+        if old[0].is_some() != old[1].is_some() {
+            return Err(Error::Invalid(
+                "only one of case.clmup_old and case.clmdn_old has a density: a spin-polarized calculation needs both"
+                    .into(),
+            ));
+        }
+        if valence[0].lm != valence[1].lm {
+            return Err(Error::Invalid(
+                "the lattice harmonics of case.clmvalup and case.clmvaldn differ".into(),
+            ));
+        }
+    }
+    for spin in 0..spins {
+        if semicore[spin].as_ref().is_some_and(|s| s.lm != valence[spin].lm) {
+            return Err(Error::Invalid(format!(
+                "the lattice harmonics of {} and {} differ: such files cannot be added",
+                name("clmsc", spin),
+                name("clmval", spin)
+            )));
+        }
+    }
+    let have_old = old[0].is_some();
+    let mut factor = match (input.scheme, have_old) {
+        (_, false) => 1.0,
+        (Scheme::Pratt(factor), true) => factor,
+        (Scheme::Multisecant { .. }, true) => 0.0,
     };
     let mut state = None;
     let mut mix_line = None;
 
     // The densities in the spheres: valence, with its spherical part brought to the norm of the core density,
-    // plus core.
+    // plus core (half of what the file of a spin holds in a spin-polarized calculation).
     let sqfp = (4.0 * PI).sqrt();
-    let mut clm = valence.values.clone();
+    let share = 1.0 / spins as f64;
+    let mut clm: Vec<Vec<Vec<Vec<f64>>>> = valence.iter().map(|v| v.values.clone()).collect();
     let mut nucleus = Vec::new();
+    // Densities at the nucleus averaged over its Thomson sphere, per atom: valence, semi-core and core of
+    // each spin.
+    let mut thomson = vec![[[0.0_f64; 2]; 3]; structure.sites.len()];
     for (jatom, site) in structure.sites.iter().enumerate() {
         let r0 = site.r0;
-        let valence_at = clm[jatom][0][0] / r0.powi(2) / sqfp;
-        let mut semicore_at = 0.0;
-        if let Some(semicore) = &semicore {
-            let rho = &semicore.values[jatom];
-            semicore_at = rho[0][0] / r0.powi(2) / sqfp;
-            if files.superposed_core {
-                let scaled: Vec<f64> = rho[0].iter().map(|v| sqfp * v).collect();
-                let (r, dx) = charges::mesh(r0, site.rmt, site.mesh_points);
-                let q = integrate(&r, dx, &scaled);
+        let (r, dx) = charges::mesh(r0, site.rmt, site.mesh_points);
+        let label = format!(":CINT{:03} Core Integral Atom {:3}", jatom + 1, jatom + 1);
+        // One line for the core charges: that of one density, or those of both spins and their sum.
+        let core_line = |q: &[f64], w: &mut String| {
+            if let [up, down] = q {
                 let _ = writeln!(
                     w,
-                    ":CINT{:03} Core Integral Atom {:3} {}",
-                    jatom + 1,
-                    jatom + 1,
-                    fixed_or_stars(q, 13, 8)
+                    "{label} Up {} Dn{} Total{}",
+                    fixed_or_stars(*up, 13, 8),
+                    fixed_or_stars(*down, 11, 6),
+                    fixed_or_stars(up + down, 13, 8)
                 );
+            } else {
+                let _ = writeln!(w, "{label} {}", fixed_or_stars(q[0], 13, 8));
             }
-            for (sum, part) in clm[jatom].iter_mut().zip(rho) {
-                for (a, b) in sum.iter_mut().zip(part) {
-                    *a += b;
+        };
+        let mut at = [0.0_f64; 4];
+        for spin in 0..spins {
+            at[0] += clm[spin][jatom][0][0] / r0.powi(2) / sqfp;
+            if spins == 2 {
+                thomson[jatom][0][spin] = charges::at_nucleus(&clm[spin][jatom][0], &r, site.z, dx, sqfp)?;
+            }
+        }
+        if semicore[0].is_some() {
+            let mut q = Vec::new();
+            for spin in 0..spins {
+                let rho = &semicore[spin].as_ref().expect("checked above").values[jatom];
+                at[1] += rho[0][0] / r0.powi(2) / sqfp;
+                if spins == 2 {
+                    thomson[jatom][1][spin] = charges::at_nucleus(&rho[0], &r, site.z, dx, sqfp)?;
+                }
+                if files.superposed_core {
+                    let scaled: Vec<f64> = rho[0].iter().map(|v| sqfp * v).collect();
+                    q.push(integrate(&r, dx, &scaled));
+                }
+                for (sum, part) in clm[spin][jatom].iter_mut().zip(rho) {
+                    for (a, b) in sum.iter_mut().zip(part) {
+                        *a += b;
+                    }
                 }
             }
-        }
-        for v in &mut clm[jatom][0] {
-            *v *= sqfp;
-        }
-        let mut core_at = 0.0;
-        if let Some(core) = &core {
-            let rho = &core.values[jatom][0];
-            core_at = rho[0] / r0.powi(2) / 4.0 / PI;
-            let (r, dx) = charges::mesh(r0, site.rmt, site.mesh_points);
-            let q = integrate(&r, dx, rho);
-            let _ = writeln!(
-                w,
-                ":CINT{:03} Core Integral Atom {:3} {}",
-                jatom + 1,
-                jatom + 1,
-                fixed_or_stars(q, 13, 8)
-            );
-            for (a, b) in clm[jatom][0].iter_mut().zip(rho) {
-                *a += b;
+            if files.superposed_core {
+                core_line(&q, &mut w);
             }
         }
-        nucleus.push([
-            valence_at,
-            semicore_at,
-            core_at,
-            clm[jatom][0][0] / r0.powi(2) / 4.0 / PI,
-        ]);
-        if old.as_ref().is_some_and(|o| o.lm[jatom] != valence.lm[jatom]) {
-            return Err(Error::Invalid(format!(
-                "the lattice harmonics of atom {} differ between case.clmval and case.clmsum_old: a change of the \
-                 list is not available",
-                jatom + 1
-            )));
+        for spin in 0..spins {
+            for v in &mut clm[spin][jatom][0] {
+                *v *= sqfp;
+            }
+        }
+        if core[0].is_some() {
+            let mut q = Vec::new();
+            for spin in 0..spins {
+                let rho = &core[spin].as_ref().expect("checked above").values[jatom][0];
+                at[2] += rho[0] / r0.powi(2) / 4.0 / PI / spins as f64;
+                if spins == 2 {
+                    thomson[jatom][2][spin] = charges::at_nucleus(rho, &r, site.z, dx, 0.5)?;
+                }
+                q.push(integrate(&r, dx, rho));
+                for (a, b) in clm[spin][jatom][0].iter_mut().zip(rho) {
+                    *a += share * b;
+                }
+            }
+            if spins == 2 {
+                core_line(&[q[0] * 0.5, q[1] * 0.5], &mut w);
+            } else {
+                core_line(&q, &mut w);
+            }
+        }
+        for spin in 0..spins {
+            at[3] += clm[spin][jatom][0][0] / r0.powi(2) / 4.0 / PI;
+        }
+        nucleus.push(at);
+        for spin in 0..spins {
+            if old[spin]
+                .as_ref()
+                .is_some_and(|o| o.lm[jatom] != valence[spin].lm[jatom])
+            {
+                return Err(Error::Invalid(format!(
+                    "the lattice harmonics of atom {} differ between {} and {}: a change of the list is not \
+                     available",
+                    jatom + 1,
+                    name("clmval", spin),
+                    old_name(spin)
+                )));
+            }
         }
     }
     w.push_str(
@@ -248,55 +347,89 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         }
         w.push('\n');
     }
+    // Both spins hold the same density (a calculation that is spin-polarized in name only): the original
+    // then prints as without spin polarization.
+    let same = spins == 2 && thomson.iter().flatten().all(|v| (v[0] - v[1]).abs() <= 1e-12);
+    if spins == 2 && !same {
+        w.push_str("\n       HYPERFINE FIELDS FOR THOMSON RADIUS\n");
+        for (jatom, parts) in thomson.iter().enumerate() {
+            let total: [f64; 2] = std::array::from_fn(|spin| parts[0][spin] + parts[1][spin] + parts[2][spin]);
+            let _ = write!(w, ":HFF{:03}:     ", jatom + 1);
+            for (k, v) in parts.iter().chain([&total]).enumerate() {
+                w.push_str(&fixed_or_stars((v[0] - v[1]) * 524.3, if k == 0 { 12 } else { 16 }, 3));
+            }
+            w.push_str(" (KGAUSS)\n");
+        }
+    }
 
     // The plane waves.
-    let (vectors, valence_waves) = valence
-        .waves
-        .as_ref()
-        .ok_or_else(|| Error::Invalid("case.clmval has no plane waves".into()))?;
-    let count = vectors.len();
-    let mut new = valence_waves.clone();
-    let mut before = vec![Complex64::new(0.0, 0.0); count];
-    if let Some(old) = &old {
-        let (k, c) = old
-            .waves
-            .as_ref()
-            .ok_or_else(|| Error::Invalid("case.clmsum_old has no plane waves".into()))?;
-        if k != vectors {
-            return Err(Error::Invalid(
-                "the lists of plane waves of case.clmval and case.clmsum_old differ: a change of the list is not \
-                 available"
-                    .into(),
-            ));
-        }
-        before.clone_from(c);
+    let mut lists = Vec::new();
+    for (spin, density) in valence.iter().enumerate() {
+        lists.push(
+            density
+                .waves
+                .as_ref()
+                .ok_or_else(|| Error::Invalid(format!("{} has no plane waves", name("clmval", spin))))?,
+        );
     }
+    let vectors = &lists[0].0;
+    if spins == 2 && lists[1].0 != *vectors {
+        return Err(Error::Invalid(
+            "the lists of plane waves of case.clmvalup and case.clmvaldn differ".into(),
+        ));
+    }
+    let count = vectors.len();
+    let mut new: Vec<Vec<Complex64>> = lists.iter().map(|l| l.1.clone()).collect();
+    let mut before = vec![vec![Complex64::new(0.0, 0.0); count]; spins];
+    for spin in 0..spins {
+        if let Some(old) = &old[spin] {
+            let (k, c) = old
+                .waves
+                .as_ref()
+                .ok_or_else(|| Error::Invalid(format!("{} has no plane waves", old_name(spin))))?;
+            if k != vectors {
+                return Err(Error::Invalid(format!(
+                    "the lists of plane waves of {} and {} differ: a change of the list is not available",
+                    name("clmval", spin),
+                    old_name(spin)
+                )));
+            }
+            before[spin].clone_from(c);
+        }
+    }
+    let last = spins - 1;
     let mut used = count;
-    while used > 0 && valence_waves[used - 1].norm() <= 1e-15 {
+    while used > 0 && lists[0].1[used - 1].norm() <= 1e-15 && lists[last].1[used - 1].norm() <= 1e-15 {
         used -= 1;
     }
     if used == 0 {
-        return Err(Error::Invalid(
-            "case.clmval: all plane-wave coefficients are zero".into(),
-        ));
+        return Err(Error::Invalid(format!(
+            "{}: all plane-wave coefficients are zero",
+            name("clmval", 0)
+        )));
     }
-    if let Some(semicore) = &semicore {
-        // the list is cut by the valence density alone, as in the original ("core with .lcore converges badly")
-        let (k, c) = semicore
-            .waves
-            .as_ref()
-            .ok_or_else(|| Error::Invalid("case.clmsc has no plane waves".into()))?;
-        if k.len() > count || k[..] != vectors[..k.len()] {
-            return Err(Error::Invalid(
-                "the lists of plane waves of case.clmsc and case.clmval differ: such files cannot be added".into(),
-            ));
+    for spin in 0..spins {
+        if let Some(semicore) = &semicore[spin] {
+            // the list is cut by the valence density alone, as in the original ("core with .lcore converges
+            // badly")
+            let (k, c) = semicore
+                .waves
+                .as_ref()
+                .ok_or_else(|| Error::Invalid(format!("{} has no plane waves", name("clmsc", spin))))?;
+            if k.len() > count || k[..] != vectors[..k.len()] {
+                return Err(Error::Invalid(format!(
+                    "the lists of plane waves of {} and {} differ: such files cannot be added",
+                    name("clmsc", spin),
+                    name("clmval", spin)
+                )));
+            }
+            for (a, b) in new[spin].iter_mut().zip(c) {
+                *a += b;
+            }
         }
-        for (a, b) in new.iter_mut().zip(c) {
-            *a += b;
+        for v in new[spin][used..].iter_mut().chain(&mut before[spin][used..]) {
+            *v = Complex64::new(0.0, 0.0);
         }
-    }
-    for v in new[used..].iter_mut().chain(&mut before[used..]) {
-        *v = Complex64::new(0.0, 0.0);
     }
     let _ = writeln!(w, ":K-LIST:Reduced k-vector list {count:8}{used:8}");
 
@@ -308,7 +441,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
             'search: for j in i.saturating_sub(50).max(1)..=i {
                 for (member, phase) in members.iter().zip(&phases) {
                     if (0..3).all(|x| vectors[j][x] + member[x] == 0) {
-                        for list in [&mut new, &mut before] {
+                        for list in new.iter_mut().zip(&mut before).flat_map(|(a, b)| [a, b]) {
                             let (a, b) = (list[i], list[j]);
                             let (p, q) = (a + (b * phase).conj(), b + (a * phase).conj());
                             list[i] = Complex64::new(0.5 * p.re, 0.5 * p.im);
@@ -320,23 +453,44 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
             }
         }
     }
+    let zero = Complex64::new(0.0, 0.0);
     for i in (0..used).rev() {
-        if new[i].norm() < 1e-16 {
-            new[i] = Complex64::new(0.0, 0.0);
-            before[i] = Complex64::new(0.0, 0.0);
-        } else if before[i].norm() < 1e-16 {
-            before[i] = Complex64::new(0.0, 0.0);
+        // Tiny coefficients become zero: for the first spin each density by itself, then both densities of
+        // both spins where the new one is tiny for both.
+        if new[0][i].norm() < 1e-16 {
+            new[0][i] = zero;
         }
-        if !inversion && new[i].im.abs() < 1e-15 {
-            new[i].im = 0.0;
-            before[i].im = 0.0;
+        if before[0][i].norm() < 1e-16 {
+            before[0][i] = zero;
+        }
+        if new[0][i].norm() < 1e-16 && new[last][i].norm() < 1e-16 {
+            for spin in 0..spins {
+                new[spin][i] = zero;
+                before[spin][i] = zero;
+            }
+        }
+        if !inversion && new[0][i].im.abs() < 1e-15 && new[last][i].im.abs() < 1e-15 {
+            for spin in 0..spins {
+                new[spin][i].im = 0.0;
+                before[spin][i].im = 0.0;
+            }
         }
     }
 
     // Charges and normalisation of the new density.
     let step = charges::step_function(&cell, &structure, &places.list, &vectors[..used], inversion);
     w.push_str("     \n       CHARGES OF NEW CHARGE DENSITY\n");
-    let found = charges::charges(&cell, &structure, &step, &new, &clm, 'N', summary.pseudo_charge, &mut w);
+    let found = charges::charges(
+        &cell,
+        &structure,
+        &step,
+        &new,
+        &clm,
+        'N',
+        summary.pseudo_charge,
+        same,
+        &mut w,
+    );
     let (new_pseudo, new_error) = (
         found.pseudo,
         charges::charge_error(&structure, &found, input.background),
@@ -349,28 +503,35 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         &mut w,
         &mut warning,
     )? {
-        scale(&mut new[..used], f);
+        for list in &mut new {
+            scale(&mut list[..used], f);
+        }
     }
 
     // The density before, the distance to it, and the mixture.
-    let mut mixed = vec![Complex64::new(0.0, 0.0); count];
+    let mut mixed = vec![vec![zero; count]; spins];
     let mut distance = None;
-    if let Some(old) = &old {
-        let mut old_clm = old.values.clone();
+    if have_old {
+        let mut old_clm: Vec<Vec<Vec<Vec<f64>>>> = old
+            .iter()
+            .map(|o| o.as_ref().expect("checked above").values.clone())
+            .collect();
         w.push_str("     \n       CHARGES OF OLD CHARGE DENSITY\n");
-        let found = charges::charges(&cell, &structure, &step, &before, &old_clm, 'O', None, &mut w);
+        let found = charges::charges(&cell, &structure, &step, &before, &old_clm, 'O', None, same, &mut w);
         let f = charges::renormalize(&structure, &found, input.background, input.renormalize, 2, &mut w);
         if (f - 1.0).abs() > 1e-14 {
             let _ = writeln!(w, "\n:VSOld: Total Rescaling {}", fixed_or_stars(f, 12, 8));
-            for v in old_clm.iter_mut().flatten().flatten() {
+            for v in old_clm.iter_mut().flatten().flatten().flatten() {
                 *v *= f;
             }
-            scale(&mut before[..used], f);
+            for list in &mut before {
+                scale(&mut list[..used], f);
+            }
         }
         w.push_str("     \n       CONVERGENCE TEST\n");
         let old_error = charges::charge_error(&structure, &found, input.background);
         let old_pseudo = found.pseudo;
-        let (total, each) = charges::distance_parts(&structure, &clm, &old_clm, &mut w);
+        let (total, each) = charges::distance_parts(&structure, &clm, &old_clm, same, &mut w);
         distance = Some(total);
         if let Scheme::Multisecant {
             factor: greed,
@@ -388,7 +549,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
             let spheres: Vec<Sphere> = structure
                 .sites
                 .iter()
-                .zip(&clm)
+                .zip(&clm[0])
                 .map(|(site, values)| Sphere {
                     multiplicity: site.positions.len() as u32,
                     r0: site.r0,
@@ -397,12 +558,24 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                     harmonics: values.len(),
                 })
                 .collect();
-            let layout = Layout::new(inversion, &vectors[..used], &star_size, &squared, cell.volume, spheres);
+            let layout = Layout::new(
+                inversion,
+                spins,
+                &vectors[..used],
+                &star_size,
+                &squared,
+                cell.volume,
+                spheres,
+            );
             let (position, residual) = layout.pack(&before, &new, &old_clm, &clm);
             let atoms: usize = multiplicity.iter().sum();
             let largest = each.iter().copied().fold(-1.0_f64, f64::max);
-            let squares: f64 = each.iter().zip(&multiplicity).map(|(q, m)| q * q * *m as f64).sum();
-            let rms = (0.5 * squares / atoms as f64).sqrt();
+            let squares: f64 = each
+                .iter()
+                .enumerate()
+                .map(|(i, q)| q * q * multiplicity[i / spins] as f64)
+                .sum();
+            let rms = (0.5 * squares / (atoms * spins) as f64).sqrt();
             let transition = structure
                 .sites
                 .iter()
@@ -481,7 +654,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                         lengths: &lengths,
                         stars: &stars,
                     };
-                    pseudo::compensate(&geometry, &mut mixed[..used], &new[..used], &mut w);
+                    pseudo::compensate(&geometry, &mut mixed, &new, same, &mut w);
                     taken.main.scalars.flags[3] = true;
                 }
                 factor = taken.greed;
@@ -503,7 +676,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                 });
             }
             if !inversion {
-                for v in &mut new[..used] {
+                for v in new.iter_mut().flat_map(|list| &mut list[..used]) {
                     if v.im.abs() < 1e-15 {
                         v.im = 0.0;
                     }
@@ -511,25 +684,34 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
             }
         } else {
             let rest = 1.0 - factor;
-            for (new, old) in clm.iter_mut().flatten().zip(old_clm.iter().flatten()) {
+            for (new, old) in clm
+                .iter_mut()
+                .flatten()
+                .flatten()
+                .zip(old_clm.iter().flatten().flatten())
+            {
                 for (a, b) in new.iter_mut().zip(old) {
                     *a = *a * factor + rest * b;
                 }
             }
-            for i in 0..used {
-                mixed[i] = Complex64::new(
-                    new[i].re * factor + rest * before[i].re,
-                    new[i].im * factor + rest * before[i].im,
-                );
+            for spin in 0..spins {
+                for i in 0..used {
+                    mixed[spin][i] = Complex64::new(
+                        new[spin][i].re * factor + rest * before[spin][i].re,
+                        new[spin][i].im * factor + rest * before[spin][i].im,
+                    );
+                }
             }
         }
     } else {
-        for i in 0..used {
-            mixed[i] = if inversion {
-                Complex64::new(new[i].re, 0.0)
-            } else {
-                new[i]
-            };
+        for spin in 0..spins {
+            for i in 0..used {
+                mixed[spin][i] = if inversion {
+                    Complex64::new(new[spin][i].re, 0.0)
+                } else {
+                    new[spin][i]
+                };
+            }
         }
     }
     match mix_line {
@@ -547,14 +729,16 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         }
     }
     w.push_str("     \n       CHARGES OF MIXED CHARGE DENSITY\n");
-    let found = charges::charges(&cell, &structure, &step, &mixed, &clm, 'C', None, &mut w);
+    let found = charges::charges(&cell, &structure, &step, &mixed, &clm, 'C', None, same, &mut w);
     let f = charges::renormalize(&structure, &found, input.background, input.renormalize, 3, &mut w);
     if (f - 1.0).abs() > 1e-14 {
         let _ = writeln!(w, "\n:VSNew: Total Rescaling {}", fixed_or_stars(f, 12, 8));
-        for v in clm.iter_mut().flatten().flatten() {
+        for v in clm.iter_mut().flatten().flatten().flatten() {
             *v *= f;
         }
-        scale(&mut mixed[..used], f);
+        for list in &mut mixed {
+            scale(&mut list[..used], f);
+        }
     }
 
     // The first stars with a coefficient, for the eye.
@@ -563,59 +747,93 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     } else {
         "\nPW CHANGE     H    K    L             Current                    Change               Residue\n"
     });
-    let mut shown = 0;
-    for j in 0..count.min(120) {
-        if mixed[j].norm() > 1e-12 {
-            shown += 1;
-            let k = vectors[j];
-            let (change, residue) = (mixed[j] - before[j], new[j] - before[j]);
-            let _ = write!(w, ":PTO{:03}:  {:5}{:5}{:5} ", j + 1, k[0], k[1], k[2]);
-            let small = |v: f64| scientific(v, 11, 3);
-            if inversion {
-                let _ = writeln!(
-                    w,
-                    "{}{}{}",
-                    scientific(mixed[j].re, 15, 8),
-                    small(change.re),
-                    small(residue.re)
-                );
-            } else {
-                let _ = writeln!(
-                    w,
-                    "{}{}{}{}{}{}",
-                    scientific(mixed[j].re, 15, 8),
-                    scientific(mixed[j].im, 15, 8),
-                    small(change.re),
-                    small(change.im),
-                    small(residue.re),
-                    small(residue.im)
-                );
-            }
-        }
-        if shown == 12 {
+    for spin in 0..spins {
+        if spin == 1 && same {
             break;
         }
-    }
-    for v in &mut mixed[..used] {
-        if v.norm() < 1e-16 {
-            *v = Complex64::new(0.0, 0.0);
+        let tag = match (spins, spin) {
+            (1, _) => "TO",
+            (_, 0) => "UP",
+            _ => "DN",
+        };
+        if spin == 1 {
+            w.push_str("  \n");
+        }
+        let (mixed, before, new) = (&mixed[spin], &before[spin], &new[spin]);
+        let mut shown = 0;
+        for j in 0..count.min(120) {
+            if mixed[j].norm() > 1e-12 {
+                shown += 1;
+                let k = vectors[j];
+                let (change, residue) = (mixed[j] - before[j], new[j] - before[j]);
+                let _ = write!(w, ":P{tag}{:03}:  {:5}{:5}{:5} ", j + 1, k[0], k[1], k[2]);
+                let small = |v: f64| scientific(v, 11, 3);
+                if inversion {
+                    let _ = writeln!(
+                        w,
+                        "{}{}{}",
+                        scientific(mixed[j].re, 15, 8),
+                        small(change.re),
+                        small(residue.re)
+                    );
+                } else {
+                    let _ = writeln!(
+                        w,
+                        "{}{}{}{}{}{}",
+                        scientific(mixed[j].re, 15, 8),
+                        scientific(mixed[j].im, 15, 8),
+                        small(change.re),
+                        small(change.im),
+                        small(residue.re),
+                        small(residue.im)
+                    );
+                }
+            }
+            if shown == 12 {
+                break;
+            }
         }
     }
-    let density = files::sum(&Sum {
-        iteration: summary.iteration,
-        title: &structure.title,
-        lattice: &structure.lattice,
-        lengths: structure.lengths,
-        points: points[0],
-        lm: &valence.lm,
-        values: &clm,
-        vectors,
-        mixed: &mixed,
-        old: &before,
-        new: &new,
-        used,
-        inversion,
-    });
+    for v in mixed.iter_mut().flat_map(|list| &mut list[..used]) {
+        if v.norm() < 1e-16 {
+            *v = zero;
+        }
+    }
+    let file = |values: &[Vec<Vec<f64>>], mixed: &[Complex64], spin: usize, bare: bool| {
+        files::sum(&Sum {
+            iteration: summary.iteration,
+            title: &structure.title,
+            lattice: &structure.lattice,
+            lengths: structure.lengths,
+            points: points[0],
+            lm: &valence[0].lm,
+            values,
+            vectors,
+            mixed,
+            old: &before[spin],
+            new: &new[spin],
+            used,
+            inversion,
+            bare,
+        })
+    };
+    let (density, of_spins) = if spins == 2 {
+        let up = file(&clm[0], &mixed[0], 0, false);
+        let down = file(&clm[1], &mixed[1], 1, false);
+        let mut total = clm[0].clone();
+        for (a, b) in total
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .zip(clm[1].iter().flatten().flatten())
+        {
+            *a += b;
+        }
+        let waves: Vec<Complex64> = mixed[0].iter().zip(&mixed[1]).map(|(a, b)| a + b).collect();
+        (file(&total, &waves, 0, true), Some((up, down)))
+    } else {
+        (file(&clm[0], &mixed[0], 0, false), None)
+    };
 
     // Energy and forces.
     let stars = if warning {
@@ -642,7 +860,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     for (jatom, (site, force)) in structure.sites.iter().zip(&summary.forces).enumerate() {
         let Some(mut f) = *force else { continue };
         // A component whose lattice harmonic the atom does not have must vanish.
-        let has = |l: i32, m: i32| valence.lm[jatom].contains(&(l, m));
+        let has = |l: i32, m: i32| valence[0].lm[jatom].contains(&(l, m));
         for (component, present) in [(1, has(1, 1)), (2, has(-1, 1)), (3, has(1, 0))] {
             if !present && f[component].abs() > 0.0001 {
                 f[component] = 0.0;
@@ -685,6 +903,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     Ok(Output {
         scf: w,
         density,
+        spins: of_spins,
         structure: new_structure,
         iteration: summary.iteration,
         energy: summary.total,
@@ -692,6 +911,6 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         factor,
         charges: found,
         state,
-        clear_history: old.is_none(),
+        clear_history: !have_old,
     })
 }

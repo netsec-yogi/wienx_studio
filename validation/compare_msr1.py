@@ -20,7 +20,8 @@ What is compared, per call:
               follows from those: the note ":VSNew: Total Rescaling   1.00000000", which is printed when
               the norm of the mixed density is off by more than 1e-14 and so depends on its last bits.
   case.clmsum as numbers: the largest difference, relative to the largest number of the same block (the
-              radial values of one harmonic of one atom; the list of plane waves).
+              radial values of one harmonic of one atom; the list of plane waves). In a spin-polarized
+              recording (SP=1 of record_mixer.sh) case.clmup and case.clmdn likewise.
   case.in1(c) as text.
   case.broyd* as numbers, record by record, relative to the largest number of the record; integers and
               flags must be equal.
@@ -169,10 +170,10 @@ def replay(recording, work):
                 v = state(theirs, ours)
                 if isinstance(v, str): problems.append(f"call {n}: {name}: {v}")
                 else: row["state"] = max(row.get("state", 0.0), v)
-            elif name.endswith(".clmsum"):
+            elif name.endswith((".clmsum", ".clmup", ".clmdn")):
                 v = numbers(theirs.decode(), ours.decode())
                 if v is None: problems.append(f"call {n}: {name}: differs in more than numbers")
-                else: row["density"] = v
+                else: row["density"] = max(row.get("density", 0.0), v)
             elif theirs != ours:
                 problems.append(f"call {n}: {name} differs")
         extra = [f for f in os.listdir(d) if (".broyd" in f or f.startswith(".")) and not os.path.exists(f"{src}/out/{f}")]

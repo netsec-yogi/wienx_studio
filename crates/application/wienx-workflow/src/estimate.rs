@@ -7,7 +7,9 @@
 //!
 //! The quantities that decide:
 //! - `lapw0`: the points of its Fourier mesh, 40 bytes each (where the integrals between the spheres are
-//!   taken: the step function and a product, both complex, and the real density).
+//!   taken: the step function and a product, both complex, and the real density); in a spin-polarized
+//!   calculation (the densities `case.clmup` and `case.clmdn` exist) 26 bytes more, as measured: the densities
+//!   and the potentials of the two spins on the mesh.
 //! - `lapw1`: the matrix size `n` (both matrices in one array, the factor of the overlap and the Hermitian
 //!   matrix that is reduced: three matrices of `n²` numbers of 8 or 16 bytes for a moment, two after it), and
 //!   the eigenvectors of one k-point; they are written to the vector file k-point by k-point. Several
@@ -50,6 +52,8 @@ pub struct Estimate {
     pub atoms: usize,
     /// k-points that `lapw1` is expected to work on at the same time.
     pub together: usize,
+    /// Whether the calculation is spin-polarized (the densities of both spins exist).
+    pub spin_polarized: bool,
 }
 
 /// The threads of the engine: `OMP_NUM_THREADS` if it is a number above zero (a job of the application gets
@@ -219,8 +223,13 @@ pub fn memory_with(case: &str, shared: lapw::run::AtOnce) -> Result<Estimate> {
     // the text of case.energy and case.output1 is collected for all k-points: some 60 bytes an eigenvalue
     let text = k_points as f64 * eigenvalues * 60.0;
 
-    // 40 bytes a point are counted; 2 more and the megabytes were measured
-    let lapw0 = 6.0 * MIB + 42.0 * points + 32.0 * radial;
+    // spin-polarized as lapw0 and the cycle decide it: the densities of both spins are there
+    let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
+    let spin_polarized = filled("clmup") && filled("clmdn");
+    let spins = if spin_polarized { 2.0 } else { 1.0 };
+    // 40 bytes a point are counted; 2 more and the megabytes were measured. With two spins 24 to 27 bytes a
+    // point more were measured (six structures, meshes of 0.5 to 3 million points).
+    let lapw0 = 6.0 * MIB + (if spin_polarized { 68.0 } else { 42.0 }) * points + 32.0 * radial * spins;
     // three matrices while the array of both is copied, then two and the eigenvectors: as the solver found
     // them (real), with their phases, transformed back, and as they are written
     let matrices = (3.0 * width * n * n).max(2.0 * width * n * n + (8.0 + 2.0 * width) * n * eigenvalues);
@@ -243,7 +252,8 @@ pub fn memory_with(case: &str, shared: lapw::run::AtOnce) -> Result<Estimate> {
     let side_by_side = shared.threads.min(atoms).max(1) as f64;
     let lapw2 = 6.0 * MIB + 16.0 * n * eigenvalues * side_by_side + atoms as f64 * 5.0 * MIB;
     // the mixer: two memories of eight vectors and about fifteen more, over the spheres and the plane waves
-    let mixer = 8.0 * MIB + 8.0 * radial * 31.0;
+    // (with two spins the vectors hold both)
+    let mixer = 8.0 * MIB + 8.0 * radial * 31.0 * spins;
 
     let programs = [
         ("lapw0", lapw0 as u64),
@@ -261,6 +271,7 @@ pub fn memory_with(case: &str, shared: lapw::run::AtOnce) -> Result<Estimate> {
         eigenvalues: eigenvalues as usize,
         atoms,
         together: together.round() as usize,
+        spin_polarized,
     })
 }
 
@@ -279,7 +290,7 @@ pub fn estimate(case: &str, options: &[&str]) -> Result<bool> {
         println!("  {name}: {:.0} MiB", bytes as f64 / MIB);
     }
     println!(
-        "from: Fourier mesh {} x {} x {}, matrix size {} ({}), {} k-points, {} eigenvalues assumed, {} inequivalent atoms, {} k-points at the same time",
+        "from: Fourier mesh {} x {} x {}, matrix size {} ({}), {} k-points, {} eigenvalues assumed, {} inequivalent atoms, {} k-points at the same time{}",
         e.mesh[0],
         e.mesh[1],
         e.mesh[2],
@@ -288,7 +299,8 @@ pub fn estimate(case: &str, options: &[&str]) -> Result<bool> {
         e.k_points,
         e.eigenvalues,
         e.atoms,
-        e.together
+        e.together,
+        if e.spin_polarized { ", spin-polarized" } else { "" }
     );
     Ok(true)
 }

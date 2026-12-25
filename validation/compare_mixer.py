@@ -82,19 +82,20 @@ def marks(d):
             found[m] = open(f"{d}/{m}").read(); os.remove(f"{d}/{m}")
     return found
 
-def both(d, tag, state=False):
+def both(d, tag, state=False, OUT=OUT, fix=None):
     """Runs the original and the new command on the files in d. Returns a message if their files differ.
     With state, both start without a history of the multisecant mixer and the state files they leave are
     compared as well, byte for byte, and so are the marker files of a restart."""
     marks(d)
     keep = {e: open(f"{d}/a.{e}").read() for e in ("struct",)}
-    for e in ("scfm", "clmsum") + STATE:
+    for e in tuple(o for o in OUT if o != "struct") + STATE:
         if os.path.exists(f"{d}/a.{e}"): os.remove(f"{d}/a.{e}")
     r = subprocess.run([original, "mixer.def"], cwd=d, env=ds.env, capture_output=True, text=True)
     theirs = {e: open(f"{d}/a.{e}").read() if os.path.exists(f"{d}/a.{e}") else None for e in OUT}
+    if fix and theirs.get("scfm"): theirs["scfm"] = fix(theirs["scfm"])
     binary = {e: open(f"{d}/a.{e}", "rb").read() if os.path.exists(f"{d}/a.{e}") else None for e in STATE}
     left = marks(d)
-    for e in ("scfm", "clmsum") + STATE:
+    for e in tuple(o for o in OUT if o != "struct") + STATE:
         if os.path.exists(f"{d}/a.{e}"): os.remove(f"{d}/a.{e}")
     ds.put(d, "a.struct", keep["struct"])
     code, out = ds.run([new, "mixer", "a"], d)

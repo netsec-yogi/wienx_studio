@@ -38,38 +38,47 @@ def units(spin, other):
              "energy": "energy" + spin, "output2": "output2" + spin, "qtl": "qtl" + spin, "vorb": "vorb" + spin}
     return "".join(f"{u:2d},'a.{names.get(e, e)}','{s}','{f}',{r}\n" for u, e, s, f, r in fm.UNITS)
 
-def case(arg):
-    """Returns (job, failure, refusal, numbers)."""
-    n, job = arg
+def prepare(job, n):
+    """One spin-polarized iteration up to lapw1 of both spins and the input of lapw2, with the commands of WienX.
+    Returns (failure, refusal, complex)."""
     options = job.split("+")[1:]
     problem = ds.prepare(job, n)
     d = f"{work}/{job}/in"
-    if problem: return job, problem, None, None
-    if not os.path.exists(f"{d}/a.rspup"): return job, "lstart wrote no spin densities", None, None
+    if problem: return problem, None, None
+    if not os.path.exists(f"{d}/a.rspup"): return "lstart wrote no spin densities", None, None
     for spin in ([], ["-up"], ["-dn"]):
         code, out = ds.run([new, "dstart", "a", *spin], d)
-        if code: return job, f"dstart {spin}: " + out.strip()[-200:], None, None
+        if code: return f"dstart {spin}: " + out.strip()[-200:], None, None
     in0 = open(f"{d}/a.in0_std").read().splitlines()
     in0[0] = "TOT  XC_LDA" if "lda" in options else "TOT  XC_PBE"
     ds.put(d, "a.in0", "\n".join(in0) + "\n")
     ds.put(d, "a.inm", "MSR1  0.0   YES  (BROYD/PRATT, BG charge (-1 for core hole), norm)\n0.20            mixing FACTOR\n")
     code, out = ds.run([new, "lapw0", "a"], d)
-    if code: return job, "lapw0: " + out.strip()[-200:], None, None
+    if code: return "lapw0: " + out.strip()[-200:], None, None
     complex_ = not hs.inversion(f"{d}/a.struct")
     c = ["-c"] * complex_
     code, out = ds.run([new, "kgen", "a", *fm.MESHES[n % len(fm.MESHES)]], d)
-    if code: return job, "kgen: " + out.strip()[-200:], None, None
+    if code: return "kgen: " + out.strip()[-200:], None, None
     in1 = open(f"{d}/a.in1").read().splitlines()
     in1[1] = f"{min(float(in1[1][:6]), 5.5):6.2f}" + in1[1][6:]
     ds.put(d, "a.in1", "\n".join(in1) + "\n"); shutil.copy(f"{d}/a.in1", f"{d}/a.in1c")
     for spin, _ in SPINS:
         code, out = ds.run([new, "lapw1", "a", f"-{spin}", *c], d)
-        if code: return job, None, f"lapw1 -{spin} refuses: " + out.strip()[-120:], None
+        if code: return None, f"lapw1 -{spin} refuses: " + out.strip()[-120:], None
     if not os.path.exists(f"{d}/a.in2"): shutil.copy(f"{d}/a.in2c", f"{d}/a.in2")
     in2 = open(f"{d}/a.in2").read().splitlines()
     if "temp" in options: in2[2] = "TEMP     0.004      (GAUSS,ROOT,TEMP,TETRA,ALL      eval)"
     if "temps" in options: in2[2] = "TEMPS    0.004      (GAUSS,ROOT,TEMP,TETRA,ALL      eval)"
     ds.put(d, "a.in2", "\n".join(in2) + "\n"); shutil.copy(f"{d}/a.in2", f"{d}/a.in2c")
+    return None, None, complex_
+
+def case(arg):
+    """Returns (job, failure, refusal, numbers)."""
+    n, job = arg
+    failure, refusal, complex_ = prepare(job, n)
+    if failure or refusal: return job, failure, refusal, None
+    d = f"{work}/{job}/in"
+    c = ["-c"] * complex_
     exe = am.original(complex_)
     worst, moment = 0.0, []
     for spin, other in SPINS:

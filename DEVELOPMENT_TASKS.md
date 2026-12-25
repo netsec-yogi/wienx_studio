@@ -39,7 +39,7 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Space-group tables: names for found groups, expansion of CIFs that list only a name | – |
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
-| Spin polarization, next: mixer with `clmvalup/dn`, `clmcorup/dn` → `clmsum`, `clmup`, `clmdn` and the moments in `case.scf`; cycle as `runsp_lapw` (`lapw0`, `lapw1 -up/-dn`, `lapw2 -up/-dn`, `lcore -up/-dn`, `mixer`); `init -sp`; then the memory estimate for two spins, and the API/GUI setting | `lapw0`, `lapw1 -up/-dn`, `lapw2 -up/-dn` with spin polarization (done, validated program by program) |
+| Spin polarization, next: the setting in the API and the application (`init -sp` through `calculate`, moments in the job page); more whole calculations against `runsp_lapw`; antiferromagnetic starting moments; the memory of `lapw0` with two spins (24–27 bytes a point measured, 16 expected) | mixer with two spins, cycle as `runsp_lapw`, `init -sp`, memory estimate for two spins (done: byte-identical mixer on 10 magnetic cases, bcc Fe to convergence in the iterations of the original); `lapw0`, `lapw1 -up/-dn`, `lapw2 -up/-dn` with spin polarization (done, validated program by program) |
 | `lapw0`: Wu-Cohen, `case.output0`, external magnetic field | – |
 | `lapw1` speed: k-points in parallel (the diagonalization itself is as fast as the original on one thread since the `faer` kernels, D-022) | done (D-041): files byte-identical for every number of threads; YBa2Cu3O7 85, 50, 31 s with 1, 2, 4 threads |
 | `lapw1` speed within a k-point: setting up the matrices takes two thirds of the time on YBa2Cu3O7 (3.0 s spherical part, 3.6 s non-spherical, 3.0 s eigenproblem per k-point, one thread); the original needs 5.6 s of processor time for all three | – |
@@ -50,10 +50,10 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | `lapw2`: the other integration methods (`GAUSS`, `ROOT`, `ALL`), spin polarization, forces (`FOR`), modes `QTL` and `EFG`, `case.output2`, `ISPLIT` 88/99, `OCTAH`/`TRIGO`, density matrices | – |
 | `mixer` stage 2: multisecant scheme `MSR1` with the template settings (`qmix9.f` and its helpers, GPL, see D-024): first step, steps with history, rejection and step back, restart from a converged density, state files in the binary layout of the original | Done and compared (D-026): first step byte-identical on 100 cases; 62 recorded calls and 156 stress calls on Si, GaAs, MoS2, Te; Si and GaAs cycles by WienX alone take the same iterations as unmodified WIEN2k |
 | Initialisation: `wienx init` (`init_lapw -b` with `instgen_lapw`; crate `wienx-init`; `case.struct_nn` and `case.struct_st` written as the originals do) | done: 139 of 162 cases byte-identical to `init_lapw -b` (`validation/compare_init.py`); Si and GaAs run from the struct file alone |
-| Initialisation: `-prec 2`/`3`, spin (`-sp`), reduction of the spheres (`-red`), day file | – |
+| Initialisation: `-prec 2`/`3`, reduction of the spheres (`-red`), day file | `-sp` done |
 | `mixer`: `MSR1` with other factors, option lines of `case.inm` and the steering files; `MSEC3` and the other schemes; `MSR1a` (atoms) | – |
 | Core densities superposed in every iteration (file `.lcore`): `dstart -lcore` as a step of the cycle, `case.clmsc` in the mixer | done: mixer byte-identical on 100 cases; Fe4N and YBCO7 to convergence against `run_lapw` with the `dstart` whose `tau_mode` is defined |
-| `mixer`: changing lists of plane waves and harmonics, spin | – |
+| `mixer`: changing lists of plane waves and harmonics, spin flips | spin done |
 | Calculations as jobs: `wienx-workflow` (engine commands as a library, `calculate` with a record of events), `wienx-jobs` (directory and process per job, queue, cancel, interruption), job endpoints of the API, Job Manager in the interface | done: Si run from the browser through the real engine in the end-to-end test (7 iterations, −1159.95529945 Ry) |
 | Struct file from the structure of a project (lattice type, equivalent atoms, sphere radii as `setrmt_lapw`), so that a calculation starts from the project itself | done (D-031), see the row below |
 | Sphere radii: `wienx setrmt` (`setrmt_lapw`), as an option of a calculation in engine, API and interface; struct-file writer for a structure of the application (`write_struct`, `wienx struct expand`) | done: 647 of 647 calls identical to `setrmt_lapw`; writer tested by reading back |
@@ -74,7 +74,7 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Engine: `lapw2` with a mesh of one k-point refuses CoS2 and Fe4N ("the tetrahedron integration gives 53.0 states instead of 54.0") | no defect: the original `lapw2` stops on the same files with the same numbers (states 54 and 55 are degenerate at the only k-point); the message now says so and asks for more k-points. Fe4N with one k-point the same: 29.0 states instead of 30.5 in both programs |
 | Engine: the example `al2o3.struct` (old format without the labels `ATOM`, `RMT=`) is refused by the initialisation | no defect: `init_lapw -b` of WIEN2k stops on the same file with the same message ("no atoms found ... you need RMT= lines") |
 | Engine: a file that cannot be read or written is reported with its name and what was tried (`wienx_core::files`, 45 places in the workflow and the cycle) | done |
-| SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel, spin | – |
+| SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel | spin done |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
 | Job manager, checkpoints, HDF5 results | SCF driver |

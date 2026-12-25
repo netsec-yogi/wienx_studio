@@ -24,6 +24,7 @@ Cases:
             that are not counted array by array) were fitted to the programs of these, run one by one
   kpoints   the same files with 400 k-points: the eigenvectors of all k-points are held in memory
   basis     the same files with a smaller basis (RKmax 5) and 30 k-points
+  spin      the magnetic ones among them, spin-polarized (init -sp) with 30 k-points
 
 Printed: measured and estimated megabytes of the whole calculation, their ratio, which program the estimate
 takes as the largest, and the ratios for lapw1 and lapw2 alone; at the end the ratios of each group. The exit
@@ -47,6 +48,9 @@ CAP = int(os.environ.get("CAP_MIB", "2048")) << 20
 ENV = dict(os.environ, OMP_NUM_THREADS=os.environ.get("THREADS", "2"), MALLOC_MMAP_THRESHOLD_="1048576")
 
 
+# the magnetic ones among the examples, for spin-polarized calculations
+SPIN = ("coo", "cr2o3", "fe2p", "fe4n", "fecl2", "fef2", "yfe2")
+
 def cases():
     out = []
     examples = os.path.realpath(f"{here}/../../wien2k-src/example_struct_files")
@@ -57,6 +61,7 @@ def cases():
             out.append((f"fit_{name}", "fit", text, ["-numk", "8"]))
             out.append((f"kpoints_{name}", "kpoints", text, ["-numk", "400"]))
             out.append((f"basis_{name}", "basis", text, ["-numk", "30", "-rkmax", "5"]))
+            if name in SPIN: out.append((f"spin_{name}", "spin", text, ["-sp", "-numk", "30"]))
     return [c for c in out if only in c[0]]
 
 

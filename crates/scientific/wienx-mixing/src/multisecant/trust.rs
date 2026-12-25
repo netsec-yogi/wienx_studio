@@ -1,5 +1,5 @@
 //! Measures and bounds of a step: `WhatTrust`, `SphereC`, `PostTrust`, `StepOK`, `stepbound8`, `WriteMetrics`,
-//! for a calculation without spin polarization, density matrices and moving atoms.
+//! for a calculation without density matrices and moving atoms.
 
 use super::blas::nrm2;
 use super::pack::{sqrt_four_pi, Layout};
@@ -21,25 +21,43 @@ pub struct Change {
 #[must_use]
 pub fn change(layout: &Layout, step: &[f64]) -> Change {
     let scales = layout.low_wave_scales();
-    let mut plane = f64::NEG_INFINITY;
-    for (s, w) in step.iter().zip(scales) {
-        plane = plane.max((s * w).abs());
+    let mut plane = if layout.spins == 2 { 0.0 } else { f64::NEG_INFINITY };
+    if layout.spins == 2 {
+        // Both spins count with the sum of their absolute changes.
+        let down = &step[layout.plane / 2..];
+        for ((s, t), w) in step.iter().zip(down).zip(scales) {
+            plane = plane.max((s.abs() + t.abs()) * w);
+        }
+    } else {
+        for (s, w) in step.iter().zip(scales) {
+            plane = plane.max((s * w).abs());
+        }
     }
     let pi4 = sqrt_four_pi();
     let plane = plane * (layout.plane_scale / (pi4 * pi4));
     let mut at = layout.plane;
-    let (mut largest, mut sum) = (-1.0_f64, 0.0_f64);
-    for sphere in &layout.spheres {
-        let w = sphere.charge_weights();
-        let mut moved = 0.0_f64;
-        for _ in 0..sphere.harmonics {
-            let mut t = 0.0;
-            for j in 0..sphere.points {
-                t += step[at + j].abs() * w[j];
+    let mut moved = vec![0.0_f64; layout.spheres.len()];
+    for spin in 0..layout.spins {
+        for (sphere, total) in layout.spheres.iter().zip(&mut moved) {
+            let w = sphere.charge_weights();
+            let mut most = 0.0_f64;
+            for _ in 0..sphere.harmonics {
+                let mut t = 0.0;
+                for j in 0..sphere.points {
+                    t += step[at + j].abs() * w[j];
+                }
+                at += sphere.points;
+                most = most.max(t);
             }
-            at += sphere.points;
-            moved = moved.max(t);
+            if spin == 0 {
+                *total = most;
+            } else {
+                *total += most;
+            }
         }
+    }
+    let (mut largest, mut sum) = (-1.0_f64, 0.0_f64);
+    for (sphere, moved) in layout.spheres.iter().zip(&moved) {
         largest = largest.max(moved.abs());
         sum += moved * f64::from(sphere.multiplicity);
     }
@@ -235,7 +253,7 @@ mod tests {
         };
         let size = |_: [i32; 3]| 8;
         let length = |g: [i32; 3]| 0.05 * f64::from(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
-        Layout::new(true, &vectors, &size, &length, 100.0, vec![sphere])
+        Layout::new(true, 1, &vectors, &size, &length, 100.0, vec![sphere])
     }
 
     #[test]

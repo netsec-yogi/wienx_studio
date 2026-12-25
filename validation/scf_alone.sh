@@ -9,6 +9,8 @@
 # usage: scf_alone.sh FILE.struct WORKDIR [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
 # INIT in the environment: further options for init_lapw, such as INIT="-fermit 0.004" for the broadening by a
 # Fermi function (TEMP in case.in2) or "-fermits 0.004" (TEMPS); NUMK: another number of k-points.
+# SP=1 in the environment: a spin-polarized calculation (init_lapw -sp, runsp_lapw; wienx scf finds the
+# densities of both spins and runs the spin-polarized cycle); the magnetic moments are compared as well.
 # DSTART in the environment: a dstart of WIEN2k to use in place of the one of the reference, for a case with the
 # file .lcore: there run_lapw calls dstart -lcore in every iteration, and the unchanged dstart never defines its
 # variable tau_mode (docs/NUMERICAL_ALGORITHMS.md D-18), so that it superposes the core densities in one of two
@@ -26,9 +28,10 @@ if [ -n "$DSTART" ]; then
   for f in "$ref"/*; do [ "$(basename "$f")" = dstart ] || ln -s "$f" "$w/wienroot/"; done
   cp "$(realpath "$DSTART")" "$w/wienroot/dstart"; ref=$w/wienroot
 fi
+if [ -n "$SP" ]; then sp=-sp; run=runsp_lapw; else sp=; run=run_lapw; fi
 export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STACKSIZE=256M; ulimit -s unlimited
 i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
-( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b -numk "${NUMK:-1000}" -rkmax 7 -vxc PBE $INIT > init.log 2>&1 )
+( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b $sp -numk "${NUMK:-1000}" -rkmax 7 -vxc PBE $INIT > init.log 2>&1 )
 [ "${SCHEME:-PRATT}" = PRATT ] && sed -i '1s/^...../PRATT/' "$i/$n.inm"
 for kind in original wienx; do
   d=$w/$kind/$n; rm -rf "$w/$kind"; mkdir -p "$w/$kind"; cp -r "$i" "$d"
@@ -37,8 +40,8 @@ for kind in original wienx; do
     ( cd "$d"; export WIENROOT=$ref PATH=$ref:$PATH
       # a run that ends early and is started again, as a user continues it (the second start removes the
       # history of the mixer, after waiting 60 s for an answer)
-      if [ -n "$RESTART" ]; then run_lapw -ec 0.000001 -cc 0.00001 -i "$RESTART" -NI > first.log 2>&1 || true; keep=${KEEP:+-NI}; else keep=-NI; fi
-      run_lapw -ec 0.000001 -cc 0.00001 -i 200 $keep > run.log 2>&1 || echo "run_lapw ended with an error: $(tail -2 run.log | tr '\n' ' ')" )
+      if [ -n "$RESTART" ]; then $run -ec 0.000001 -cc 0.00001 -i "$RESTART" -NI > first.log 2>&1 || true; keep=${KEEP:+-NI}; else keep=-NI; fi
+      $run -ec 0.000001 -cc 0.00001 -i 200 $keep > run.log 2>&1 || echo "$run ended with an error: $(tail -2 run.log | tr '\n' ' ')" )
   else
     ( cd "$d"; if [ -n "$RESTART" ]; then "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i "$RESTART" > first.log 2>&1 || true; fi
       "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i 200 ${RESTART:+${KEEP:+-NI}} > run.log 2>&1 || echo "wienx scf did not converge: $(tail -1 run.log)" )
@@ -48,11 +51,12 @@ done
 python3 - "$w/original/$n/$n.scf" "$w/wienx/$n/$n.scf" <<'PY'
 import sys
 def values(path, label):
-    return [float(l.split("=")[-1].split()[0]) for l in open(path, errors="replace") if l.startswith(label)]
+    # the number after the last "=", or the last one of a line without (:DIS)
+    return [float(l.split("=")[-1].split()[0] if "=" in l else l.split()[-1]) for l in open(path, errors="replace") if l.startswith(label)]
 def lines(path):
     return [l for l in open(path, errors="replace") if ":LABEL" not in l]
 a, b = sys.argv[1:3]
-for label in (":ENE", ":FER", ":DEN", ":SUM", ":GAP"):
+for label in (":ENE", ":FER", ":DEN", ":SUM", ":GAP", ":MMTOT", ":MMI001", ":DIS"):
     x, y = values(a, label), values(b, label)
     m = min(len(x), len(y))
     if not m: continue

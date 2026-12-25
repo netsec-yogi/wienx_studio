@@ -172,6 +172,9 @@ pub struct Sum<'a> {
     pub used: usize,
     /// True if the structure has inversion symmetry: the coefficients are real.
     pub inversion: bool,
+    /// True for the sum of both spin densities (`case.clmsum` of a spin-polarized calculation), which is
+    /// written without the columns of the changes.
+    pub bare: bool,
 }
 
 /// The text of `case.clmsum`.
@@ -209,6 +212,16 @@ pub fn sum(s: &Sum<'_>) -> String {
         let _ = write!(w, "   {:5}{:5}{:5}", k[0], k[1], k[2]);
         if j >= s.used {
             let _ = writeln!(w, "{}{}", scientific(0.0, 19, 12), scientific(0.0, 19, 12));
+            continue;
+        }
+        if s.bare {
+            let imaginary = if s.inversion { 0.0 } else { s.mixed[j].im };
+            let _ = writeln!(
+                w,
+                "{}{}",
+                scientific(s.mixed[j].re, 19, 12),
+                scientific(imaginary, 19, 12)
+            );
             continue;
         }
         let (mixed, change, residue) = (s.mixed[j], s.mixed[j] - s.old[j], s.new[j] - s.old[j]);
@@ -269,6 +282,7 @@ mod tests {
             new: &mixed,
             used: 2,
             inversion: false,
+            bare: false,
         });
         assert!(present(&text));
         let back = read(&text, &[5], "test").expect("read");

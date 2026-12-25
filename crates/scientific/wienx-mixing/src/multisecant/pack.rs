@@ -4,8 +4,10 @@
 //! imaginary part of each), then for each atom and each lattice harmonic the radial values. Scaling: a plane
 //! wave is multiplied by `sqrt(V_cell) * sqrt(4 pi)` and divided by the square root of the size of its
 //! star; a radial value is multiplied by the square root of the multiplicity of the atom and of the weight of
-//! its mesh point in the radial integral, harmonics above the first also by `sqrt(4 pi)`. Only what a
-//! calculation without spin polarization, density matrices and moving atoms needs is here.
+//! its mesh point in the radial integral, harmonics above the first also by `sqrt(4 pi)`. In a spin-polarized
+//! calculation the plane waves of spin up are followed by those of spin down, and then the radial values of
+//! spin up by those of spin down. Only what a calculation without density matrices and moving atoms needs is
+//! here.
 
 use super::blas::nrm2;
 use std::f64::consts::PI;
@@ -37,6 +39,8 @@ pub struct Sphere {
 pub struct Layout {
     /// With inversion symmetry only the real parts of the plane waves are unknowns.
     pub inversion: bool,
+    /// Number of spins packed: 1, or 2 in a spin-polarized calculation.
+    pub spins: usize,
     /// Number of plane waves (stars) packed.
     pub waves: usize,
     /// Length of the plane-wave part (`NPLANE`).
@@ -104,6 +108,7 @@ impl Layout {
     #[must_use]
     pub fn new(
         inversion: bool,
+        spins: usize,
         vectors: &[[i32; 3]],
         star_size: &dyn Fn([i32; 3]) -> usize,
         squared_length: &dyn Fn([i32; 3]) -> f64,
@@ -120,13 +125,17 @@ impl Layout {
                 low_waves = low_waves.max(i + 1);
             }
         }
-        let plane = per_wave * vectors.len();
+        if spins == 2 {
+            degeneracy.extend_from_within(..);
+        }
+        let plane = per_wave * vectors.len() * spins;
         let radial: usize = spheres.iter().map(|s| s.points * s.harmonics).sum();
         Layout {
             inversion,
+            spins,
             waves: vectors.len(),
             plane,
-            length: plane + radial,
+            length: plane + radial * spins,
             plane_scale: volume.sqrt() * sqrt_four_pi(),
             degeneracy,
             low_waves: low_waves.clamp(1, 64),
@@ -140,21 +149,25 @@ impl Layout {
         &self.degeneracy[..self.low_waves]
     }
 
-    fn pack_one(&self, waves: &[Complex64], spheres: &[Vec<Vec<f64>>]) -> Vec<f64> {
+    fn pack_one(&self, waves: &[Vec<Complex64>], spheres: &[Vec<Vec<Vec<f64>>>]) -> Vec<f64> {
         let mut v = Vec::with_capacity(self.length);
-        for c in &waves[..self.waves] {
-            v.push(c.re);
-            if !self.inversion {
-                v.push(c.im);
+        for spin in &waves[..self.spins] {
+            for c in &spin[..self.waves] {
+                v.push(c.re);
+                if !self.inversion {
+                    v.push(c.im);
+                }
             }
         }
         let wm = sqrt_four_pi();
-        for (sphere, values) in self.spheres.iter().zip(spheres) {
-            let w = sphere.pack_weights();
-            for (lh, radial) in values.iter().enumerate().take(sphere.harmonics) {
-                for j in 0..sphere.points {
-                    let x = radial[j] * w[j];
-                    v.push(if lh == 0 { x * 1.0 } else { x * wm });
+        for spin in &spheres[..self.spins] {
+            for (sphere, values) in self.spheres.iter().zip(spin) {
+                let w = sphere.pack_weights();
+                for (lh, radial) in values.iter().enumerate().take(sphere.harmonics) {
+                    for j in 0..sphere.points {
+                        let x = radial[j] * w[j];
+                        v.push(if lh == 0 { x * 1.0 } else { x * wm });
+                    }
                 }
             }
         }
@@ -162,14 +175,15 @@ impl Layout {
     }
 
     /// The old density as position `P` and the difference new minus old as residual `F`, both scaled.
-    /// `spheres[atom][harmonic][point]` are the radial values as the mixer holds them.
+    /// `spheres[spin][atom][harmonic][point]` are the radial values as the mixer holds them, `waves[spin]` the
+    /// plane-wave coefficients.
     #[must_use]
     pub fn pack(
         &self,
-        old_waves: &[Complex64],
-        new_waves: &[Complex64],
-        old_spheres: &[Vec<Vec<f64>>],
-        new_spheres: &[Vec<Vec<f64>>],
+        old_waves: &[Vec<Complex64>],
+        new_waves: &[Vec<Complex64>],
+        old_spheres: &[Vec<Vec<Vec<f64>>>],
+        new_spheres: &[Vec<Vec<Vec<f64>>>],
     ) -> (Vec<f64>, Vec<f64>) {
         let mut p = self.pack_one(old_waves, old_spheres);
         let mut f = self.pack_one(new_waves, new_spheres);
@@ -188,11 +202,12 @@ impl Layout {
     }
 
     /// The lines `:PLANE:` and `:CHARG:` need these: the norms of position and residual per atom, for the
-    /// plane-wave part and the sphere part (`TPLANE`, `SPLANE`, `TCHARGE`, `SCHARGE`), without spin.
+    /// plane-wave part and the sphere part (`TPLANE`, `SPLANE`, `TCHARGE`, `SCHARGE`), brought to the size they
+    /// have without spin polarization.
     #[must_use]
     pub fn norms(&self, p: &[f64], f: &[f64]) -> [f64; 4] {
         let atoms = self.spheres.len() as f64;
-        let one = 1.0_f64.sqrt();
+        let one = (self.spins as f64).sqrt();
         [
             nrm2(&p[..self.plane]) * one / atoms,
             nrm2(&f[..self.plane]) * one / atoms,
@@ -203,28 +218,34 @@ impl Layout {
 
     /// A packed vector back into plane waves and radial values. The plane waves beyond those packed, and with
     /// inversion symmetry the imaginary parts, keep what `waves` holds.
-    pub fn unpack(&self, vector: &[f64], waves: &mut [Complex64], spheres: &mut [Vec<Vec<f64>>]) {
+    pub fn unpack(&self, vector: &[f64], waves: &mut [Vec<Complex64>], spheres: &mut [Vec<Vec<Vec<f64>>>]) {
         let scale = 1.0 / self.plane_scale;
         let plane: Vec<f64> = (0..self.plane)
             .map(|k| vector[k] * self.degeneracy[k] * scale)
             .collect();
-        for (i, c) in waves.iter_mut().enumerate().take(self.waves) {
-            if self.inversion {
-                c.re = plane[i];
-            } else {
-                *c = Complex64::new(plane[2 * i], plane[2 * i + 1]);
+        let per_spin = self.plane / self.spins;
+        for (spin, list) in waves.iter_mut().enumerate().take(self.spins) {
+            let plane = &plane[spin * per_spin..];
+            for (i, c) in list.iter_mut().enumerate().take(self.waves) {
+                if self.inversion {
+                    c.re = plane[i];
+                } else {
+                    *c = Complex64::new(plane[2 * i], plane[2 * i + 1]);
+                }
             }
         }
         let wm = sqrt_four_pi();
         let mut at = self.plane;
-        for (sphere, values) in self.spheres.iter().zip(spheres.iter_mut()) {
-            let w = sphere.pack_weights();
-            for (lh, radial) in values.iter_mut().enumerate().take(sphere.harmonics) {
-                let m = if lh == 0 { 1.0 } else { wm };
-                for j in 0..sphere.points {
-                    radial[j] = vector[at + j] / (w[j] * m);
+        for spin in spheres.iter_mut().take(self.spins) {
+            for (sphere, values) in self.spheres.iter().zip(spin.iter_mut()) {
+                let w = sphere.pack_weights();
+                for (lh, radial) in values.iter_mut().enumerate().take(sphere.harmonics) {
+                    let m = if lh == 0 { 1.0 } else { wm };
+                    for j in 0..sphere.points {
+                        radial[j] = vector[at + j] / (w[j] * m);
+                    }
+                    at += sphere.points;
                 }
-                at += sphere.points;
             }
         }
     }
@@ -235,6 +256,10 @@ mod tests {
     use super::*;
 
     fn layout(inversion: bool) -> Layout {
+        layout_of(inversion, 1)
+    }
+
+    fn layout_of(inversion: bool, spins: usize) -> Layout {
         let vectors = [[0, 0, 0], [1, 1, 1], [2, 0, 0], [2, 2, 0]];
         let sphere = Sphere {
             multiplicity: 2,
@@ -245,10 +270,12 @@ mod tests {
         };
         let size = |g: [i32; 3]| if g == [1, 1, 1] { 8 } else { 6 };
         let length = |g: [i32; 3]| 0.05 * f64::from(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
-        Layout::new(inversion, &vectors, &size, &length, 100.0, vec![sphere])
+        Layout::new(inversion, spins, &vectors, &size, &length, 100.0, vec![sphere])
     }
 
-    fn data(shift: f64) -> (Vec<Complex64>, Vec<Vec<Vec<f64>>>) {
+    type Spheres = Vec<Vec<Vec<f64>>>;
+
+    fn data(shift: f64) -> (Vec<Complex64>, Spheres) {
         let waves = (0..5)
             .map(|i| Complex64::new(0.1 * f64::from(i) + shift, 0.01 * f64::from(i) - shift))
             .collect();
@@ -284,26 +311,49 @@ mod tests {
 
     #[test]
     fn unpacking_returns_what_was_packed() {
-        for inversion in [true, false] {
-            let l = layout(inversion);
-            let ((ow, os), (nw, ns)) = (data(0.0), data(0.25));
+        for (inversion, spins) in [(true, 1), (false, 1), (true, 2), (false, 2)] {
+            let l = layout_of(inversion, spins);
+            let both = |shift: f64| -> (Vec<Vec<Complex64>>, Vec<Spheres>) {
+                (0..spins).map(|spin| data(shift + 0.5 * spin as f64)).unzip()
+            };
+            let ((ow, os), (nw, ns)) = (both(0.0), both(0.25));
             let (p, f) = l.pack(&ow, &nw, &os, &ns);
             assert_eq!((p.len(), f.len()), (l.length, l.length));
+            assert_eq!(l.length, spins * layout(inversion).length);
             // Position plus residual is the new density.
             let sum: Vec<f64> = p.iter().zip(&f).map(|(a, b)| a + b).collect();
-            let (mut w, mut s) = data(9.0);
+            let (mut w, mut s) = both(9.0);
             l.unpack(&sum, &mut w, &mut s);
-            for i in 0..4 {
-                assert!((w[i].re - nw[i].re).abs() < 1e-14);
-                let im = if inversion { 0.01 * i as f64 - 9.0 } else { nw[i].im };
-                assert!((w[i].im - im).abs() < 1e-14);
-            }
-            assert_eq!(w[4], data(9.0).0[4], "a wave that is not packed is left alone");
-            for (a, b) in s[0].iter().flatten().zip(ns[0].iter().flatten()) {
-                assert!((a - b).abs() < 1e-14);
+            for spin in 0..spins {
+                for i in 0..4 {
+                    assert!((w[spin][i].re - nw[spin][i].re).abs() < 1e-14);
+                    let im = if inversion {
+                        both(9.0).0[spin][i].im
+                    } else {
+                        nw[spin][i].im
+                    };
+                    assert!((w[spin][i].im - im).abs() < 1e-14);
+                }
+                assert_eq!(
+                    w[spin][4],
+                    both(9.0).0[spin][4],
+                    "a wave that is not packed is left alone"
+                );
+                for (a, b) in s[spin][0].iter().flatten().zip(ns[spin][0].iter().flatten()) {
+                    assert!((a - b).abs() < 1e-14);
+                }
             }
             let n = l.norms(&p, &f);
             assert!(n.iter().all(|v| *v > 0.0));
         }
+        // The second spin follows the first in both parts of the vector.
+        let l = layout_of(true, 2);
+        let (w, s): (Vec<_>, Vec<_>) = [data(0.0), data(0.5)].into_iter().unzip();
+        let (p, _) = l.pack(&w, &w, &s, &s);
+        let one = layout(true);
+        let (first, _) = one.pack(&w[..1], &w[..1], &s[..1], &s[..1]);
+        assert_eq!(p[..4], first[..4]);
+        assert_eq!(p[8..32], first[4..]);
+        assert_eq!(l.degeneracy[4..], l.degeneracy[..4]);
     }
 }

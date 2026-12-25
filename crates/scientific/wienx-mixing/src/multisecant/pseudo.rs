@@ -50,8 +50,44 @@ pub struct Geometry<'a> {
     pub stars: &'a [usize],
 }
 
-/// Adds the compensation to `mixed`, from its difference to `new`; the lines for `case.scfm` go to `w`.
-pub fn compensate(g: &Geometry<'_>, mixed: &mut [Complex64], new: &[Complex64], w: &mut String) {
+/// Adds the compensation to `mixed` (one entry per spin), from its difference to `new`; the lines for
+/// `case.scfm` go to `w`. With `same` (both spins hold the same density) the first spin is worked out and
+/// copied to the second.
+pub fn compensate(g: &Geometry<'_>, mixed: &mut [Vec<Complex64>], new: &[Vec<Complex64>], same: bool, w: &mut String) {
+    let nkk = g.vectors.len();
+    w.push_str("  \n");
+    let _ = writeln!(w, ":INFO: Pseudo Compensation for mesh of {POINTS:4}");
+    let spins = if same { 1 } else { mixed.len() };
+    let changes: Vec<Vec<Complex64>> = (0..spins)
+        .map(|spin| correction(g, &mixed[spin][..nkk], &new[spin][..nkk], w))
+        .collect();
+    let largest = |values: &mut dyn Iterator<Item = f64>| values.fold(f64::NEG_INFINITY, f64::max);
+    let old_zero = largest(&mut mixed[..spins].iter().map(|m| m[0].re));
+    let zero = largest(&mut changes.iter().map(|c| c[0].re));
+    if zero > old_zero / 3.0 {
+        let rescale = (old_zero / zero).abs() / 3.0;
+        for (mixed, change) in mixed.iter_mut().zip(&changes) {
+            for (m, c) in mixed.iter_mut().zip(change) {
+                *m += Complex64::new(c.re * rescale, c.im * rescale);
+            }
+        }
+        let _ = writeln!(w, ":INFO: Pseudo reducing scale {}", scientific(rescale, 10, 3));
+    } else {
+        for (mixed, change) in mixed.iter_mut().zip(&changes) {
+            for (m, c) in mixed.iter_mut().zip(change) {
+                *m += *c;
+            }
+        }
+    }
+    if same && mixed.len() == 2 {
+        let (up, down) = mixed.split_at_mut(1);
+        down[0][..nkk].copy_from_slice(&up[0][..nkk]);
+    }
+    w.push_str("  \n");
+}
+
+/// The change of the plane waves of one spin, with the scale that keeps the charge between the spheres.
+fn correction(g: &Geometry<'_>, mixed: &[Complex64], new: &[Complex64], w: &mut String) -> Vec<Complex64> {
     let nkk = g.vectors.len();
     let (pi2, vi) = (2.0 * PI, g.volume);
     let (pih, pi4) = (0.25 * pi2, 2.0 * pi2);
@@ -60,8 +96,6 @@ pub fn compensate(g: &Geometry<'_>, mixed: &mut [Complex64], new: &[Complex64], 
         weights[k] = *e;
         weights[POINTS - 1 - k] = *e;
     }
-    w.push_str("  \n");
-    let _ = writeln!(w, ":INFO: Pseudo Compensation for mesh of {POINTS:4}");
     let difference: Vec<Complex64> = (0..nkk).map(|n| new[n] - mixed[n]).collect();
     let volumes: Vec<f64> = g.radii.iter().map(|r| pi4 / 3.0 * r.powi(3)).collect();
     let mut u0 = vi;
@@ -173,19 +207,7 @@ pub fn compensate(g: &Geometry<'_>, mixed: &mut [Complex64], new: &[Complex64], 
             *c = Complex64::new(c.re * rescale, c.im * rescale);
         }
     }
-    let old_zero = mixed[0].re;
-    if zero > old_zero / 3.0 {
-        let rescale = (old_zero / zero).abs() / 3.0;
-        for (m, c) in mixed.iter_mut().zip(&change) {
-            *m += Complex64::new(c.re * rescale, c.im * rescale);
-        }
-        let _ = writeln!(w, ":INFO: Pseudo reducing scale {}", scientific(rescale, 10, 3));
-    } else {
-        for (m, c) in mixed.iter_mut().zip(&change) {
-            *m += *c;
-        }
-    }
-    w.push_str("  \n");
+    change
 }
 
 #[cfg(test)]
@@ -221,17 +243,22 @@ mod tests {
                 .iter()
                 .map(|v| Complex64::new(*v, 0.0))
                 .collect();
+            let new = vec![new];
             let mut same = new.clone();
             let mut text = String::new();
-            compensate(&g, &mut same, &new, &mut text);
+            compensate(&g, &mut same, &new, false, &mut text);
             assert_eq!(same, new);
             assert!(text.starts_with("  \n:INFO: Pseudo Compensation for mesh of   64\n"));
             assert!(text.ends_with("  \n"));
 
-            let mut mixed: Vec<Complex64> = new.iter().map(|c| Complex64::new(c.re * 0.9, 0.0)).collect();
-            let before = mixed.clone();
+            let mut mixed = vec![new[0]
+                .iter()
+                .map(|c| Complex64::new(c.re * 0.9, 0.0))
+                .collect::<Vec<_>>()];
+            let before = mixed[0].clone();
             let mut text = String::new();
-            compensate(&g, &mut mixed, &new, &mut text);
+            compensate(&g, &mut mixed, &new, false, &mut text);
+            let (mixed, new) = (&mixed[0], &new[0]);
             assert!(text.contains(":INFO: Pseudo Compensation Rescaling "), "{text}");
             // (2,0,0) has no structure factor for atoms at ±(1/8,1/8,1/8) and keeps its value.
             assert!(mixed[0] != before[0] && mixed[1] != before[1] && mixed[2] == before[2]);
@@ -253,21 +280,38 @@ mod tests {
             .map(|v| Complex64::new(*v, 0.0))
             .collect();
         let start: Vec<Complex64> = new.iter().map(|c| Complex64::new(c.re * 0.8, 0.0)).collect();
-        let (mut a, mut b) = (start.clone(), start.clone());
+        let new = vec![new];
+        let (mut a, mut b) = (vec![start.clone()], vec![start.clone()]);
         compensate(
             &geometry(true, &vectors, &lengths, &positions),
             &mut a,
             &new,
+            false,
             &mut String::new(),
         );
         compensate(
             &geometry(false, &vectors, &lengths, &positions),
             &mut b,
             &new,
+            false,
             &mut String::new(),
         );
-        for (x, y) in a.iter().zip(&b) {
+        for (x, y) in a[0].iter().zip(&b[0]) {
             assert!((x.re - y.re).abs() < 1e-15 && y.im.abs() < 1e-17, "{x:?} {y:?}");
+        }
+        // Two spins with the same densities get what one gets, also when only the first is worked out.
+        for same in [false, true] {
+            let both_new = vec![new[0].clone(), new[0].clone()];
+            let mut both = vec![start.clone(), start.clone()];
+            compensate(
+                &geometry(true, &vectors, &lengths, &positions),
+                &mut both,
+                &both_new,
+                same,
+                &mut String::new(),
+            );
+            assert_eq!(both[0], a[0]);
+            assert_eq!(both[1], a[0]);
         }
     }
 }

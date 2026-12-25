@@ -3,9 +3,9 @@
 A Rust electronic-structure platform with the scientific scope of WIEN2k (LAPW/APW+lo) as its goal, and
 WienX Studio as its interface. The permanent instructions for the project are in [MASTER_PROMPT.md](MASTER_PROMPT.md).
 
-**Status: v0.1 in progress.** WienX runs a self-consistent calculation without spin polarization from the
+**Status: v0.1 in progress.** WienX runs a self-consistent calculation, without spin polarization or with it (collinear; command line only), from the
 structure of a project or a WIEN2k struct file, on the command line (`wienx init`, `wienx scf`) and from the application (Job Manager), and
-reproduces WIEN2k 24.1 on the cases it was compared on. It computes nothing beyond that cycle yet: no spin,
+reproduces WIEN2k 24.1 on the cases it was compared on. It computes nothing beyond that cycle yet: no
 spin-orbit coupling, forces, band structures or densities of states. What exists:
 
 - the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
@@ -68,7 +68,8 @@ wienx lstart CASE -xc PBE -ecut -6   # x lstart
 wienx lcore CASE [-up|-dn]       # x lcore
 wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
 wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEsol); spin-polarized if CASE.clmup/clmdn exist
-# spin-polarized: wienx lapw1 CASE -up, -dn and wienx lapw2 CASE -up, -dn as x lapw1/lapw2 -up/-dn (no mixer yet)
+# spin-polarized: wienx init CASE -sp, then wienx scf CASE (as init_lapw -sp and runsp_lapw);
+# single programs: wienx lapw1 CASE -up, -dn; wienx lapw2 CASE -up, -dn; wienx lcore CASE -up, -dn; wienx mixer CASE
 wienx coulomb CASE                                     # only the Coulomb part of lapw0: writes CASE.vcoul
 wienx lapw1 CASE [-c] [-nohns]                         # x lapw1 [-c] without spin polarization: energy, vector, scf1, nsh
 wienx lapw2 CASE -fermi [-c]                           # x lapw2 -fermi (TETRA, TEMP, TEMPS): weight, first part of scf2
@@ -92,8 +93,9 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/compare_threads.sh CASEDIR WORKDIR [THREADS...]` | Runs `wienx lapw1` and `wienx lapw2` on the files of a calculation with one thread and with several, and compares every file they write byte for byte |
 | `validation/scf_with_wienx.sh FILE.struct WORKDIR lapw0,lapw1` | Runs a full SCF of the original twice, once with the named programs replaced by WienX commands, and compares every iteration |
 | `validation/compare_spin.py WORKDIR` | `wienx lapw2 -up/-dn` against the original on spin-polarized cases (potentials and eigenvectors from WienX) |
+| `validation/compare_spin_mixer.py WORKDIR` | `wienx mixer` with two spins against the comparison build of the original: `PRATT`, first `MSR1` step, superposed core, equal spins |
 | `validation/scf_with_lapw0.sh FILE.struct WORKDIR` | Runs a full SCF of the original twice, once with `wienx lapw0` in place of its `lapw0`, and compares the energies of every iteration |
-| `validation/compare_init.py WORKDIR` | Compares `wienx init` with `init_lapw -b` in all files it writes, over 162 structures and nine sets of options; with `SETRMT=1` after `setrmt`, with `SGROUP=1` after writing each structure atom by atom and running `sgroup` and `setrmt` (the way of a calculation from the structure of a project) |
+| `validation/compare_init.py WORKDIR` | Compares `wienx init` with `init_lapw -b` in all files it writes, over 162 structures and eleven sets of options (two with `-sp`); with `SETRMT=1` after `setrmt`, with `SGROUP=1` after writing each structure atom by atom and running `sgroup` and `setrmt` (the way of a calculation from the structure of a project) |
 | `validation/build_sgroup_reference.sh`, `validation/compare_sgroup.py WORKDIR [FILTER]` | Builds the original `sgroup` without optimisation and compares `wienx sgroup` with it on about 5400 struct files, among them three for each of the 230 space groups; `TOL=0.001` in the environment sets another tolerance on both sides |
 | `validation/validate_continue.py STRUCT WORKDIR [OPTIONS]` | Runs a calculation to its end, then again with the engine killed at nine different moments and continued with `-continue`; each must converge to the energy of the uninterrupted one, and after a kill in the initialisation give the same `case.scf` |
 | `validation/validate_memory.py WORKDIR [FILTER]` | Compares `wienx estimate` with the measured memory of calculations on the example struct files of WIEN2k (three settings each). Keeps within `JOBS` x `CAP_MIB` of memory (3 x 2048 MiB by default): what is estimated above the cap is not started, and a process above it is ended |

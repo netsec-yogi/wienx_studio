@@ -117,14 +117,35 @@ fn occupations(inc: &str, atoms: usize) -> Result<Vec<[f64; 26]>> {
     Ok(list)
 }
 
-/// Reads the last iteration of `case.scf`. `multiplicity` holds the number of atoms of each kind.
+/// Reads the last iteration of `case.scf`. `multiplicity` holds the number of atoms of each kind, `spins` is 2
+/// for a spin-polarized calculation: the core states of both spins are then listed, each with half its weight,
+/// and `inc_of_spins` (`case.incup`, `case.incdn`) gives their occupation numbers if both files can be read
+/// (`case.inc` otherwise, as in the original).
 ///
 /// # Errors
 /// If numbers cannot be read, or the iteration contains contributions of methods that are not available.
-pub fn read(scf: &str, inc: &str, multiplicity: &[usize]) -> Result<Summary> {
+pub fn read(
+    scf: &str,
+    inc: &str,
+    inc_of_spins: Option<(&str, &str)>,
+    spins: usize,
+    multiplicity: &[usize],
+) -> Result<Summary> {
     let bad = |message: String| Error::Invalid(format!("case.scf: {message}"));
     let atoms = multiplicity.len();
-    let occupation = occupations(inc, atoms)?;
+    let of_spins = inc_of_spins
+        .filter(|_| spins == 2)
+        .and_then(|(up, down)| Some([occupations(up, atoms).ok()?, occupations(down, atoms).ok()?]));
+    let occupation = match of_spins {
+        Some(both) => both,
+        None => {
+            let one = occupations(inc, atoms)?;
+            [one.clone(), one]
+        }
+    };
+    let weight = 1.0 / spins as f64;
+    // The spin of a line of a core state: it changes with every line of the 1s state of the first atom.
+    let mut spin = 0;
     let label = |line: &str, from: usize, to: usize| line.get(from..to).unwrap_or("").to_string();
     let lines: Vec<&str> = scf.lines().collect();
     let mut pseudo_charge = None;
@@ -191,7 +212,7 @@ pub fn read(scf: &str, inc: &str, multiplicity: &[usize]) -> Result<Summary> {
                     "the iteration has valence forces (:FVA), which are not available".into()
                 ))
             }
-            "FHF" | "FSU" | "FCO" => {
+            part @ ("FHF" | "FSU" | "FCO") => {
                 let j = atom(line)?;
                 let fields: Vec<f64> = line
                     .get(17..)
@@ -203,9 +224,16 @@ pub fn read(scf: &str, inc: &str, multiplicity: &[usize]) -> Result<Summary> {
                     return Err(bad(format!("cannot read a force from '{line}'")));
                 };
                 let f = forces[j].get_or_insert([0.0; 4]);
-                f[1] += x;
-                f[2] += y;
-                f[3] += z;
+                if part == "FCO" {
+                    // the core forces of both spins are listed
+                    f[1] += x / spins as f64;
+                    f[2] += y / spins as f64;
+                    f[3] += z / spins as f64;
+                } else {
+                    f[1] += x;
+                    f[2] += y;
+                    f[3] += z;
+                }
             }
             _ => {}
         }
@@ -216,6 +244,7 @@ pub fn read(scf: &str, inc: &str, multiplicity: &[usize]) -> Result<Summary> {
             let j = atom(line)?;
             if at == 0 && j == 0 {
                 first_state_seen = true;
+                spin = if spin >= 2 { 1 } else { spin + 1 };
             }
             if !first_state_seen {
                 // The original counts the spin with the 1S line of the first atom and has no valid spin before.
@@ -225,7 +254,7 @@ pub fn read(scf: &str, inc: &str, multiplicity: &[usize]) -> Result<Summary> {
                         .into(),
                 ));
             }
-            core[j][at] += value(line, 20)? * occupation[j][at] * multiplicity[j] as f64 * 1.0;
+            core[j][at] += value(line, 20)? * occupation[spin - 1][j][at] * multiplicity[j] as f64 * weight;
         }
     }
     let has_kinetic = kinetic.abs() > 1e-6;
@@ -265,7 +294,7 @@ mod tests {
                    :SUM  : SUM OF EIGENVALUES =           1.250000000\n\
                    :1S 001: 1S                  -10.000000000 Ry\n:2S 001: 2S                   -2.000000000 Ry\n\
                    :NPC   : INTERSTITIAL CHARGE  =     4.663102\n";
-        let s = read(scf, INC, &[2, 1]).expect("scf");
+        let s = read(scf, INC, None, 1, &[2, 1]).expect("scf");
         assert_eq!(s.iteration, 2);
         // -200.5 + 1.25 + 2 atoms × 2 electrons × (-10 - 2)
         assert_eq!(s.total, -247.25);
@@ -275,13 +304,35 @@ mod tests {
     }
 
     #[test]
+    fn core_states_of_two_spins_count_half_each() {
+        let scf = ":ITE001:  1. ITERATION\n:DEN  : DENSITY INTEGRAL  =          -100.00000000   (Ry)\n\
+                   :SUM  : SUM OF EIGENVALUES =           1.000000000\n:SUM  : SUM OF EIGENVALUES =           0.500000000\n\
+                   :1S 001: 1S                  -10.000000000 Ry\n:2S 001: 2S                   -2.000000000 Ry\n\
+                   :FCO001:   1.ATOM   2.0  1.0 -1.0 0.5\n\
+                   :1S 001: 1S                  -11.000000000 Ry\n:2S 001: 2S                   -3.000000000 Ry\n\
+                   :FCO001:   1.ATOM   2.0  3.0 -1.0 0.5\n";
+        let s = read(scf, INC, None, 2, &[1, 1]).expect("scf");
+        // -100 + 1.5 + 2 electrons × half of (-10 - 2 - 11 - 3)
+        assert_eq!(s.total, -124.5);
+        assert_eq!(s.forces[0], Some([0.0, 2.0, -1.0, 0.5]));
+        // With case.incup and case.incdn the occupation numbers are those of each spin.
+        let up = " 2 0.00  0  NUMBER OF ORBITALS\n1,-1,2   ( N,KAPPA,OCCUP)\n2,-1,2   ( N,KAPPA,OCCUP)\n 0\n";
+        let down = " 2 0.00  0  NUMBER OF ORBITALS\n1,-1,2   ( N,KAPPA,OCCUP)\n2,-1,0   ( N,KAPPA,OCCUP)\n 0\n";
+        let s = read(scf, INC, Some((up, down)), 2, &[1, 1]).expect("scf");
+        assert_eq!(s.total, -100.0 + 1.5 - 10.0 - 2.0 - 11.0);
+        // A file that ends early: case.inc is taken.
+        let s = read(scf, INC, Some((up, "")), 2, &[1, 1]).expect("scf");
+        assert_eq!(s.total, -124.5);
+    }
+
+    #[test]
     fn warnings_and_unknown_contributions() {
         let scf = ":ITE001:  1. ITERATION\n:WARN : something\n:INFO : note\n:FHF001:   1.ATOM   1.5  1.0 -1.0 0.5\n";
-        let s = read(scf, INC, &[1, 1]).expect("scf");
+        let s = read(scf, INC, None, 1, &[1, 1]).expect("scf");
         assert!(s.warning && s.info);
         assert_eq!(s.forces[0], Some([0.0, 1.0, -1.0, 0.5]));
         assert_eq!(s.forces[1], None);
-        assert!(read(":ITE001:  1. ITERATION\n:EORB:  1.0\n", INC, &[1, 1]).is_err());
-        assert!(read("no iteration\n", INC, &[1, 1]).is_err());
+        assert!(read(":ITE001:  1. ITERATION\n:EORB:  1.0\n", INC, None, 1, &[1, 1]).is_err());
+        assert!(read("no iteration\n", INC, None, 1, &[1, 1]).is_err());
     }
 }

@@ -2,11 +2,12 @@
 
 use std::path::PathBuf;
 use wienx_core::{Error, Result};
-use wienx_scf::cycle::{run, End, Event, Programs, Settings, Step};
+use wienx_scf::cycle::{run, End, Event, Programs, Settings, Spin, Step};
 
 /// Stand-ins for the programs: each call is recorded, `mixer` prints the next energy and distance of a list.
 struct Fake {
     calls: Vec<(Step, bool)>,
+    spins: Vec<(Step, Option<Spin>)>,
     energies: Vec<&'static str>,
     distances: Vec<&'static str>,
     mixed: usize,
@@ -18,6 +19,7 @@ impl Fake {
     fn new(energies: &[&'static str], distances: &[&'static str]) -> Self {
         Fake {
             calls: Vec::new(),
+            spins: Vec::new(),
             energies: energies.to_vec(),
             distances: distances.to_vec(),
             mixed: 0,
@@ -28,8 +30,11 @@ impl Fake {
 }
 
 impl Programs for Fake {
-    fn run(&mut self, step: Step, case: &str, complex: bool) -> Result<()> {
+    fn run(&mut self, step: Step, case: &str, complex: bool, spin: Option<Spin>) -> Result<()> {
         self.calls.push((step, complex));
+        self.spins.push((step, spin));
+        let s = spin.map_or("", Spin::ending);
+        let tag = spin.map_or(String::new(), |x| format!(" {}", x.ending()));
         if self.fail_at == Some((self.mixed, step)) {
             return Err(Error::Invalid(format!("{} fails", step.name())));
         }
@@ -39,18 +44,23 @@ impl Programs for Fake {
             Step::Lapw0 => {
                 write("scf0", format!(":ITE{n:03}: {n}. ITERATION\n"))?;
                 write("vsp", format!("potential {n}\n"))?;
+                write("vspup", format!("potential up {n}\n"))?;
             }
-            Step::Lapw1 => write("scf1", format!("lapw1 {n}\n"))?,
+            Step::Lapw1 => write(&format!("scf1{s}"), format!("lapw1{tag} {n}\n"))?,
             Step::Lapw2 => write(
-                "scf2",
-                format!("lapw2 {n}\n:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.{n}000000000\n"),
+                &format!("scf2{s}"),
+                // spin down prints another Fermi energy here, to show which one the cycle takes
+                format!(
+                    "lapw2{tag} {n}\n:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.{}000000000\n",
+                    if spin == Some(Spin::Down) { 9 } else { n }
+                ),
             )?,
             Step::Lcore => {
-                write("scfc", format!("lcore {n}\n"))?;
-                write("clmcor", "core in its sphere\n".into())?;
+                write(&format!("scfc{s}"), format!("lcore{tag} {n}\n"))?;
+                write(&format!("clmcor{s}"), "core in its sphere\n".into())?;
             }
             Step::CoreSuperposition => write(
-                "clmsc",
+                &format!("clmsc{s}"),
                 format!("spheres {n}\n    0    0    0 0.{n}00E+01\n    1    1    1 0.5\n   10    0    0 0.{n}00E-09\n"),
             )?,
             Step::Mixer => {
@@ -293,4 +303,63 @@ fn core_densities_are_superposed_when_the_mark_is_there() {
     assert!(scf.contains(note), "{scf}");
     let dayfile = std::fs::read_to_string(format!("{case}.dayfile")).unwrap();
     assert!(dayfile.contains(">   dstart -lcore\t("), "{dayfile}");
+}
+
+/// A spin-polarized calculation: `lapw1`, `lapw2`, `lcore` (and the superposition of the core densities) run
+/// for spin up and then for spin down, the potentials and densities of both spins are kept, the record takes
+/// the files of both spins, and the Fermi energy for `lapw1` is that of spin up.
+#[test]
+fn a_spin_polarized_cycle_runs_the_programs_for_both_spins() {
+    let case = case("spin", false);
+    std::fs::write(PathBuf::from(&case).parent().unwrap().join(".lcore"), "").unwrap();
+    std::fs::write(format!("{case}.clmup"), "up 0\n").unwrap();
+    std::fs::write(format!("{case}.clmdn"), "dn 0\n").unwrap();
+    let mut fake = Fake::new(&ENERGIES, &DISTANCES);
+    let settings = Settings {
+        spin_polarized: true,
+        ..settings(None, None, 2)
+    };
+    let summary = run(&case, &settings, &mut fake, &mut |_| ()).unwrap();
+    assert_eq!(summary.iterations.len(), 2);
+    let (up, down) = (Some(Spin::Up), Some(Spin::Down));
+    let order = [
+        (Step::Lapw0, None),
+        (Step::Lapw1, up),
+        (Step::Lapw1, down),
+        (Step::Lapw2, up),
+        (Step::Lapw2, down),
+        (Step::Lcore, up),
+        (Step::Lcore, down),
+        (Step::CoreSuperposition, up),
+        (Step::CoreSuperposition, down),
+        (Step::Mixer, None),
+    ];
+    assert_eq!(fake.spins.len(), 20);
+    assert!(fake.spins.chunks(10).all(|c| c == order), "{:?}", fake.spins);
+    let text = |ending: &str| std::fs::read_to_string(format!("{case}.{ending}")).unwrap();
+    assert_eq!(text("vspup_old"), "potential up 1\n");
+    assert_eq!(text("clmup_old"), "up 0\n");
+    assert_eq!(text("clmdn_old"), "dn 0\n");
+    assert_eq!(text("clmsum_old"), "density 1\n");
+    for gone in ["clmcorup", "clmcordn"] {
+        assert!(!PathBuf::from(format!("{case}.{gone}")).exists(), "{gone}");
+    }
+    let scf = text("scf");
+    let record = ":ITE002: 2. ITERATION\nlapw1 up 2\nlapw1 dn 2\nlapw2 up 2\n:FER  : F E R M I - ENERGY(TETRAH.M.)=   \
+                  0.2000000000\nlapw2 dn 2\n:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.9000000000\nlcore up 2\n\
+                  :LCORE   core superposition due to .lcore file\n         First and last fourier coefficient of PW \
+                  representation:\n    0    0    0 0.200E+01\n   10    0    0 0.200E-09\nlcore dn 2\n:DIS";
+    assert!(scf.contains(record), "{scf}");
+    let in1 = text("in1");
+    let first = in1.lines().next().unwrap();
+    assert!(first.contains("0.2000000000") && !first.contains("0.9"), "{first}");
+    let dayfile = text("dayfile");
+    for line in [
+        ">   lapw1 -up\t(",
+        ">   lapw2 -dn\t(",
+        ">   lcore -up\t(",
+        ">   dstart -lcore -dn\t(",
+    ] {
+        assert!(dayfile.contains(line), "{line}: {dayfile}");
+    }
 }

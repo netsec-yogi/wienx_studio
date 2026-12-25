@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), for structures without spin polarization, with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at precision 0 and 1. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), without spin polarization and, from the command line, with it (`wienx init -sp`; collinear, as `runsp_lapw`), with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at precision 0 and 1. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin-orbit coupling). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 310 passed, 0 failed (2026-12-25, with spin-polarized `lapw0`, `lapw1`, `lapw2`) |
+| `cargo test --workspace` | 313 passed, 0 failed (2026-12-25, with the spin-polarized mixer and cycle) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 15 steps passed (2026-12-25; eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -105,9 +105,8 @@ without symmetry, 7 in which the original fails.
   plane waves differ from those of the total are refused (the original reads them without a check). Against the
   original on 24 spin-polarized cases (PBE, LDA, PBEsol, `KXC`, charged cells, vacuum; table in
   SCIENTIFIC_VALIDATION): `vspup`, `vspdn` byte-identical, the rest to rounding as without spin; the 76 cases
-  without spin polarization unchanged. Validated on starting densities only: the mixer and the cycle do not
-  take spin polarization yet, so no spin-polarized calculation can be run to self-consistency. The memory estimate does not count the second spin of
-  `lapw0` (48 instead of 32 bytes a mesh point in the exchange-correlation part).
+  without spin polarization unchanged. The memory estimate counts 68 bytes a mesh point with two spins (42 without): measured on six
+  cases, the second spin costs 24 to 27 bytes a point.
   **Not migrated:** functionals other than LDA, PBE and PBEsol, `EECE`/`HYBR`, electric and external magnetic
   fields (`case.vorbup` with mode 3), stress, the test switches of `LDMTest`, `case.output0`, MPI. `wienx lapw0`
   refuses these inputs.
@@ -221,7 +220,7 @@ without symmetry, 7 in which the original fails.
     5, 28). YBa2Cu3O7 (8 inequivalent atoms): 10.6 s with one thread, 3.4 s with eight, holding 38 and 68 MiB.
     A cell with one inequivalent atom gains nothing; the density between the spheres (0.8 s of the 10.6) is
     not parallel.
-- **`mixer`** (`wienx mixer CASE`, crate `wienx-mixing`; no spin polarization). Total density from `case.clmval`
+- **`mixer`** (`wienx mixer CASE`, crate `wienx-mixing`). Total density from `case.clmval`
   and `case.clmcor`, symmetrized positions with the block of precise positions in `case.struct`, charges and
   normalization, mixing with the old density, charge distance, total energy from the lines of `case.scf`; writes
   `case.clmsum` and `case.scfm`. Two schemes of `case.inm`:
@@ -261,14 +260,29 @@ without symmetry, 7 in which the original fails.
   - **Not migrated:** the other schemes (`MSEC3`, `MSR2`, `MSEC4`, `MSR1a` with atoms), MSR1 with a factor
     other than 0.2, with option lines in `case.inm` or with the files that steer single steps (`.pratt`,
     `.msec`, `.push` and so on), its fallback to a straight step when no damped step fits the bound; a change of
-    the lists of harmonics or plane waves between iterations, spin, density
+    the lists of harmonics or plane waves between iterations, spin flips (`SpinFlip` of `case.inm`), density
     matrices and orbital potentials, energy terms of `EECE`, hybrids and meta-GGA, moving atoms. The command
     refuses these.
+  - **Spin polarization.** With `case.clmvalup` the mixer works on the densities of both spins as the
+    original does: the core density of each spin file counts half, charges and normalization are summed over
+    the spins, the multisecant vector holds plane waves and sphere parts of spin up, then of spin down;
+    `case.clmup`, `case.clmdn` and `case.clmsum` are written, and `case.scfm` gets the charges of each spin,
+    the moments (`:MMINT`, `:MMInnn`, `:MMTOT`), the hyperfine fields (`:HFF`) and core energies from
+    `case.incup`/`case.incdn`. If the two spins hold the same density the output is that of a calculation
+    without spin, as in the original. Against the comparison build (`validation/compare_spin_mixer.py`, 10
+    magnetic cases with moments up to 9.6, 3 of them complex, 6 with forces): `PRATT`, the first `MSR1` step
+    with its state files, and the superposed core (`.lcore`) byte-identical in all 10, three runs each;
+    equal spins 6 identical and 4 refused by both. A recorded `runsp_lapw` run of bcc Fe
+    (`validation/compare_msr1.py`, 17 mixer calls): calls 1 and 2 byte-identical, later the density within
+    8.2e-12 and the state within 2.1e-12. The 100 cases without spin are unchanged. Test:
+    `crates/scientific/wienx-mixing/tests/spin.rs` on the first recorded call. Found on the way: defect D-29
+    (the list `PW CHANGE` of the original reads past its arrays when the cell has fewer than 120 plane-wave
+    stars in the list).
   - **Licence:** parts of this crate are written from files that carry the GPL (v3 or later, L. D. Marks),
     among them all of the multisecant scheme; they are kept in named modules (DECISIONS D-024). To be settled
     with the terms of the permission.
 - **SCF cycle** (`wienx scf CASE [-ec] [-cc] [-i]`, crate `wienx-scf`; `wienx testconv`): the control of
-  `run_lapw` for calculations without spin polarization: order of the five programs, files kept between
+  `run_lapw`, and of `runsp_lapw` for spin-polarized calculations (below): order of the five programs, files kept between
   iterations, `case.scf`, the Fermi energy worked into `case.in1` after `lapw2` as the script `x` does it, the
   convergence tests of `testconv` in decimal arithmetic, a day file, stop by a file `.stop`. The cycle is a
   library that reports events; the command line is its first user.
@@ -310,8 +324,17 @@ without symmetry, 7 in which the original fails.
     up to 4e-6 and 1e-6 Ry (their sum does not): a difference of 1e-10 in one mixing step, grown by the cycle
     itself and gone at convergence; 110 s against 199 s. `wienx scf` removes `case.broyd*` at the start as
     `run_lapw` does, `-NI` keeps them.
-  - **Not migrated:** all other options of `run_lapw` (spin, spin-orbit coupling, forces, moving atoms,
-    k-points in parallel, hybrid functionals, iterative diagonalization).
+  - **Spin-polarized cycle.** If `case.clmup` and `case.clmdn` are there (or with `-sp`, which stops without
+    them), the cycle is that of `runsp_lapw`: `lapw0`, `lapw1 -up`, `lapw1 -dn`, `lapw2 -up` (after which the
+    Fermi energy goes into `case.in1`), `lapw2 -dn`, `lcore -up`, `lcore -dn` (with `.lcore` also
+    `dstart -lcore` for each spin), `mixer`; the potentials and densities of both spins are kept as `_old`.
+    bcc Fe against `runsp_lapw` from the same files (1000 k-points, `MSR1`, `-ec 1e-6 -cc 1e-5`): 17
+    iterations in both, `:MMTOT` and `:DIS` identical in every iteration, `:ENE` as printed in all but one
+    (1e-8 Ry), final −2545.59418775 Ry and 2.21450 μB; the same from `wienx init -sp`. Further cases in
+    SCIENTIFIC_VALIDATION. The events of a job name `lapw1`, `lapw2` and `lcore` twice in an iteration.
+  - **Not migrated:** all other options of `run_lapw` and `runsp_lapw` (spin-orbit coupling, fixed spin
+    moment, orbital potentials, forces, moving atoms, k-points in parallel, hybrid functionals, iterative
+    diagonalization).
 - **Initialisation** (`wienx init CASE [options]`, crate `wienx-init`): `init_lapw` in batch mode with
   `instgen_lapw`, as one command over the migrated programs: `nn` (regrouped atoms taken over from
   `case.struct_nn`), `symmetry`, the table of atomic configurations (119 elements), `lstart`, the choice of
@@ -331,7 +354,12 @@ without symmetry, 7 in which the original fails.
     digit, `:GAP` in none.
   - Test: `apps/wienx-cli/tests/init.rs` runs the command on GaAs and compares 17 files with those recorded
     from `init_lapw -b -prec 0`.
-  - **Not migrated** (refused with a message): `-prec 2` and `3`, spin polarization (`-sp`), reduction of the
+  - `-sp` (spin polarization, as `init_lapw -sp`): `dstart` also for each spin (`case.clmup`, `case.clmdn`
+    from the moments of the configurations in `case.inst`), the number of bands in `case.in1` not halved.
+    28 of the 162 comparisons run with it: 23 identical in all files, 2 stopped by both, 3 differ by recorded
+    defects of the original.
+  - **Not migrated** (refused with a message): `-prec 2` and `3`, antiferromagnetic order set by hand
+    (`instgen_lapw -ask`), reduction of the
     spheres (`-red`, `setrmt`), the interactive mode; `sgroup` is not run and no day file is written (D-027).
   - Found on the way (docs/NUMERICAL_ALGORITHMS.md): D-25 (`instgen_lapw`, seaborgium unreadable), D-26
     (`latsym.f`, translations of `CXZ` lattices), platform-dependent rounding of RKmax, an endless loop after

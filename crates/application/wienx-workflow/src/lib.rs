@@ -77,8 +77,7 @@ const USAGE: &str = "usage:
                                     CASE.vtotal (these three always, whether CASE.in0 says R2V or NR2V)
                                     spin-polarized if CASE.clmup and CASE.clmdn are there and not empty:
                                     then CASE.vspup, CASE.vspdn, CASE.vnsup, CASE.vnsdn, CASE.r2vdn and
-                                    CASE.vtotaldn in place of CASE.vsp and CASE.vns (the other programs of
-                                    the cycle do not take spin polarization yet)
+                                    CASE.vtotaldn in place of CASE.vsp and CASE.vns
                                     not available: other functionals, EECE/HYBR, electric and magnetic
                                     fields, stress, CASE.output0
   wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul
@@ -110,30 +109,39 @@ const USAGE: &str = "usage:
                                     not available: GAUSS, ROOT, ALL; QTL, EFG, forces (FOR), CASE.output2
   wienx mixer CASE                  the density for the next iteration and the total energy, by straight
                                     mixing (PRATT in CASE.inm) or the multisecant scheme MSR1 with the
-                                    settings of the template (factor 0.20), without spin polarization
+                                    settings of the template (factor 0.20)
                                     reads CASE.struct, CASE.inm, CASE.inc, CASE.scf, CASE.clmval, and if present
                                     CASE.clmcor, CASE.clmsc (added to the valence density; with the file
                                     .lcore it holds the superposed core densities), CASE.clmsum_old; for MSR1 also
                                     CASE.in1 (CASE.in1c without inversion) and its state CASE.broyd*, with
                                     the files .BLim and .Restart that a restart from a converged density
                                     leaves for the next call
+                                    spin-polarized if CASE.clmvalup is there and not empty: reads
+                                    CASE.clmvalup, CASE.clmvaldn, CASE.clmcorup, CASE.clmcordn (CASE.clmscup,
+                                    CASE.clmscdn), CASE.clmup_old, CASE.clmdn_old, CASE.incup and CASE.incdn
+                                    if both are there, and writes CASE.clmup, CASE.clmdn with CASE.clmsum,
+                                    the charges of each spin and the magnetic moments
                                     writes CASE.clmsum, CASE.scfm, and CASE.struct when its positions get the
                                     block of precise positions; for MSR1 its state CASE.broyd* and, from
                                     the second step on, the first line of CASE.in1 (CASE.in1c)
                                     not available: MSEC3 and the other schemes, the options of MSR1 in
-                                    CASE.inm, the files that steer single steps (.pratt, .msec, ...)
+                                    CASE.inm (spin flips among them), the files that steer single steps
                                     (.pratt, .msec and so on), density matrices, orbital
                                     potentials, moving atoms
   wienx init CASE [-prec 0|1[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
              [-ecut RY] [-rkmax X] [-lvns L] [-lmax L] [-gmax G] [-fftfac F] [-fft N1 N2 N3] [-autofft]
-             [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo]
+             [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo] [-sp]
                                     the initialisation of a calculation from CASE.struct alone (init_lapw in
                                     batch mode with instgen_lapw): nn, symmetry, atomic configurations,
                                     lstart, the inputs of the cycle with the choices of the precision,
                                     kgen and dstart; then: wienx scf CASE
+                                    -sp: a spin-polarized calculation (init_lapw -sp): also the starting
+                                    densities of both spins, CASE.clmup and CASE.clmdn, from the moments
+                                    of the atomic configurations in CASE.inst
                                     not available: sgroup (it changes no file in batch mode), -prec 2 and 3,
-                                    spin polarisation (-sp), reduction of the spheres (-red), the day file
-  wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI]
+                                    reduction of the spheres (-red), antiferromagnetic order set by hand
+                                    (instgen_lapw -ask), the day file
+  wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI] [-sp]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
                                     mixer in turn (with the file .lcore, which the initialisation leaves when
                                     core charge leaks out of a sphere, also dstart -lcore after lcore) until the total energy (-ec, default 0.0001 Ry; not tested
@@ -141,9 +149,13 @@ const USAGE: &str = "usage:
                                     have settled, at most N iterations (default 40); a file .stop next to
                                     the case ends the run after the current iteration
                                     CASE.broyd* of an earlier run are removed first, unless -NI is given
+                                    spin-polarized (runsp_lapw) if CASE.clmup and CASE.clmdn are there and
+                                    not empty: lapw1, lapw2 and lcore run for each spin; -sp insists on it
+                                    and stops if the two densities are missing
                                     adds to CASE.scf, writes CASE.dayfile and the files of the five programs
-                                    not available: everything the five programs refuse (spin polarization,
-                                    mixing schemes other than PRATT, ...), spin-orbit coupling, k-points in
+                                    not available: everything the five programs refuse (mixing schemes
+                                    other than PRATT and MSR1, ...), spin-orbit coupling, a fixed spin
+                                    moment, orbital potentials, k-points in
                                     parallel, forces, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional

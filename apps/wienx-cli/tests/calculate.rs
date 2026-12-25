@@ -63,7 +63,7 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
     );
     // an option that the initialisation refuses ends the record with the reason
     let run = Command::new(env!("CARGO_BIN_EXE_wienx"))
-        .args(["calculate", "c", "-events", "refused.jsonl", "-init", "-sp"])
+        .args(["calculate", "c", "-events", "refused.jsonl", "-init", "-prec", "2"])
         .current_dir(&work)
         .output()
         .unwrap();

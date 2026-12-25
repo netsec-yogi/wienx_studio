@@ -1,0 +1,203 @@
+
+:LABEL1: Calculations in /tmp/claude-1000/s/580713707332/scratchpad/recsp/fe/fe_bcc
+:LABEL2: on ccadmin at Fri Dec 25 09:20:31 PM UTC 2026
+:LABEL3: using WIEN2k_24.1 (Release 1/8/2024) in /tmp/claude-1000/s/580713707332/scratchpad/recsp/fe/wienroot_rec
+
+:LABEL4: using the command: runsp_lapw -ec 0.000001 -cc 0.00001 -i 25 -NI
+
+ Euler-Maclaurian Coulomb
+ Consistent 3/8+Simpson combinations at start/end
+ New Mode for Coulomb Integral
+ Extension of core to zero
+ LDM version in phi
+ Fifth-order quadrature in outwin
+ Lebedev-Laikov Grid in lapw0
+
+
+            ---------
+:ITE001:  1. ITERATION
+            ---------
+
+:NATO :    1 INDEPENDENT AND    1 TOTAL ATOMS IN UNITCELL
+       SUBSTANCE: fe_bcc                                                      
+
+       LATTICE                      = B   
+:LAT  : LATTICE CONSTANTS=  5.42000  5.42000  5.42000    1.571    1.571    1.571
+:VOL  : UNIT CELL VOLUME =      79.61004
+:POT  : POTENTIAL OPTION EX_PBE EC_PBE VX_PBE VC_PBE
+       MODE OF CALCULATION IS       = RELA
+       SPINPOLARIZED CALCULATION
+:IFFT  : FFT-parameters:   60   60   60 Factor: 2.00
+
+
+   CONVERGENCE PARAMETER FOR PSEUDOCHARGE: NCON=  9
+   MAXIMAL VALUE OF RMT(JATOM)*ABSK(NKK) : RK  =35.15443
+
+
+:VKCOUL :  VK-COUL convergence: 0.384E-07
+ Lebedev grid of          350
+ :rho_min:   2.0000000000000000E-008   1.0000000000000001E-009
+:VCOUL001 ATOMNUMBER=  1 Fe      VCOUL-ZERO =  0.53931E+00
+:FIT001: LUSE= 13 SIGMA OF V-XC FIT FOR ATOM  1  0.6394464E-03
+:FIT001: LUSE= 13 SIGMA OF V-XC FIT FOR ATOM  1  0.5342532E-03
+:DEN  : DENSITY INTEGRAL  =         -1078.02829388   (Ry)
+       ELS_POTENTIAL_AT Z=0 and Z=0.5:  -0.90365  -0.90365
+       ELS_POTENTIAL_AT Y=0 and Y=0.5:   0.00000   0.00000
+:VZERO:v0,v0c,v0x  -1.84857  -0.90365  -0.94492 v5,v5c,v5x  -1.84857  -0.90365  -0.94492
+:VZERY:v0,v0c,v0x  -0.90777   0.00000  -0.90777 v5,v5c,v5x  -0.90777   0.00000  -0.90777
+:VZERX:v0,v0c,v0x  -0.90777   0.00000  -0.90777 v5,v5c,v5x  -0.90777   0.00000  -0.90777
+:LMAX-WF:   10   Non-Spherical LMAX:   6
+
+          ATOMIC SPHERE DEPENDENT PARAMETERS FOR ATOM  Fe        
+:e__0001: OVERALL ENERGY PARAMETER IS    0.3000
+          OVERALL BASIS SET ON ATOM IS LAPW
+:E1_0001: E( 1)=    0.3000
+             APW+lo
+:E1_0001: E( 1)=   -3.1718   E(BOTTOM)=   -3.251   E(TOP)=   -3.093  1  2   181
+             LOCAL ORBITAL
+:E2_0001: E( 2)=    0.6247   E(BOTTOM)=    0.282   E(TOP)=    0.967  0  1   132
+             APW+lo
+:E0_0001: E( 0)=    0.3000
+             APW+lo
+
+       K=  0.100000  0.100000  0.100000            1
+:RKM  : MATRIX SIZE    58LOs:  12  RKM= 6.86  WEIGHT= 8.00  PGR:    
+       EIGENVALUES ARE:
+:EIG00001:      -3.1464317   -3.1420516   -3.1420516    0.0573163    0.5905513
+:EIG00006:       0.5905513    0.6322294    0.7162586    0.7162586
+       ********************************************************
+
+:KPT   :      NUMBER OF K-POINTS:    44
+:LMAX-WF:   10   Non-Spherical LMAX:   6
+
+          ATOMIC SPHERE DEPENDENT PARAMETERS FOR ATOM  Fe        
+:e__0001: OVERALL ENERGY PARAMETER IS    0.3000
+          OVERALL BASIS SET ON ATOM IS LAPW
+:E1_0001: E( 1)=    0.3000
+             APW+lo
+:E1_0001: E( 1)=   -2.9857   E(BOTTOM)=   -3.067   E(TOP)=   -2.904  1  2   192
+             LOCAL ORBITAL
+:E2_0001: E( 2)=    0.4452   E(BOTTOM)=    0.445   E(TOP)= -520.000  0 -1    90
+             APW+lo
+:E0_0001: E( 0)=    0.3000
+             APW+lo
+
+       K=  0.100000  0.100000  0.100000            1
+:RKM  : MATRIX SIZE    58LOs:  12  RKM= 6.86  WEIGHT= 8.00  PGR:    
+       EIGENVALUES ARE:
+:EIG00001:      -2.9594160   -2.9548324   -2.9548324    0.1783126    0.7625074
+:EIG00006:       0.7625074    0.8068793    0.8948987    0.8948987
+       ********************************************************
+
+:KPT   :      NUMBER OF K-POINTS:    44
+:GAP (global)   :    0.0    Ry =     0.0   eV (metal)
+:GAP (this spin):    0.0    Ry =     0.0   eV (metal)
+         Bandranges (emin - emax) and occupancy:
+:BAN00001:   1   -3.171064   -3.142486  1.00000000
+:BAN00002:   2   -3.163544   -3.141954  1.00000000
+:BAN00003:   3   -3.162763   -3.141954  1.00000000
+:BAN00004:   4    0.028040    0.493344  1.00000000
+:BAN00005:   5    0.399090    0.602857  1.00000000
+:BAN00006:   6    0.493344    0.780134  1.00000084
+:BAN00007:   7    0.607879    0.782513  0.99652800
+:BAN00008:   8    0.649019    0.807335  0.88418331
+:BAN00009:   9    0.716259    1.305529  0.23322049
+:BAN00010:  10    1.183699    1.974369  0.00000000
+:BAN00011:  11    1.305529    1.997525  0.00000000
+:BAN00012:  12    1.407731    1.985351  0.00000000
+:BAN00013:  13    1.907118    1.967623  0.00000000
+        Energy to separate low and high energystates:   -0.02196
+
+
+:NOE  : NUMBER OF ELECTRONS          =   14.000
+
+:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.7825036253
+:GMA  : POTENTIAL AND CHARGE CUT-OFF  16.00 Ry**.5
+
+:POS001: ATOM    1 X,Y,Z = 0.00000 0.00000 0.00000  MULT= 1  ZZ= 26.000  Fe        
+
+       LMMAX  5
+       LM=   0 0  4 0  4 4  6 0  6 4
+
+:CHA001: TOTAL VALENCE CHARGE INSIDE SPHERE   1 =   7.2721    (RMT=  2.2000 )
+:PCS001: PARTIAL CHARGES SPHERE =  1 S,P,D,F,      D-EG,D-T2G 
+:QTL001: 0.1812 3.1902 3.8830 0.0142 0.0000 0.0000 0.0000 1.6580 2.2250 0.0000 0.0000 0.0000
+        Q-s-low E-s-low   Q-p-low E-p-low   Q-d-low E-d-low   Q-f-low E-f-low
+:EPL001:  0.0001 -3.1577    2.9861 -3.1544    0.0003 -3.1549    0.0001 -3.1541
+        Q-s-hi  E-s-hi    Q-p-hi  E-p-hi    Q-d-hi  E-d-hi    Q-f-hi  E-f-hi 
+:EPH001:  0.1811  0.3105    0.2042  0.4870    3.8827  0.6213    0.0140  0.6048
+
+:CHA  : TOTAL VALENCE CHARGE INSIDE UNIT CELL =       8.113933
+
+:SUM  : SUM OF EIGENVALUES =          -6.499960372
+
+
+
+   QTL-B VALUE .EQ.    3.89511   in Band of energy    0.96474   ATOM=    1   L=  2
+    Most likely no ghostbands, but adjust Energy-parameters for this ATOM and L
+
+
+:WARN : QTL-B value eq.   3.90 in Band of energy   0.96474  ATOM=    1  L=  2
+:WARN : You should change the E-parameter for this atom and L-value in case.in1 (or try the -in1new switch)
+:GAP (global)   :    0.0    Ry =     0.0   eV (metal)
+:GAP (this spin):    0.0    Ry =     0.0   eV (metal)
+         Bandranges (emin - emax) and occupancy:
+:BAN00001:   1   -2.985192   -2.955292  1.00000000
+:BAN00002:   2   -2.977224   -2.954731  1.00000000
+:BAN00003:   3   -2.976392   -2.954731  1.00000000
+:BAN00004:   4    0.148900    0.647134  1.00000000
+:BAN00005:   5    0.551903    0.775925  0.99998437
+:BAN00006:   6    0.645676    0.963316  0.88449717
+:BAN00007:   7    0.781468    0.965913  0.00158583
+:BAN00008:   8    0.820471    0.994203  0.00000000
+:BAN00009:   9    0.894899    1.467862  0.00000000
+:BAN00010:  10    1.346962    1.977746  0.00000000
+:BAN00011:  11    1.467862    1.989152  0.00000000
+:BAN00012:  12    1.538250    1.919579  0.00000000
+        Energy to separate low and high energystates:    0.09890
+
+
+:NOE  : NUMBER OF ELECTRONS          =   14.000
+
+:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.7825036253
+:GMA  : POTENTIAL AND CHARGE CUT-OFF  16.00 Ry**.5
+
+:POS001: ATOM    1 X,Y,Z = 0.00000 0.00000 0.00000  MULT= 1  ZZ= 26.000  Fe        
+
+       LMMAX  5
+       LM=   0 0  4 0  4 4  6 0  6 4
+
+:CHA001: TOTAL VALENCE CHARGE INSIDE SPHERE   1 =   5.1038    (RMT=  2.2000 )
+:PCS001: PARTIAL CHARGES SPHERE =  1 S,P,D,F,      D-EG,D-T2G 
+:QTL001: 0.1768 3.1862 1.7303 0.0087 0.0000 0.0000 0.0000 0.5095 1.2208 0.0000 0.0000 0.0000
+        Q-s-low E-s-low   Q-p-low E-p-low   Q-d-low E-d-low   Q-f-low E-f-low
+:EPL001:  0.0001 -2.9712    2.9853 -2.9677    0.0003 -2.9683    0.0001 -2.9674
+        Q-s-hi  E-s-hi    Q-p-hi  E-p-hi    Q-d-hi  E-d-hi    Q-f-hi  E-f-hi 
+:EPH001:  0.1766  0.4213    0.2009  0.6060    1.7300  0.6672    0.0086  0.6831
+
+:CHA  : TOTAL VALENCE CHARGE INSIDE UNIT CELL =       5.886067
+
+:SUM  : SUM OF EIGENVALUES =          -7.104120638
+
+
+
+   QTL-B VALUE .EQ.    6.30736   in Band of energy    0.89524   ATOM=    1   L=  2
+    Most likely no ghostbands, but adjust Energy-parameters for this ATOM and L
+
+
+:WARN : QTL-B value eq.   6.31 in Band of energy   0.89524  ATOM=    1  L=  2
+:WARN : You should change the E-parameter for this atom and L-value in case.in1 (or try the -in1new switch)
+
+        1.ATOM      Fe                    5 CORE STATES
+:1S 001: 1S                -512.907494624 Ry
+:2S 001: 2S                 -58.856918295 Ry
+:2PP001: 2P*                -50.549849204 Ry
+:2P 001: 2P                 -49.633249673 Ry
+:3S 001: 3S                  -5.641211716 Ry
+
+        1.ATOM      Fe                    5 CORE STATES
+:1S 001: 1S                -512.906706415 Ry
+:2S 001: 2S                 -58.775241325 Ry
+:2PP001: 2P*                -50.488968718 Ry
+:2P 001: 2P                 -49.570597740 Ry
+:3S 001: 3S                  -5.451261830 Ry

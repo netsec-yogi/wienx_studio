@@ -87,81 +87,176 @@ pub fn mesh(r0: f64, rmt: f64, points: usize) -> (Vec<f64>, f64) {
 /// Charges of a density.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Charges {
-    /// Charge between the spheres.
+    /// Charge between the spheres (of both spins together in a spin-polarized calculation).
     pub interstitial: f64,
     /// Charge of the plane-wave density inside the spheres (`:NPC`).
     pub pseudo: f64,
     /// Charge in a sphere of each kind.
     pub spheres: Vec<f64>,
+    /// For each spin the charge between the spheres and the charge in a sphere of each kind; one entry without
+    /// spin polarization.
+    pub spins: Vec<(f64, Vec<f64>)>,
+    /// Spin magnetic moment of the cell, which is printed for the mixed density of a spin-polarized calculation.
+    pub moment: Option<f64>,
 }
 
 /// `INTEGRN`: the charges, and the lines for `case.scfm` with the letter `tag` (`N`, `O` or `C`) in their
-/// labels. `before` is the charge of the plane waves inside the spheres one iteration earlier, given for the new
-/// density only.
+/// labels. `waves` and `clm` hold one entry per spin. `before` is the charge of the plane waves inside the
+/// spheres one iteration earlier, given for the new density only. `same` is true if both spins of a
+/// spin-polarized calculation hold the same density: the original then prints as without spin polarization.
 #[allow(clippy::too_many_arguments)]
 pub fn charges(
     cell: &Cell,
     structure: &Structure,
     step: &[Complex64],
-    waves: &[Complex64],
-    clm: &[Vec<Vec<f64>>],
+    waves: &[Vec<Complex64>],
+    clm: &[Vec<Vec<Vec<f64>>>],
     tag: char,
     before: Option<f64>,
+    same: bool,
     w: &mut String,
 ) -> Charges {
-    let all = waves[0].re * cell.volume;
-    let interstitial = dot(step, &waves[..step.len()]);
-    let _ = writeln!(
-        w,
-        ":{tag}TO   : INTERSTITIAL CHARGE  = {}",
-        fixed_or_stars(interstitial, 12, 6)
-    );
-    let _ = writeln!(
-        w,
-        ":{tag}PC   : INTERSTITIAL CHARGE  = {}",
-        fixed_or_stars(all - interstitial, 12, 6)
-    );
-    // A jump of the charge of the plane waves inside the spheres since the iteration before.
-    if before.is_some_and(|b| b > -0.1 && (all - interstitial - b).abs() > 5.0) {
-        w.push_str(":WARNING Pseudo-Force Indicator Set\n");
-    }
-    let mut spheres = Vec::new();
-    for (jatom, (site, functions)) in structure.sites.iter().zip(clm).enumerate() {
-        let (r, dx) = mesh(site.r0, site.rmt, site.mesh_points);
-        let q = integrate(&r, dx, &functions[0]);
+    let polarized = waves.len() == 2;
+    let means: Vec<f64> = waves.iter().map(|c| c[0].re * cell.volume).collect();
+    let all = if polarized { means[0] + means[1] } else { means[0] };
+    let between: Vec<f64> = waves.iter().map(|c| dot(step, &c[..step.len()])).collect();
+    let f = |v: f64| fixed_or_stars(v, 12, 6);
+    if polarized && !same {
         let _ = writeln!(
             w,
-            ":{tag}TO{:03}: CHARGE SPHERE{:4}    = {}",
-            jatom + 1,
-            jatom + 1,
-            fixed_or_stars(q, 12, 6)
+            ":{tag}TO   : INTERSTITIAL      UP = {} DN = {} TOT = {}",
+            f(between[0]),
+            f(between[1]),
+            f(between[0] + between[1])
         );
-        spheres.push(q);
+        let _ = writeln!(
+            w,
+            ":{tag}PC   : INTERSTITIAL      UP = {} DN = {} TOT = {}",
+            f(means[0] - between[0]),
+            f(means[1] - between[1]),
+            f(all - (between[0] + between[1]))
+        );
+    } else {
+        let shown = if polarized { between[0] * 2.0 } else { between[0] };
+        let _ = writeln!(w, ":{tag}TO   : INTERSTITIAL CHARGE  = {}", f(shown));
+        let _ = writeln!(w, ":{tag}PC   : INTERSTITIAL CHARGE  = {}", f(all - shown));
+    }
+    let mut pseudo = all - between[0];
+    if polarized {
+        pseudo -= between[1];
+    }
+    // A jump of the charge of the plane waves inside the spheres since the iteration before.
+    if before.is_some_and(|b| b > -0.1 && (pseudo - b).abs() > 5.0) {
+        w.push_str(":WARNING Pseudo-Force Indicator Set\n");
+    }
+    let mut spins: Vec<(f64, Vec<f64>)> = between.iter().map(|q| (*q, Vec::new())).collect();
+    let mut spheres = Vec::new();
+    for (jatom, site) in structure.sites.iter().enumerate() {
+        let (r, dx) = mesh(site.r0, site.rmt, site.mesh_points);
+        let q: Vec<f64> = clm.iter().map(|spin| integrate(&r, dx, &spin[jatom][0])).collect();
+        if polarized && !same {
+            let _ = writeln!(
+                w,
+                ":{tag}TO{:03}: CHARGE SPHERE{:4} UP ={} DN ={} TOT ={}",
+                jatom + 1,
+                jatom + 1,
+                f(q[0]),
+                f(q[1]),
+                f(q[0] + q[1])
+            );
+        } else {
+            let _ = writeln!(
+                w,
+                ":{tag}TO{:03}: CHARGE SPHERE{:4}    = {}",
+                jatom + 1,
+                jatom + 1,
+                f(if polarized { q[0] * 2.0 } else { q[0] })
+            );
+        }
+        spheres.push(if polarized { q[0] + q[1] } else { q[0] });
+        for (spin, q) in spins.iter_mut().zip(q) {
+            spin.1.push(q);
+        }
+    }
+    let mut moment = None;
+    if polarized && !same && tag == 'C' {
+        let mut total = between[0] - between[1];
+        let _ = writeln!(
+            w,
+            "\n       SPIN MAGNETIC MOMENTS OF MIXED CHARGE DENSITY\n:MMINT:  MAGNETIC MOMENT IN INTERSTITIAL  = {}",
+            fixed_or_stars(total, 10, 5)
+        );
+        for (jatom, site) in structure.sites.iter().enumerate() {
+            let m = spins[0].1[jatom] - spins[1].1[jatom];
+            total += m * site.positions.len() as f64;
+            let _ = writeln!(
+                w,
+                ":MMI{:03}: MAGNETIC MOMENT IN SPHERE {:3}    = {}",
+                jatom + 1,
+                jatom + 1,
+                fixed_or_stars(m, 10, 5)
+            );
+        }
+        let _ = writeln!(
+            w,
+            ":MMTOT:  SPIN MAGNETIC MOMENT IN CELL     = {}",
+            fixed_or_stars(total, 10, 5)
+        );
+        moment = Some(total);
     }
     Charges {
-        interstitial,
-        pseudo: all - interstitial,
+        interstitial: if polarized { between[0] + between[1] } else { between[0] },
+        pseudo,
         spheres,
+        spins,
+        moment,
     }
+}
+
+/// `HYPER`: the density averaged over the Thomson sphere of the nucleus (radius `Z` times 5.325e-5 bohr), from
+/// the spherical part `values` times `factor`.
+///
+/// # Errors
+/// If the mesh ends inside the Thomson radius.
+pub fn at_nucleus(values: &[f64], r: &[f64], z: f64, dx: f64, factor: f64) -> Result<f64> {
+    let thomson = z * 0.000_053_25;
+    let r3 = r[0].powi(3);
+    for j in 2..values.len() {
+        if r[j] < thomson {
+            continue;
+        }
+        let rho: Vec<f64> = values[..=j].iter().map(|v| v * factor).collect();
+        let outer = integrate(r, dx, &rho) / (4.0 / 3.0 * PI * (r[j].powi(3) - r3));
+        let inner = integrate(r, dx, &rho[..j]) / (4.0 / 3.0 * PI * (r[j - 1].powi(3) - r3));
+        return Ok(inner + (outer - inner) * (thomson - r[j - 1]) / (r[j] - r[j - 1]));
+    }
+    Err(Error::Invalid(format!(
+        "the radial mesh of the atom with Z = {z} ends inside the Thomson radius of its nucleus"
+    )))
 }
 
 /// Number of electrons the nuclei ask for (with the background charge) and number found.
 /// `|Z - Q|` for a density: how far its charge is from that of the nuclei (with the background charge).
 #[must_use]
 pub fn charge_error(structure: &Structure, charges: &Charges, background: f64) -> f64 {
-    let (z, q, _) = balance(structure, charges, background);
+    let (z, q, ..) = balance(structure, charges, background);
     (z - q).abs()
 }
 
-fn balance(structure: &Structure, charges: &Charges, background: f64) -> (f64, f64, usize) {
-    let (mut z, mut q, mut atoms) = (0.0, charges.interstitial, 0);
-    for (site, sphere) in structure.sites.iter().zip(&charges.spheres) {
-        let mult = site.positions.len();
-        atoms += mult;
-        z += site.z * mult as f64;
-        q += sphere * mult as f64;
+fn balance(structure: &Structure, charges: &Charges, background: f64) -> (f64, f64, f64, usize) {
+    let (mut z, mut q, mut waves, mut atoms) = (0.0, 0.0, 0.0, 0);
+    for (between, spheres) in &charges.spins {
+        q += between;
+        waves += between;
+        (z, atoms) = (0.0, 0);
+        for (site, sphere) in structure.sites.iter().zip(spheres) {
+            let mult = site.positions.len();
+            atoms += mult;
+            z += site.z * mult as f64;
+            q += sphere * mult as f64;
+        }
     }
-    (z + background, q, atoms)
+    (z + background, q, waves, atoms)
 }
 
 /// The check of the first normalisation: a warning above 0.005 electrons per atom, an error above 0.1.
@@ -197,8 +292,8 @@ pub fn normalize_waves(
     w: &mut String,
     warning: &mut bool,
 ) -> Result<Option<f64>> {
-    let (z, q, atoms) = balance(structure, charges, background);
-    let factor = (charges.interstitial + z - q) / charges.interstitial;
+    let (z, q, waves, atoms) = balance(structure, charges, background);
+    let factor = (waves + z - q) / waves;
     if background.abs() > 1e-6 {
         let _ = writeln!(w, "        Background charge of{}", list_real(background));
     }
@@ -226,7 +321,7 @@ pub fn renormalize(
     number: u8,
     w: &mut String,
 ) -> f64 {
-    let (z, q, _) = balance(structure, charges, background);
+    let (z, q, ..) = balance(structure, charges, background);
     let factor = z / q;
     let line = format!(
         "\n:NEC0{number}: NUCLEAR AND ELECTRONIC CHARGE {}{}",
@@ -246,50 +341,67 @@ pub fn renormalize(
     factor
 }
 
-/// `DISTAN`: the charge distance between two densities, from their spherical parts; writes `:DTO` and `:DIS`.
-pub fn distance(structure: &Structure, new: &[Vec<Vec<f64>>], old: &[Vec<Vec<f64>>], w: &mut String) -> f64 {
-    distance_parts(structure, new, old, w).0
-}
-
-/// [`distance`] with the distance of every atom, which the multisecant schemes use as well.
+/// `DISTAN`: the charge distance between two densities (one entry per spin), from their spherical parts; writes
+/// `:DTO` and `:DIS`. Returns the distance and that of every atom and spin (atom by atom), which the
+/// multisecant schemes use as well. For `same` see [`charges`].
 pub fn distance_parts(
     structure: &Structure,
-    new: &[Vec<Vec<f64>>],
-    old: &[Vec<Vec<f64>>],
+    new: &[Vec<Vec<Vec<f64>>>],
+    old: &[Vec<Vec<Vec<f64>>>],
+    same: bool,
     w: &mut String,
 ) -> (f64, Vec<f64>) {
+    let spins = new.len();
     let mut each = Vec::new();
-    let (mut total, mut atoms, mut largest, mut where_) = (0.0, 0.0, 0.0, 0);
+    let (mut total, mut atoms, mut largest, mut where_, mut which) = (0.0, 0.0, 0.0, 0, 0);
     for (jatom, site) in structure.sites.iter().enumerate() {
         let (r, dx) = mesh(site.r0, site.rmt, site.mesh_points);
-        let rho: Vec<f64> = (0..site.mesh_points)
-            .map(|j| ((new[jatom][0][j] - old[jatom][0][j]) / r[j]).powi(2))
-            .collect();
-        let q = integrate(&r, dx, &rho).sqrt();
-        each.push(q);
         let mult = site.positions.len() as f64;
-        total += q * mult;
-        if largest < q {
-            largest = q;
-            where_ = jatom + 1;
+        let mut found = Vec::new();
+        for spin in 0..spins {
+            let rho: Vec<f64> = (0..site.mesh_points)
+                .map(|j| ((new[spin][jatom][0][j] - old[spin][jatom][0][j]) / r[j]).powi(2))
+                .collect();
+            let q = integrate(&r, dx, &rho).sqrt();
+            total += q * mult;
+            if largest < q {
+                largest = q;
+                where_ = jatom + 1;
+                which = spin + 1;
+            }
+            found.push(q);
         }
         atoms += mult;
-        let _ = writeln!(
-            w,
-            ":DTO{:03}: DIFFERENCE IN SPHERE{:3} = {}",
-            jatom + 1,
-            jatom + 1,
-            fixed_or_stars(q, 10, 7)
-        );
+        let f = |v: f64| fixed_or_stars(v, 10, 7);
+        if spins == 2 && !same {
+            let _ = writeln!(
+                w,
+                ":DTO{:03}: DIFFERENCE SPHERE{:3} UP = {} DN = {} TOT = {}",
+                jatom + 1,
+                jatom + 1,
+                f(found[0]),
+                f(found[1]),
+                f(found[0] + found[1])
+            );
+        } else {
+            let _ = writeln!(
+                w,
+                ":DTO{:03}: DIFFERENCE IN SPHERE{:3} = {}",
+                jatom + 1,
+                jatom + 1,
+                f(if spins == 2 { found[0] * 2.0 } else { found[0] })
+            );
+        }
+        each.extend(found);
     }
-    let total = total / atoms * 1.0;
+    let total = total / atoms * spins as f64;
     let (width, decimals) = if total < 100.0 { (7, 7) } else { (3, 3) };
     let _ = writeln!(
         w,
         "\n:DIS  :  CHARGE DISTANCE      ({} for atom{:5} spin{:2}){}",
         fixed_or_stars(largest, 11, width),
         where_,
-        1,
+        which,
         fixed_or_stars(total, 15, decimals)
     );
     (total, each)

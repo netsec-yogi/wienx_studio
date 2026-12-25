@@ -54,6 +54,8 @@ fn first() -> First {
         in1c: None,
         restart_mark: false,
         step_limit: None,
+        down: None,
+        inc_of_spins: None,
     })
     .expect("first step");
     First {
@@ -105,6 +107,8 @@ fn second_step_with_one_memory_as_the_original() {
         in1c: None,
         restart_mark: false,
         step_limit: None,
+        down: None,
+        inc_of_spins: None,
     };
     let out = run(&files).expect("second step");
     assert_eq!(out.scf, text("2/out.scfm"));

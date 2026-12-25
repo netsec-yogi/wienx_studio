@@ -121,7 +121,8 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
     let shift = !flags.switch("-nokshift");
     let (wanted, unwanted) = (flags.switch("-hdlo"), flags.switch("-nohdlo"));
     let high_los = wanted && !unwanted;
-    for missing in ["-sp", "-red", "-nodstart", "-s", "-e", "-m", "-bw", "-f"] {
+    let spin_polarized = flags.switch("-sp");
+    for missing in ["-red", "-nodstart", "-s", "-e", "-m", "-bw", "-f"] {
         if flags.switch(missing) {
             return Err(Error::Invalid(format!("init {missing} is not available")));
         }
@@ -353,9 +354,18 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
     }
     wienx_core::files::copy(format!("{case}.clmsum"), "new_super.clmsum")?;
 
-    // without spin polarization half the bands
-    write(case, "in1_st", &edits::half_the_bands(&read(case, "in1_st")?))?;
-    copy(case, "in1_st", &format!("in1{complex}"))?;
+    if spin_polarized {
+        // the densities of the two spins, from the atoms as lstart polarized them
+        for spin in ["up", "dn"] {
+            println!("init: dstart -{spin}");
+            programs::dstart(case, &[&format!("-{spin}")])?;
+            wienx_core::files::copy(format!("{case}.clm{spin}"), format!("new_super.clm{spin}"))?;
+        }
+    } else {
+        // without spin polarization half the bands
+        write(case, "in1_st", &edits::half_the_bands(&read(case, "in1_st")?))?;
+        copy(case, "in1_st", &format!("in1{complex}"))?;
+    }
     println!("init: done; next: wienx scf {case}");
     Ok(true)
 }

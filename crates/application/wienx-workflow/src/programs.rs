@@ -911,12 +911,13 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
 pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
     use wienx_mixing::run;
     Flags(options.to_vec()).finish()?;
-    for spin in ["clmvalup", "clmvaldn"] {
-        if std::fs::metadata(format!("{case}.{spin}")).is_ok_and(|m| m.len() > 0) {
-            return Err(Error::Invalid(format!(
-                "{case}.{spin} exists: spin polarization is not available in mixer yet"
-            )));
-        }
+    // As the script of the original: the calculation is spin-polarized if there is a valence density of spin up.
+    let filled = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
+    let polarized = filled("clmvalup");
+    if !polarized && filled("clmvaldn") {
+        return Err(Error::Invalid(format!(
+            "{case}.clmvaldn exists, but {case}.clmvalup does not: a spin-polarized calculation needs both"
+        )));
     }
     let optional = |extension: &str| std::fs::read_to_string(format!("{case}.{extension}")).ok();
     let (structure, inm, inc, scf, valence) = (
@@ -924,9 +925,28 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
         read(case, "inm")?,
         read(case, "inc")?,
         read(case, "scf")?,
-        read(case, "clmval")?,
+        read(case, if polarized { "clmvalup" } else { "clmval" })?,
     );
-    let (core, semicore, old) = (optional("clmcor"), optional("clmsc"), optional("clmsum_old"));
+    let (core, semicore, old) = if polarized {
+        (optional("clmcorup"), optional("clmscup"), optional("clmup_old"))
+    } else {
+        (optional("clmcor"), optional("clmsc"), optional("clmsum_old"))
+    };
+    let down = if polarized {
+        Some((
+            read(case, "clmvaldn")?,
+            optional("clmcordn"),
+            optional("clmscdn"),
+            optional("clmdn_old"),
+        ))
+    } else {
+        None
+    };
+    let inc_of_spins = if polarized {
+        optional("incup").zip(optional("incdn"))
+    } else {
+        None
+    };
     let history = std::fs::read(format!("{case}.broyd1")).ok();
     let histories = std::fs::read(format!("{case}.broyd2")).ok();
     let (in1, in1c) = (optional("in1"), optional("in1c"));
@@ -979,6 +999,13 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
         steps: &steps,
         restart_mark,
         step_limit: step_limit.as_deref(),
+        down: down.as_ref().map(|(valence, core, semicore, old)| run::Down {
+            valence,
+            core: core.as_deref(),
+            semicore: semicore.as_deref(),
+            old: old.as_deref(),
+        }),
+        inc_of_spins: inc_of_spins.as_ref().map(|(up, down)| (up.as_str(), down.as_str())),
     })?;
     if out.clear_history {
         // As the original: without an old density a history of the multisecant mixer ends here.
@@ -1006,6 +1033,10 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
             write(case, if *complex { "in1c" } else { "in1" }, text)?;
         }
     }
+    if let Some((up, down)) = &out.spins {
+        write(case, "clmup", up)?;
+        write(case, "clmdn", down)?;
+    }
     write(case, "clmsum", &out.density)?;
     write(case, "scfm", &out.scf)?;
     if let Some(text) = &out.structure {
@@ -1014,10 +1045,13 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
     }
     match out.distance {
         Some(distance) => println!(
-            "mixer: iteration {}, total energy {:.8} Ry, charge distance {distance:.7}, {:.0} % of the new density",
+            "mixer: iteration {}, total energy {:.8} Ry, charge distance {distance:.7}, {:.0} % of the new density{}",
             out.iteration,
             out.energy,
-            100.0 * out.factor
+            100.0 * out.factor,
+            out.charges
+                .moment
+                .map_or(String::new(), |m| format!(", spin moment {m:.5}"))
         ),
         None => println!(
             "mixer: iteration {}, total energy {:.8} Ry, no density of an iteration before",
@@ -1031,16 +1065,35 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
 struct Cycle;
 
 impl wienx_scf::cycle::Programs for Cycle {
-    fn run(&mut self, step: wienx_scf::cycle::Step, case: &str, complex: bool) -> Result<()> {
-        use wienx_scf::cycle::Step;
-        let version: &[&str] = if complex { &["-c"] } else { &[] };
+    fn run(
+        &mut self,
+        step: wienx_scf::cycle::Step,
+        case: &str,
+        complex: bool,
+        spin: Option<wienx_scf::cycle::Spin>,
+    ) -> Result<()> {
+        use wienx_scf::cycle::{Spin, Step};
+        let mut options: Vec<&str> = Vec::new();
+        if step == Step::CoreSuperposition {
+            options.push("-lcore");
+        }
+        if !matches!(step, Step::Lapw0 | Step::Mixer) {
+            match spin {
+                Some(Spin::Up) => options.push("-up"),
+                Some(Spin::Down) => options.push("-dn"),
+                None => {}
+            }
+        }
+        if complex && matches!(step, Step::Lapw1 | Step::Lapw2) {
+            options.push("-c");
+        }
         let done = match step {
-            Step::Lapw0 => lapw0(case, &[]),
-            Step::Lapw1 => lapw1(case, version),
-            Step::Lapw2 => lapw2(case, version),
-            Step::Lcore => lcore(case, &[]),
-            Step::CoreSuperposition => dstart(case, &["-lcore"]),
-            Step::Mixer => mixer(case, &[]),
+            Step::Lapw0 => lapw0(case, &options),
+            Step::Lapw1 => lapw1(case, &options),
+            Step::Lapw2 => lapw2(case, &options),
+            Step::Lcore => lcore(case, &options),
+            Step::CoreSuperposition => dstart(case, &options),
+            Step::Mixer => mixer(case, &options),
         }?;
         if done {
             Ok(())
@@ -1069,7 +1122,20 @@ pub(crate) fn scf_reporting(
     let charge: Option<String> = flags.value("-cc")?;
     let iterations: Option<u32> = flags.value("-i")?;
     let keep_history = flags.switch("-NI");
+    let asked_for_spins = flags.switch("-sp");
     flags.finish()?;
+    // The calculation is spin-polarized if the densities of both spins are there (as lapw0 and mixer decide).
+    let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
+    let spin_polarized = filled("clmup") && filled("clmdn");
+    if asked_for_spins && !spin_polarized {
+        return Err(Error::Invalid(format!(
+            "-sp: a spin-polarized calculation starts from the densities {case}.clmup and {case}.clmdn, which are \
+             missing or empty (dstart -up and dstart -dn write them)"
+        )));
+    }
+    if spin_polarized {
+        println!("spin-polarized calculation: {case}.clmup and {case}.clmdn hold the densities of the two spins");
+    }
     if !keep_history && Path::new(&format!("{case}.broyd1")).exists() {
         // As run_lapw: a history of the mixer from an earlier run is not continued, unless -NI is given.
         let prefix = format!("{case}.broyd");
@@ -1085,6 +1151,7 @@ pub(crate) fn scf_reporting(
         iterations: iterations.unwrap_or(defaults.iterations),
         command: format!("wienx scf {case} {}", options.join(" ")).trim_end().to_string(),
         version: format!("WienX {}", env!("CARGO_PKG_VERSION")),
+        spin_polarized,
         ..defaults
     };
     let mut observe = |event: &Event| {

@@ -6,7 +6,8 @@ usage: compare_init.py WORKDIR [FILTER]
 Cases: the example struct files of WIEN2k, the reference cases si and gaas, the crystals of compare_dstart.py
 and every fourth synthetic structure of make_structs.py. Each case starts from the struct file alone, in two
 directories; the options rotate through OPTIONS. All files that the initialisation leaves for the cycle must be
-identical byte for byte: case.struct, struct_nn, inst, in0, in1(c), in2(c), inc, inm, klist, kgen, clmsum, the
+identical byte for byte: case.struct, struct_nn, inst, in0, in1(c), in2(c), inc, inm, klist, kgen, clmsum (with
+-sp also clmup and clmdn), the
 templates in0_std, in1_st, in2_st, and the file .lcore must exist in both or in neither. One kind of difference
 is counted apart: in the struct files a translation of a symmetry operation that is zero can carry the other
 sign (-0.00000000), which follows the order of the arithmetic in the original's latsym.f.
@@ -40,13 +41,13 @@ only = sys.argv[2] if len(sys.argv) > 2 else ""
 OPTIONS = [[], ["-prec", "0"], ["-numk", "200", "-rkmax", "6"], ["-prec", "1n"], ["-vxc", "5", "-ecut", "-8"],
            ["-numk", "0", "4", "4", "4", "-fftfac", "3", "-lvns", "4"],
            ["-fermit", "0.004", "-mix", "0.10", "-gmax", "14", "-nokshift"], ["-prec", "0n", "-lmax", "12", "-autofft"],
-           ["-numk", "-1", "0.25", "-fermits", "0.002", "-fft", "40", "40", "40"]]
+           ["-numk", "-1", "0.25", "-fermits", "0.002", "-fft", "40", "40", "40"], ["-sp"], ["-sp", "-prec", "0", "-numk", "300"]]
 # Cases in which the two programs differ because of a defect of the original symmetry program that WienX does
 # not repeat (docs/NUMERICAL_ALGORITHMS.md, defects of SRC_symmetry): local axes of sites with the point group
 # -3 or -3m along [1 -1 -1] (dirdef.f), and structures on which the original stops (class.f, group 622).
 EXPLAINED = {"gc57_6": "local axes of a site -3 along [1 -1 -1]", "gc87_12": "local axes of a site -3m along [1 -1 -1]",
              "x_crb2": "the original symmetry stops (group 622)", "x_cr2o3": "the original symmetry stops"}
-FILES = ["struct_nn", "struct", "inst", "in0", "in1", "in1c", "in2", "in2c", "inc", "inm", "inq", "klist", "kgen", "clmsum",
+FILES = ["struct_nn", "struct", "inst", "in0", "in1", "in1c", "in2", "in2c", "inc", "inm", "inq", "klist", "kgen", "clmsum", "clmup", "clmdn",
          "in0_std", "in1_st", "in2_st", "struct_orig", "struct_init"]
 
 def overlay(dstart):

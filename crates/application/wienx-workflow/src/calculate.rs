@@ -181,7 +181,7 @@ fn stages(
     match crate::estimate::memory(case) {
         Ok(e) => record.add(json!({ "event": "estimate", "memory_bytes": e.bytes, "largest": e.programs.iter().max_by_key(|p| p.1).map(|p| p.0),
             "mesh": e.mesh, "matrix_size": e.matrix, "complex": e.complex, "k_points": e.k_points, "eigenvalues_assumed": e.eigenvalues,
-            "k_points_at_once": e.together })),
+            "k_points_at_once": e.together, "spin_polarized": e.spin_polarized })),
         Err(e) => eprintln!("no estimate of the memory: {e}"),
     }
     record.add(json!({ "event": "stage", "stage": "scf" }));
