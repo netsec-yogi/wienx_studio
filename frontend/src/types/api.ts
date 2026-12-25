@@ -320,6 +320,8 @@ export interface JobSummary {
   elapsed_seconds: number | null;
   /** Whether the calculation ended before its time, or without converging, and can go on from what it left. */
   can_continue: boolean;
+  /** What the engine expects the cycle to hold at most, estimated after the initialisation; null before. */
+  estimated_memory_bytes: number | null;
   stage: "init" | "scf" | null;
   /** Program of the cycle that runs now. */
   program: string | null;

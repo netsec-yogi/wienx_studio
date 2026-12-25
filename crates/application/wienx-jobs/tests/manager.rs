@@ -11,7 +11,7 @@ use wienx_jobs::{admit, exceeded, floor, Engine, Held, Manager, Request, State};
 const SCRIPT: &str = r#"#!/bin/sh
 events=$4
 what=$(echo "$@" | sed 's/.*-scf //')
-echo "started in $(pwd) with $OMP_NUM_THREADS threads"
+echo "started in $(pwd) with $OMP_NUM_THREADS threads, blocks above $MALLOC_MMAP_THRESHOLD_ bytes from the system"
 case "$*" in *" -continue "*)
   echo "continuing"
   echo '{"event":"continued","iterations_before":2,"initialisation":"kept"}' >> "$events"
@@ -26,6 +26,13 @@ echo '{"event":"stage","stage":"scf"}' >> "$events"
 echo '{"event":"cycle","number":1,"left":2}' >> "$events"
 echo '{"event":"program","name":"lapw0","state":"started"}' >> "$events"
 case "$what" in busy) n=0; while [ $n -lt 400000 ]; do n=$((n+1)); done;; esac
+case "$what" in claims)
+  echo '{"event":"estimate","memory_bytes":524288000,"largest":"lapw0"}' >> "$events"
+  n=0; while [ ! -e .stop ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
+  rm -f .stop
+  echo '{"event":"iteration","number":1,"energy":"-1.5","distance":"0.1"}' >> "$events"
+  echo '{"event":"end","result":"stopped","energy":"-1.5"}' >> "$events"; exit 1;;
+esac
 case "$what" in steady) echo '{"event":"iteration","number":1,"energy":"-1.4","distance":"0.2"}' >> "$events"; sleep 30;; esac
 case "$what" in slow) sleep 30;; esac
 case "$what" in hog)
@@ -148,7 +155,7 @@ fn a_job_runs_in_its_own_directory_and_its_record_is_read() {
     let case = m.case_dir(&job.id).unwrap();
     assert!(
         log.contains(&format!(
-            "started in {} with 3 threads",
+            "started in {} with 3 threads, blocks above 1048576 bytes from the system",
             case.canonicalize().unwrap().display()
         )),
         "{log}"
@@ -489,13 +496,14 @@ fn the_rules_of_the_memory_check() {
     let young = [held(100, 100, false)];
     assert!(admit(Some(MIB), &young, None, plenty, total)
         .unwrap_err()
-        .contains("finished an iteration"));
+        .contains("after its initialisation"));
     // known need against the limit: peaks of the running jobs count, not what they hold at the moment
     let running = [held(100, 400, true), held(300, 300, true)];
     assert!(admit(Some(300 * MIB), &running, Some(1000 * MIB), plenty, total).is_ok());
     let refused = admit(Some(301 * MIB), &running, Some(1000 * MIB), plenty, total).unwrap_err();
     assert!(
-        refused.contains("301 MiB (needed in its earlier run) beside 700 MiB") && refused.contains("limit of 1000 MiB"),
+        refused.contains("301 MiB (known from its earlier run) beside 700 MiB")
+            && refused.contains("limit of 1000 MiB"),
         "{refused}"
     );
     // unknown need: the largest running job is the guess
@@ -514,18 +522,33 @@ fn the_rules_of_the_memory_check() {
     );
 
     // the guard: what the jobs hold now against the limit; the machine only when several jobs run
-    assert_eq!(exceeded(&running, Some(400 * MIB), plenty, total), None);
+    // (the limit is also compared with what the jobs are expected to hold: see below)
     assert!(exceeded(&running, Some(399 * MIB), plenty, total)
         .unwrap()
         .contains("used 400 MiB, the memory limit is 399 MiB"));
     assert!(exceeded(&running, None, 255 * MIB, small)
         .unwrap()
         .contains("only 255 MiB"));
-    assert_eq!(exceeded(&running, None, 256 * MIB, small), None);
+    // (at the floor, what the jobs are still expected to take decides: see below)
     assert_eq!(
         exceeded(&running[..1], None, 0, small),
         None,
         "a job alone is left to the machine"
+    );
+    // what is foreseen, while several run: the expected figures (700 MiB here) against the limit, and what
+    // the jobs are still expected to take (300 MiB) against what the machine has free above its floor
+    assert!(exceeded(&running, Some(699 * MIB), plenty, total)
+        .unwrap()
+        .contains("expected to hold 700 MiB, the memory limit is 699 MiB"));
+    assert_eq!(exceeded(&running, Some(700 * MIB), plenty, total), None);
+    assert!(exceeded(&running, None, (256 + 299) * MIB, small)
+        .unwrap()
+        .contains("expected to take 300 MiB more, 299 MiB are free"));
+    assert_eq!(exceeded(&running, None, (256 + 300) * MIB, small), None);
+    assert_eq!(
+        exceeded(&running[..1], Some(399 * MIB), plenty, total),
+        None,
+        "alone, only what it holds counts"
     );
     assert!(
         exceeded(&running[..1], Some(99 * MIB), plenty, total).is_some(),
@@ -596,7 +619,7 @@ fn a_job_waits_for_memory_and_one_too_many_is_put_back_in_the_queue() {
     assert_eq!((displaced.state, displaced.continued), (State::Queued, 1));
     // why it was put back is replaced at once by why it waits now: its need is known and does not fit
     assert!(
-        displaced.message.contains("memory limit is") || displaced.message.contains("needed in its earlier run"),
+        displaced.message.contains("memory limit is") || displaced.message.contains("known from its earlier run"),
         "{}",
         displaced.message
     );
@@ -606,7 +629,11 @@ fn a_job_waits_for_memory_and_one_too_many_is_put_back_in_the_queue() {
     std::thread::sleep(Duration::from_millis(700));
     let still = manager.get(&second.id).unwrap();
     assert_eq!(still.state, State::Queued);
-    assert!(still.message.contains("needed in its earlier run"), "{}", still.message);
+    assert!(
+        still.message.contains("known from its earlier run"),
+        "{}",
+        still.message
+    );
     // the first ends: the place and the memory are free, and the displaced job is continued
     manager.stop(&first.id).unwrap();
     assert_eq!(wait(&manager, &first.id, State::is_final), State::Completed);
@@ -653,4 +680,61 @@ fn a_job_waits_while_the_machine_has_too_little_memory_left() {
     assert_eq!(wait(&manager, &second.id, State::is_final), State::Completed);
     manager.stop(&first.id).unwrap();
     wait(&manager, &first.id, State::is_final);
+}
+
+#[test]
+fn the_estimate_of_the_engine_decides_before_the_memory_is_taken() {
+    let fixture = Fixture::new("estimate");
+    let manager = fixture.manager(2);
+    manager.set_memory_probe(|| (64 * GIB, 128 * GIB));
+    manager.set_memory_limit(Some(600 * MIB));
+    // the stand-in says after its "initialisation" that it will hold 500 MiB (it never does)
+    let first = manager.submit(&request("first", "claims")).unwrap();
+    let start = Instant::now();
+    while manager.progress(&first.id).unwrap().estimated_memory_bytes != Some(500 * MIB) {
+        assert!(start.elapsed() < Duration::from_secs(10), "no estimate arrives");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // a second one is expected to need as much: both do not fit into 600 MiB, although hardly any is held
+    let second = manager.submit(&request("second", "claims")).unwrap();
+    let message = |id: &str, wanted: &str| {
+        let start = Instant::now();
+        loop {
+            let job = manager.get(id).unwrap();
+            if job.message.contains(wanted) {
+                return job;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "{wanted:?} does not come: {job:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let waiting = message(
+        &second.id,
+        "500 MiB (taken from the largest running calculation) beside 500 MiB",
+    );
+    assert_eq!(waiting.state, State::Queued);
+    // without the limit it starts; when the limit is back and its own estimate is there, it is put back
+    // before it has taken the memory, and now waits with what is known about it
+    manager.set_memory_limit(None);
+    wait(&manager, &second.id, |s| s == State::Running);
+    let start = Instant::now();
+    while manager.progress(&second.id).unwrap().estimated_memory_bytes.is_none() {
+        assert!(start.elapsed() < Duration::from_secs(10), "no estimate arrives");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    manager.set_memory_limit(Some(600 * MIB));
+    let back = message(&second.id, "500 MiB (known from its earlier run) beside 500 MiB");
+    assert_eq!((back.state, back.displaced), (State::Queued, 1));
+    assert!(
+        back.usage.is_none_or(|u| u.peak_memory_bytes < 100 * MIB),
+        "it was ended for what was foreseen"
+    );
+    assert_eq!(manager.get(&first.id).unwrap().state, State::Running);
+    manager.stop(&first.id).unwrap();
+    wait(&manager, &first.id, State::is_final);
+    // alone it starts again, whatever it is expected to hold
+    assert_eq!(wait(&manager, &second.id, State::is_final), State::Completed);
 }

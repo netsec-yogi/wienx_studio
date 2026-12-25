@@ -194,7 +194,8 @@ JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
               cycle?: int (iteration that began last), iterations: int (finished iterations),
               energy?: string, distance?: string (of the last finished iteration, as printed by the engine),
-              result?: "converged" | "not_converged" | "stopped" | "failed" }
+              result?: "converged" | "not_converged" | "stopped" | "failed",
+              estimated_memory_bytes: int | null (what the engine expects the cycle to hold at most) }
 JobDetail   JobSummary and { iteration_records: [Iteration], end?: End }
 Iteration   { number: int, energy?: string (Ry), distance?: string (electrons), fermi_energy?: string (Ry),
               energy_converged?: bool, charge_converged?: bool (null: not tested), energy_change?: string,
@@ -223,12 +224,22 @@ once: a larger number starts waiting jobs, a smaller one lets running jobs end. 
 when it is submitted: with one job at a time the setting `thread_budget` (none: the choice of the engine),
 with several `thread_budget` (none: the logical cores) divided by `concurrent_jobs`, at least 1.
 
-The memory check (STATUS.md has the rules in full): a queued job starts beside running ones only when each of
-them has finished an iteration and the memory suffices for what the job is expected to need, within the
-setting `memory_limit_bytes` (all jobs together) and within what the machine has available; until then it
-stays `queued` with the reason in `message` ("waits for memory: …", "waits until …"). If running jobs exceed
-the limit or exhaust the machine, the one started last is ended and queued again (`displaced` is raised, it is
-continued later); a job that exceeds the limit alone becomes `failed` with a message that begins "ended by the
-memory check". A change of the limit applies within half a second.
+The memory check (STATUS.md has the rules in full): a queued job starts beside running ones only when the
+memory of each of them is known (the engine has given its estimate after the initialisation, or an iteration
+is finished) and the memory suffices for what the job is expected to need, within the setting
+`memory_limit_bytes` (all jobs together) and within what the machine has available; until then it stays
+`queued` with the reason in `message` ("waits for memory: …", "waits until …"). If running jobs exceed the
+limit or exhaust the machine, or their estimates say that they will, the one started last is ended and queued
+again (`displaced` is raised, it is continued later); a job that exceeds the limit alone becomes `failed`
+with a message that begins "ended by the memory check" (only on what it holds, never on an estimate). A
+change of the limit applies within half a second.
+
+The estimate: after the initialisation the engine writes
+`{ event: "estimate", memory_bytes: int, largest: "lapw0" | "lapw1" | "lapw2" | "mixer", mesh: [int; 3],
+matrix_size: int, complex: bool, k_points: int, eigenvalues_assumed: int }` into the record of the job
+(`wienx estimate CASE` prints the same for a directory). `estimated_memory_bytes` of `JobSummary` is its
+`memory_bytes`, of the last run; null before the initialisation has finished and for an engine that gives
+none. The engine of a job is started with `MALLOC_MMAP_THRESHOLD_=1048576` in its environment unless the
+variable is set already (D-038).
 
 Not available yet: pause, priorities, results beyond the files of the calculation.

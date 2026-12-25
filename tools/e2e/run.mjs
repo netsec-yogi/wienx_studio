@@ -227,6 +227,10 @@ try {
     assert.ok(usage.cpu_seconds > 0 && usage.cpu_seconds <= job.elapsed_seconds * cores + 0.5, JSON.stringify([usage, job.elapsed_seconds]));
     assert.ok(usage.peak_memory_bytes > 10 * 1024 * 1024 && usage.memory_bytes === null, JSON.stringify(usage));
     await page.getByText(/cores busy on average/).waitFor();
+    // the engine's estimate of the memory, made before the cycle, against what was measured
+    const ratio = job.estimated_memory_bytes / usage.peak_memory_bytes;
+    assert.ok(ratio > 0.75 && ratio < 1.35, `estimated ${job.estimated_memory_bytes}, measured ${usage.peak_memory_bytes}`);
+    await page.getByText(/estimated by the engine before the cycle/).waitFor();
     await page.getByText(/^largest \d/).waitFor();
     // 8 atoms were given; the engine computed the face-centred cell with one of them
     const given = (await api("GET", `/jobs/${job.job.id}/files/case.struct_given`)).body.text;

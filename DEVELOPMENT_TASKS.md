@@ -61,7 +61,12 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Jobs: stop after the running iteration (`.stop`, `POST /jobs/{id}/stop`), continued with the history of the mixer; several jobs at the same time with shared-out threads (setting `concurrent_jobs`); D-036 | done: as `run_lapw -NI` on Si and GaAs; a stopped and continued calculation takes the iterations of the uninterrupted one |
 | Jobs: resource use per job (processor time, memory now and largest, threads; added up over continued runs), shown on the page of the job | done: within 0.1 % (time) and 1.1 % (memory) of `/usr/bin/time -v` on a GaAs calculation |
 | Jobs: memory check from measured figures: a job waits until it fits beside the running ones (memory limit of the settings, memory of the machine), the job started last is put back in the queue if the memory runs out, a job over the limit alone is ended (D-037) | done: rules and manager with a stand-in engine, waiting and the limit with the real engine end to end; displacement only with the stand-in |
-| Jobs: estimate of the memory of a calculation before it runs (matrix size, meshes; today `lapw0` dominates on small cells), priorities, continuing with changed settings | – |
+| Jobs: estimate of the memory of a calculation before its cycle runs (`wienx estimate`; Fourier mesh, matrix size, eigenvectors), used by the memory check and shown on the page of the job (D-038) | done: see STATUS.md for the comparison with measured calculations (`validation/validate_memory.py`) |
+| Jobs: an estimate before the initialisation (from the structure and the settings alone), so that a job that never ran is not started beside others on a guess | – |
+| Jobs: priorities, continuing with changed settings | – |
+| Engine: memory of `lapw0` (80 bytes per mesh point; the plane-wave list could be dropped earlier: 64), of `lapw1` (the eigenvectors of all k-points are held until the vector file is written) and of `lapw2` (reads the whole vector file) | – |
+| Engine: `lapw2` with 8 k-points refuses CoS2 ("the tetrahedron integration gives 53.0 states instead of 54.0") and Fe4N (29.0 instead of 30.5); to be compared with the original on the same input | – |
+| Engine: a file that cannot be written is reported without its name ("Permission denied (os error 13)" for a read-only `case.struct`) | – |
 | SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel, spin | – |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |

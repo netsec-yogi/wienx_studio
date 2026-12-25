@@ -264,6 +264,8 @@ describe("calculations", () => {
     expect(screen.getByText("-prec 1 -vxc PBE -ec 0.0001 -i 40")).toBeTruthy();
     // what its process used, as the backend measured it: 27 s of processor time in 30 s, 256 MiB at most
     expect(screen.getByText("27 s (0.90 cores busy on average)")).toBeTruthy();
+    // and what the engine had expected before the cycle
+    expect(screen.getByText("240 MiB, estimated by the engine before the cycle")).toBeTruthy();
     expect(screen.getByText(`largest ${formatBytes(268435456)}`)).toBeTruthy();
     const table = within(screen.getByRole("table", { name: "SCF iterations" }));
     expect(table.getAllByRole("row")).toHaveLength(3);

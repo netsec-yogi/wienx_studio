@@ -11,6 +11,7 @@ const SCRIPT: &str = r#"#!/bin/sh
 events=$5
 echo "engine called with: $*"
 echo '{"event":"stage","stage":"init"}' >> "$events"
+echo '{"event":"estimate","memory_bytes":123456789,"largest":"lapw0"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
 echo '{"event":"cycle","number":1,"left":40}' >> "$events"
 case "$*" in *"-i 9"*)
@@ -132,6 +133,8 @@ fn a_calculation_is_submitted_followed_and_removed() {
     );
     assert_eq!(done["iteration_records"].as_array().unwrap().len(), 2);
     assert_eq!(done["iteration_records"][0]["energy"], "-10.5");
+    // what the engine expects to hold, as it said before the cycle
+    assert_eq!(done["estimated_memory_bytes"], 123_456_789_u64);
     assert_eq!(done["end"]["gap_ev"], "0.5");
     assert_eq!(done["stage"], "scf");
     // the engine was called with the options, in the directory of the job

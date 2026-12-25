@@ -275,6 +275,8 @@ pub struct Progress {
     /// every iteration runs the same programs on the same problem.
     #[serde(skip)]
     pub settled: bool,
+    /// What the engine expects the cycle to hold at most, in bytes: its estimate after the initialisation.
+    pub estimated_memory_bytes: Option<u64>,
 }
 
 /// A file of a calculation.
@@ -317,9 +319,10 @@ impl std::fmt::Debug for Probe {
 pub struct Held {
     /// Resident now.
     pub now: u64,
-    /// The largest it has had; it may come back to it.
+    /// What it is expected to hold at most: the largest it has had, or the estimate of the engine if that is
+    /// more. It may come (back) to it.
     pub peak: u64,
-    /// Whether its run has finished an iteration, so that the peak is known.
+    /// Whether that figure is known: the engine has given its estimate, or the run has finished an iteration.
     pub settled: bool,
 }
 
@@ -351,13 +354,13 @@ pub fn admit(
     }
     if running.iter().any(|r| !r.settled) {
         return Err(
-            "waits until the calculation started last has finished an iteration and its memory is known".into(),
+            "waits until the memory of the calculation started last is known (after its initialisation)".into(),
         );
     }
     let peaks: u64 = running.iter().map(|r| r.peak).sum();
     let largest = running.iter().map(|r| r.peak).max().unwrap_or(0);
     let (need, word) = match need {
-        Some(n) => (n, "needed in its earlier run"),
+        Some(n) => (n, "known from its earlier run"),
         None => (largest, "taken from the largest running calculation"),
     };
     if let Some(limit) = limit {
@@ -383,8 +386,9 @@ pub fn admit(
     Ok(())
 }
 
-/// Whether the running jobs use more than they may: more than the limit together, or so much that the
-/// machine has less than its floor left while several jobs run. The reason, if so.
+/// Whether the running jobs use more than they may, or are expected to: more than the limit together; or,
+/// while several jobs run, so much that the machine has less than its floor left, or expected figures (the
+/// estimates of the engine, earlier peaks) that do not fit. The reason, if so.
 #[must_use]
 pub fn exceeded(running: &[Held], limit: Option<u64>, available: u64, total: u64) -> Option<String> {
     let used: u64 = running.iter().map(|r| r.now).sum();
@@ -395,8 +399,30 @@ pub fn exceeded(running: &[Held], limit: Option<u64>, available: u64, total: u64
             mib(limit)
         ));
     }
-    (running.len() > 1 && available < floor(total))
-        .then(|| format!("only {} of memory were left on this machine", mib(available)))
+    if running.len() < 2 {
+        return None;
+    }
+    if available < floor(total) {
+        return Some(format!("only {} of memory were left on this machine", mib(available)));
+    }
+    // what is foreseen: the jobs will come to what they are expected to hold
+    let expected: u64 = running.iter().map(|r| r.peak.max(r.now)).sum();
+    if let Some(limit) = limit.filter(|l| expected > *l) {
+        return Some(format!(
+            "the calculations are expected to hold {}, the memory limit is {}",
+            mib(expected),
+            mib(limit)
+        ));
+    }
+    let growth: u64 = running.iter().map(|r| r.peak.saturating_sub(r.now)).sum();
+    let free = available.saturating_sub(floor(total));
+    (growth > free).then(|| {
+        format!(
+            "the calculations are expected to take {} more, {} are free on this machine",
+            mib(growth),
+            mib(free)
+        )
+    })
 }
 
 #[derive(Debug)]
@@ -419,6 +445,10 @@ pub struct Manager {
 
 /// Name of the calculation inside its directory: the files are `case.struct`, `case.scf` and so on.
 pub const CASE: &str = "case";
+/// Environment variable and value with which the engine is started: blocks above 1 MiB are taken from and
+/// returned to the system one by one (see where it is set).
+pub const ALLOCATOR_THRESHOLD: (&str, &str) = ("MALLOC_MMAP_THRESHOLD_", "1048576");
+
 /// The file that asks the cycle to end after the running iteration, as in WIEN2k.
 const STOP: &str = ".stop";
 
@@ -479,12 +509,15 @@ impl Inner {
             .filter_map(|id| {
                 let job = table.jobs.get(id)?;
                 let usage = job.usage.as_ref();
+                let progress = progress_of(&self.dir(id));
                 Some((
                     id.clone(),
                     Held {
                         now: usage.and_then(|u| u.memory_bytes).unwrap_or(0),
-                        peak: usage.map_or(0, |u| u.peak_memory_bytes),
-                        settled: progress_of(&self.dir(id)).settled,
+                        peak: usage
+                            .map_or(0, |u| u.peak_memory_bytes)
+                            .max(progress.estimated_memory_bytes.unwrap_or(0)),
+                        settled: progress.settled || progress.estimated_memory_bytes.is_some(),
                     },
                 ))
             })
@@ -531,7 +564,12 @@ impl Inner {
                 .map(|j| j.id.clone());
             let Some(id) = next else { break };
             // the memory check: the oldest waiting job starts when it fits, and none overtakes it
-            let need = table.jobs[&id].usage.as_ref().map(|u| u.peak_memory_bytes);
+            // what the job is known to need: the most it held in earlier runs, or the estimate of the engine
+            let measured = table.jobs[&id].usage.as_ref().map(|u| u.peak_memory_bytes);
+            let need = match (measured, progress_of(&self.dir(&id)).estimated_memory_bytes) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
             let (available, total) = self.memory();
             if let Err(reason) = admit(need, &self.held(&table), self.memory_limit(), available, total) {
                 if let Some(job) = table.jobs.get_mut(&id) {
@@ -598,6 +636,14 @@ impl Inner {
             .stderr(errors);
         if let Some(threads) = job.threads {
             command.env("OMP_NUM_THREADS", threads.to_string());
+        }
+        // The programs of the cycle run one after the other in this process. The allocator of glibc keeps
+        // freed blocks of up to 32 MiB for itself once such a block was freed, so the arrays of one program
+        // stay while the next allocates its own: measured 130 MiB instead of 92 MiB on a small cell. With a
+        // fixed threshold larger blocks go back to the system when they are freed, and the process holds
+        // what the estimate counts (D-038). A value set by the user is left alone.
+        if std::env::var_os(ALLOCATOR_THRESHOLD.0).is_none() {
+            command.env(ALLOCATOR_THRESHOLD.0, ALLOCATOR_THRESHOLD.1);
         }
         command
             .spawn()
@@ -767,6 +813,7 @@ fn progress_of(dir: &Path) -> Progress {
                     None
                 };
             }
+            Some("estimate") => progress.estimated_memory_bytes = event.get("memory_bytes").and_then(Value::as_u64),
             Some("iteration") => {
                 progress.settled = true;
                 progress.iterations.push(event);

@@ -354,6 +354,10 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
                     ? "not measured"
                     : `${usage.memory_bytes === null ? "" : `${formatBytes(usage.memory_bytes)} now, `}largest ${formatBytes(usage.peak_memory_bytes)}`,
               },
+              {
+                label: "Memory expected",
+                value: data.estimated_memory_bytes === null ? "not estimated yet (after the initialisation)" : `${formatBytes(data.estimated_memory_bytes)}, estimated by the engine before the cycle`,
+              },
               { label: "Identifier", value: <code>{job.id}</code> },
             ]}
           />

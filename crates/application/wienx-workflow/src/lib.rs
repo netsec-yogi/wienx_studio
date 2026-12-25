@@ -5,6 +5,7 @@
 //! (`wienx-jobs`), so a calculation has its own directory, memory and life time.
 
 mod calculate;
+mod estimate;
 mod init;
 mod programs;
 
@@ -133,13 +134,20 @@ const USAGE: &str = "usage:
                                     radii of wienx setrmt (the file given is kept as CASE.struct_given), then
                                     wienx init with its options, then
                                     wienx scf with its options; FILE receives one JSON object per line for
-                                    every stage, program and iteration (what the application shows of a job).
+                                    every stage, program and iteration (what the application shows of a job),
+                                    and after the initialisation the memory wienx estimate expects.
                                     -continue goes on with a calculation that ended before its time, as
                                     run_lapw started again does: an initialisation that had finished is kept
                                     (else everything starts again from CASE.struct_given), the cycle starts
                                     from the density of the last finished iteration, and FILE is continued.
                                     The history of the mixer is kept (as with -NI) if the cycle had ended by
                                     itself, stopped by .stop or out of iterations; else it starts anew
+  wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
+                                    initialisation: the Fourier mesh of lapw0, the matrix size and the
+                                    eigenvectors of lapw1 (an estimate; see validation/validate_memory.py).
+                                    It holds for a process started with MALLOC_MMAP_THRESHOLD_=1048576 in
+                                    its environment, as the application starts it; without, the allocator
+                                    of glibc can keep up to half as much again
   wienx testconv CASE -p :ENE|:DIS -c LIMIT
                                     the convergence test of the cycle on CASE.scf: prints 1 or 0, the limit,
                                     the difference and the last value";
@@ -217,6 +225,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["scf", case, ref options @ ..] => programs::scf(case, options),
         ["testconv", case, ref options @ ..] => programs::testconv(case, options),
         ["calculate", case, ref options @ ..] => calculate::calculate(case, options),
+        ["estimate", case, ref options @ ..] => estimate::estimate(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

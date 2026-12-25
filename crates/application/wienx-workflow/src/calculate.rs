@@ -177,6 +177,12 @@ fn stages(
         prepare(case, (find_symmetry, exact, set_radii), for_init)?;
         std::fs::write(initialised(case), "")?;
     }
+    // what the cycle will hold, for the memory check of the job manager; a calculation does not depend on it
+    match crate::estimate::memory(case) {
+        Ok(e) => record.add(json!({ "event": "estimate", "memory_bytes": e.bytes, "largest": e.programs.iter().max_by_key(|p| p.1).map(|p| p.0),
+            "mesh": e.mesh, "matrix_size": e.matrix, "complex": e.complex, "k_points": e.k_points, "eigenvalues_assumed": e.eigenvalues })),
+        Err(e) => eprintln!("no estimate of the memory: {e}"),
+    }
     record.add(json!({ "event": "stage", "stage": "scf" }));
     let before = earlier.map_or(0, |e| e.iterations);
     // As run_lapw: the charge is tested only if -cc is given, the energy unless only -cc is given.

@@ -33,7 +33,16 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
     let text = std::fs::read_to_string(work.join("events.jsonl")).unwrap();
     let events: Vec<&str> = text.lines().collect();
     assert!(events[0].contains(r#""event":"stage""#) && events[0].contains(r#""stage":"init""#));
-    assert!(events[1].contains(r#""stage":"scf""#));
+    // after the initialisation, what the cycle is expected to hold: lapw0 with its mesh of 108 points a side
+    assert!(
+        events[1].contains(r#""event":"estimate""#)
+            && events[1].contains(r#""largest":"lapw0""#)
+            && events[1].contains(r#""mesh":[108,108,108]"#)
+            && events[1].contains(r#""complex":false"#),
+        "{}",
+        events[1]
+    );
+    assert!(events[2].contains(r#""stage":"scf""#));
     let iterations: Vec<&&str> = events.iter().filter(|e| e.contains(r#""event":"iteration""#)).collect();
     // 7 iterations and this energy with WIEN2k's own choices for a mesh of 10 points (2 in the wedge)
     assert_eq!(iterations.len(), 7);

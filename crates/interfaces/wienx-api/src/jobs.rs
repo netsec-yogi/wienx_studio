@@ -183,6 +183,7 @@ pub fn summary(job: &Job, progress: &Progress) -> Value {
         "job": job,
         "elapsed_seconds": job.elapsed_seconds(),
         "can_continue": job.can_continue(),
+        "estimated_memory_bytes": progress.estimated_memory_bytes,
         "stage": progress.stage,
         "program": progress.program,
         "cycle": progress.cycle,
