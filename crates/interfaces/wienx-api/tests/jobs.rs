@@ -353,7 +353,7 @@ fn requests_that_cannot_run_are_refused() {
     );
     assert_eq!(code(body(json!({ "name": " " }))), (400, "bad_request".into()));
     assert_eq!(
-        code(body(json!({ "settings": { "precision": 3 } }))),
+        code(body(json!({ "settings": { "precision": 4 } }))),
         (400, "bad_request".into())
     );
     assert_eq!(

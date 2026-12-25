@@ -6,7 +6,7 @@ use wienx_core::{Error, Result};
 /// What the user may fix; everything left open is chosen by [`choose`].
 #[derive(Clone, Debug, Default)]
 pub struct Wishes {
-    /// `-prec`: 0 or 1 (the default of the script is 1). The levels 2 and 3 are not migrated.
+    /// `-prec`: 0 to 3 (the default of the script is 1).
     pub precision: Option<u8>,
     /// `-rkmax`.
     pub rkmax: Option<String>,
@@ -68,14 +68,19 @@ fn spheres(structure: &str) -> Result<Vec<(String, String)>> {
 
 /// `base + (r - 0.5) · 3/4`, capped at `cap`; exact, as `bc -l` computes it.
 fn sloped(base: &str, radius: Decimal, cap: &str) -> Result<Decimal> {
+    sloped_by(base, radius, 75, cap)
+}
+
+/// `base + (r - 0.5) · hundredths/100`, capped at `cap`.
+fn sloped_by(base: &str, radius: Decimal, hundredths: u128, cap: &str) -> Result<Decimal> {
     let half = Decimal::parse("0.5")?.with_scale(radius.scale);
     let radius = radius.with_scale(half.scale);
     if radius.digits < half.digits {
         return Err(Error::Invalid("a sphere radius below 0.5 bohr".into()));
     }
-    // (r - 0.5) · 75 / 100
+    // (r - 0.5) · 75 / 100, or · 400 / 100 at the highest precision
     let slope = Decimal {
-        digits: (radius.digits - half.digits) * 75,
+        digits: (radius.digits - half.digits) * hundredths,
         scale: radius.scale + 2,
     };
     let base = Decimal::parse(base)?.with_scale(slope.scale);
@@ -91,15 +96,30 @@ fn sloped(base: &str, radius: Decimal, cap: &str) -> Result<Decimal> {
     })
 }
 
-/// The choices of `init_lapw -prec 0` and `-prec 1` for the spheres of this struct file.
+/// The name (first two columns) of the first atom whose sphere is larger than 2.35 bohr: at the precisions 2
+/// and 3 the script sets the spheres of that element to 2.35 and starts again at `symmetry`.
+///
+/// # Errors
+/// If the sphere lines of the file cannot be read as the script reads them.
+pub fn first_large(structure: &str) -> Result<Option<String>> {
+    let names = crate::configurations::symbols(structure);
+    for (i, (radius, _)) in spheres(structure)?.iter().enumerate() {
+        if Decimal::parse(radius)?.above("2.35") {
+            return Ok(names.get(i).cloned());
+        }
+    }
+    Ok(None)
+}
+
+/// The choices of `init_lapw -prec 0` to `-prec 3` for the spheres of this struct file.
 ///
 /// # Errors
 /// If the precision is another one, or the sphere lines of the file cannot be read as the script reads them.
 pub fn choose(structure: &str, wishes: &Wishes) -> Result<Choices> {
     let precision = wishes.precision.unwrap_or(1);
-    if precision > 1 {
+    if precision > 3 {
         return Err(Error::Invalid(format!(
-            "-prec {precision} is not available (it changes sphere radii and core states); use 0 or 1"
+            "-prec {precision}: the precision is 0, 1, 2 or 3"
         )));
     }
     let spheres = spheres(structure)?;
@@ -127,6 +147,16 @@ pub fn choose(structure: &str, wishes: &Wishes) -> Result<Choices> {
     let rkmax = match &wishes.rkmax {
         Some(given) => Decimal::parse(given)?,
         None => match (precision, small_hydrogen, small_sphere) {
+            (3, true, _) => Decimal::parse("3.75")?,
+            (3, _, true) => Decimal::parse("7.50")?,
+            (3, _, _) if transition => sloped_by("5.6", radius, 400, "11.0")?,
+            (3, _, _) if rare_earth => sloped_by("6.6", radius, 400, "12.")?,
+            (3, _, _) => sloped_by("4.6", radius, 400, "10.0")?,
+            (2, true, _) => Decimal::parse("3.50")?,
+            (2, _, true) => Decimal::parse("7.00")?,
+            (2, _, _) if transition => sloped("7.4", radius, "8.5")?,
+            (2, _, _) if rare_earth => sloped("8.4", radius, "9.5")?,
+            (2, _, _) => sloped("6.4", radius, "7.5")?,
             (1, true, _) => Decimal::parse("3.00")?,
             (1, _, true) => Decimal::parse("6.00")?,
             (1, _, _) if transition => sloped("6.4", radius, "7.5")?,
@@ -139,8 +169,24 @@ pub fn choose(structure: &str, wishes: &Wishes) -> Result<Choices> {
             _ => sloped("4.40", radius, "5.5")?,
         },
     };
+    // At the highest precision a cell with one atom of some elements gets a larger GMAX and with it a mesh
+    // factor of its own, which then stands also against -fftfac (the script sets it where it sets GMAX).
+    let alone = spheres.len() == 1 && precision == 3 && !small_hydrogen && !small_sphere && wishes.gmax.is_none();
+    let special = match z {
+        2 | 10 | 18 | 36 | 80 if alone => Some("5.0"),
+        54 | 86 if alone => Some("4.5"),
+        19 | 37 | 55 | 87 if alone => Some("4.0"),
+        _ => None,
+    };
     let gmax = wishes.gmax.clone().unwrap_or_else(|| {
         match (small_hydrogen, small_sphere, precision) {
+            (true, _, 3) => "40.0",
+            (_, true, 3) => "30.0",
+            (_, _, 3) if special.is_some() => "40.0",
+            (_, _, 3) => "25.0",
+            (true, _, 2) => "30.0",
+            (_, true, 2) => "25.0",
+            (_, _, 2) => "20.0",
             (true, _, _) => "25.0",
             (_, true, _) => "20.0",
             (_, _, 1) => "16.0",
@@ -148,16 +194,22 @@ pub fn choose(structure: &str, wishes: &Wishes) -> Result<Choices> {
         }
         .to_string()
     });
-    let fftfac = match &wishes.fftfac {
-        Some(given) => Decimal::parse(given)?,
-        None => Decimal::parse(match (small_hydrogen, small_sphere, precision) {
-            (true, _, _) | (_, true, 1) => "3.0",
+    let fftfac = match (special, &wishes.fftfac) {
+        (Some(factor), _) => Decimal::parse(factor)?,
+        (None, Some(given)) => Decimal::parse(given)?,
+        (None, None) => Decimal::parse(match (small_hydrogen, small_sphere, precision) {
+            (true, _, 2 | 3) => "4.0",
+            (_, _, 2 | 3) | (true, _, _) | (_, true, 1) => "3.0",
             _ => "2.0",
         })?,
     };
     Ok(Choices {
         rkmax: rkmax.two_decimals()?,
-        lvns: wishes.lvns.unwrap_or(if precision == 1 { 6 } else { 4 }),
+        lvns: wishes.lvns.unwrap_or(match precision {
+            3 => 8,
+            1 | 2 => 6,
+            _ => 4,
+        }),
         gmax,
         fftfac: fftfac.two_decimals()?,
         smallest_radius: smallest.1,
@@ -240,6 +292,49 @@ mod tests {
             precision: Some(2),
             ..Wishes::default()
         };
-        assert!(choose(&file(&[("Si", 2.21, 14.0)]), &high).is_err());
+        // 6.4 + 1.71 · 0.75 is above the cap
+        let c = choose(&file(&[("Si", 2.21, 14.0)]), &high).unwrap();
+        assert_eq!(
+            (c.rkmax.as_str(), c.lvns, c.gmax.as_str(), c.fftfac.as_str()),
+            ("7.50", 6, "20.0", "3.00")
+        );
+        let c = choose(&file(&[("Fe", 1.5, 26.0), ("O", 1.3, 8.0)]), &high).unwrap();
+        assert_eq!(c.rkmax, "7.00"); // 6.4 + 0.8 · 0.75
+        let highest = Wishes {
+            precision: Some(3),
+            ..Wishes::default()
+        };
+        let c = choose(&file(&[("Fe", 1.5, 26.0), ("O", 1.3, 8.0)]), &highest).unwrap();
+        assert_eq!(
+            (c.rkmax.as_str(), c.lvns, c.gmax.as_str(), c.fftfac.as_str()),
+            ("7.80", 8, "25.0", "3.00") // 4.6 + 0.8 · 4
+        );
+        let c = choose(&file(&[("Fe", 2.0, 26.0)]), &highest).unwrap();
+        assert_eq!(c.rkmax, "11.00");
+        // one atom of a noble gas: a larger GMAX, and a mesh factor that also stands against a wish
+        let wished = Wishes {
+            precision: Some(3),
+            fftfac: Some("2.5".into()),
+            ..Wishes::default()
+        };
+        let c = choose(&file(&[("Ne", 2.0, 10.0)]), &wished).unwrap();
+        assert_eq!((c.gmax.as_str(), c.fftfac.as_str()), ("40.0", "5.00"));
+        let c = choose(&file(&[("Ne", 2.0, 10.0), ("Ne", 2.0, 10.0)]), &wished).unwrap();
+        assert_eq!((c.gmax.as_str(), c.fftfac.as_str()), ("25.0", "2.50"));
+        assert_eq!(
+            first_large(&file(&[("Fe", 2.0, 26.0), ("Cs", 2.5, 55.0), ("I", 2.4, 53.0)]))
+                .unwrap()
+                .as_deref(),
+            Some("Cs")
+        );
+        assert_eq!(first_large(&file(&[("Fe", 2.35, 26.0)])).unwrap(), None);
+        assert!(choose(
+            &file(&[("Si", 2.21, 14.0)]),
+            &Wishes {
+                precision: Some(4),
+                ..Wishes::default()
+            }
+        )
+        .is_err());
     }
 }

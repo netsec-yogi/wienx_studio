@@ -158,7 +158,9 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
     }
     let shift = !flags.switch("-nokshift");
     let (wanted, unwanted) = (flags.switch("-hdlo"), flags.switch("-nohdlo"));
-    let high_los = wanted && !unwanted;
+    // the precisions 2 and 3 set them, -nohdlo stands against both
+    let level = precision.unwrap_or(1);
+    let high_los = (wanted || level >= 2) && !unwanted;
     let spin_polarized = flags.switch("-sp");
     // not an option of init_lapw: the answers of instgen_lapw -ask, which a user of WIEN2k gives before it
     let moments = flags
@@ -171,10 +173,8 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
         }
     }
     flags.finish()?;
-    if wishes.precision.is_some_and(|p| p > 1) {
-        return Err(Error::Invalid(
-            "-prec 2 and 3 are not available (they change sphere radii and core states); use 0 or 1".into(),
-        ));
+    if level > 3 {
+        return Err(Error::Invalid(format!("-prec {level}: the precision is 0, 1, 2 or 3")));
     }
 
     // nn, with the bond factor 2; atoms that are grouped wrongly are regrouped and nn runs again
@@ -207,66 +207,109 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
         break;
     }
 
-    // symmetry
-    println!("init: symmetry");
-    let _ = std::fs::remove_file(format!("{case}.in2_sy"));
-    programs::symmetry(case, &[])?;
-    let report = read(case, "outputs")?;
-    if words(&report, "SHIFTED").len() == 9 {
-        return Err(Error::Invalid(format!(
-            "the structure has an inversion centre that is not at the origin; shift the atoms as {case}.outputs \
-             says (struct file with the shift: {case}.struct_st is not it; use x sgroup of WIEN2k or shift by hand)"
-        )));
-    }
-    let orders: Vec<&str> = report
-        .lines()
-        .filter(|l| l.contains("nsym found by symmetry differs"))
-        .flat_map(|l| l.get(55..).unwrap_or("").split_whitespace())
-        .collect();
-    if let [found, given] = orders[..] {
-        if found.parse::<i64>().unwrap_or(0) < given.parse::<i64>().unwrap_or(0) {
+    let mut limit = core_limit.to_string();
+    // how often lstart was repeated for leaking core charge, and spheres were set back
+    let (mut tail, mut resets) = (0usize, 0usize);
+    let (report, chosen) = 'symmetry: loop {
+        // symmetry
+        println!("init: symmetry");
+        let _ = std::fs::remove_file(format!("{case}.in2_sy"));
+        programs::symmetry(case, &[])?;
+        let report = read(case, "outputs")?;
+        if words(&report, "SHIFTED").len() == 9 {
             return Err(Error::Invalid(format!(
-                "the struct file lists {given} symmetry operations but only {found} are symmetries of the structure"
+                "the structure has an inversion centre that is not at the origin; shift the atoms as {case}.outputs \
+             says (struct file with the shift: {case}.struct_st is not it; use x sgroup of WIEN2k or shift by hand)"
             )));
         }
-    }
-    if report.contains("ERROR") {
-        return Err(Error::Invalid(format!("symmetry reports an error, see {case}.outputs")));
-    }
+        let orders: Vec<&str> = report
+            .lines()
+            .filter(|l| l.contains("nsym found by symmetry differs"))
+            .flat_map(|l| l.get(55..).unwrap_or("").split_whitespace())
+            .collect();
+        if let [found, given] = orders[..] {
+            if found.parse::<i64>().unwrap_or(0) < given.parse::<i64>().unwrap_or(0) {
+                return Err(Error::Invalid(format!(
+                "the struct file lists {given} symmetry operations but only {found} are symmetries of the structure"
+            )));
+            }
+        }
+        if report.contains("ERROR") {
+            return Err(Error::Invalid(format!("symmetry reports an error, see {case}.outputs")));
+        }
 
-    // lstart, with the configurations of instgen_lapw unless the case has its own
-    println!("init: lstart");
-    if let Some(moments) = &moments {
-        write(case, "inst", &configurations::inst_of(&read(case, "struct")?, moments)?)?;
-    } else if !Path::new(&format!("{case}.inst")).exists() {
-        write(case, "inst", &configurations::inst(&read(case, "struct")?)?)?;
-    }
-    let limit = core_limit.to_string();
-    let mut lstart = vec!["-xc", functional.as_str(), "-ecut", limit.as_str()];
-    if high_los {
-        lstart.push("-hdlo");
-    }
-    // As the script, the run goes on if an atom did not become self-consistent; lstart has said so.
-    programs::lstart(case, &lstart)?;
-    let _ = std::fs::remove_file(".lcore");
-    let warnings = read(case, "outputst")?
-        .lines()
-        .filter(|l| l.contains("WARNING") && !l.contains("R0"))
-        .flat_map(str::split_whitespace)
-        .count();
-    let leaking = warnings > 2;
-    if leaking {
-        wienx_core::files::write(".lcore", "")?;
-        println!("init: core charge leaks out of a sphere: file .lcore created");
-    }
-    write(
-        case,
-        "in2_st",
-        &format!("{}{}", read(case, "in2_ls")?, read(case, "in2_sy")?),
-    )?;
+        'lstart: loop {
+            // lstart, with the configurations of instgen_lapw unless the case has its own
+            println!("init: lstart");
+            if let Some(moments) = &moments {
+                write(case, "inst", &configurations::inst_of(&read(case, "struct")?, moments)?)?;
+            } else if !Path::new(&format!("{case}.inst")).exists() {
+                write(case, "inst", &configurations::inst(&read(case, "struct")?)?)?;
+            }
+            let mut lstart = vec!["-xc", functional.as_str(), "-ecut", limit.as_str()];
+            if high_los {
+                lstart.push("-hdlo");
+            }
+            // As the script, the run goes on if an atom did not become self-consistent; lstart has said so.
+            programs::lstart(case, &lstart)?;
+            let _ = std::fs::remove_file(".lcore");
+            let warnings = read(case, "outputst")?
+                .lines()
+                .filter(|l| l.contains("WARNING") && !l.contains("R0"))
+                .flat_map(str::split_whitespace)
+                .count();
+            let leaking = warnings > 2;
+            if leaking {
+                wienx_core::files::write(".lcore", "")?;
+                println!("init: core charge leaks out of a sphere: file .lcore created");
+            }
+            write(
+                case,
+                "in2_st",
+                &format!("{}{}", read(case, "in2_ls")?, read(case, "in2_sy")?),
+            )?;
 
-    // the cutoffs
-    let chosen = choices::choose(&read(case, "struct")?, &wishes)?;
+            // At the precisions 2 and 3 the script takes no sphere above 2.35 bohr and no core charge outside the
+            // spheres: it sets the spheres of the first such atom's element to 2.35 and starts again at symmetry, and
+            // it lowers the energy that separates core and valence states below the leaking state and repeats lstart.
+            let structure = read(case, "struct")?;
+            if level >= 2 {
+                if let Some(name) = choices::first_large(&structure)? {
+                    resets += 1;
+                    if resets > configurations::symbols(&structure).len() {
+                        return Err(Error::Invalid(format!(
+                    "the sphere of {name} stays above 2.35 bohr after it was set to 2.35; set the radii in {case}.struct"
+                )));
+                    }
+                    println!("init: RMT of atom {name} reset to 2.35");
+                    programs::setrmt(case, &["-a", &format!("{name}:2.35")])?;
+                    copy(case, "struct_setrmt", "struct")?;
+                    continue 'symmetry;
+                }
+                if leaking {
+                    tail += 1;
+                    if tail >= warnings {
+                        return Err(Error::Invalid("no more orbitals for core leakage".into()));
+                    }
+                    // the energy of the state named in one of the last lines of lstart's warnings, less 0.1 Ry
+                    let output = read(case, "outputst")?;
+                    let lines: Vec<&str> = output.lines().filter(|l| l.contains(":WARNING")).collect();
+                    let line = lines[lines.len().saturating_sub(tail)..].first().copied().unwrap_or("");
+                    let energy: String = line.chars().skip(29).take(11).collect();
+                    let energy = energy.split_whitespace().next().unwrap_or("");
+                    limit = wienx_init::decimal::minus_tenth(energy).map_err(|_| {
+                        Error::Invalid(format!(
+                            "no energy of a leaking core state in {case}.outputst: '{line}'"
+                        ))
+                    })?;
+                    println!("init: core charge leaks out of a sphere; lstart again with the core limit {limit} Ry");
+                    continue 'lstart;
+                }
+            }
+            // the cutoffs
+            break 'symmetry (report, choices::choose(&structure, &wishes)?);
+        }
+    };
     println!(
         "init: smallest sphere {} (Z = {}); RKmax {}, LVNS {}, GMAX {}, IFFT factor {}",
         chosen.smallest_radius, chosen.its_number, chosen.rkmax, chosen.lvns, chosen.gmax, chosen.fftfac
@@ -347,12 +390,16 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
                 basic[i] = shown.with_scale(3).digits / 100 + 1;
                 points *= basic[i];
             }
-            let level = wishes.precision.unwrap_or(1);
-            // factor 1 at precision 1, 0.1 at precision 0, a tenth of that for insulators
+            // factor 30, 10, 1 and 0.1 at the precisions 3 to 0, a tenth of that for insulators
+            let times: u128 = match level {
+                3 => 30,
+                2 => 10,
+                _ => 1,
+            };
             let tenths = u32::from(level == 0) + u32::from(no_metal);
-            let total = (points / 10u128.pow(tenths)).max(1);
+            let total = (points * times / 10u128.pow(tenths)).max(1);
             println!(
-                "init: basic k-mesh {} {} {} = {points}, factor 1e-{tenths}: {total} k-points asked for",
+                "init: basic k-mesh {} {} {} = {points}, factor {times}e-{tenths}: {total} k-points asked for",
                 basic[0], basic[1], basic[2]
             );
             Density::Total(u32::try_from(total).map_err(|_| Error::Invalid("too many k-points".into()))?)

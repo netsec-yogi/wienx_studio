@@ -14,7 +14,7 @@ pub const TEXT_LIMIT: u64 = 256 << 10;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CalculationSettings {
-    /// The precision setting of the initialisation, 0 or 1 (default 1).
+    /// The precision setting of the initialisation, 0 to 3 (default 1).
     #[serde(default)]
     pub precision: Option<u8>,
     /// Number of k-points in the whole Brillouin zone; without it the mesh follows from the precision.
@@ -106,8 +106,8 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
     let add = |list: &mut Vec<String>, name: &str, value: String| list.extend([name.to_string(), value]);
     match s.precision {
         None => {}
-        Some(p @ (0 | 1)) => add(&mut init, "-prec", p.to_string()),
-        Some(p) => return Err(format!("precision {p} is not available; use 0 or 1")),
+        Some(p @ 0..=3) => add(&mut init, "-prec", p.to_string()),
+        Some(p) => return Err(format!("the precision is 0, 1, 2 or 3, got {p}")),
     }
     match s.kpoints {
         None => {}
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn settings_out_of_range_are_refused() {
         for bad in [
-            json!({ "precision": 2 }),
+            json!({ "precision": 4 }),
             json!({ "kpoints": 0 }),
             json!({ "functional": "B3LYP" }),
             json!({ "rkmax": "20" }),

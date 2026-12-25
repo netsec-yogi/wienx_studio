@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), without spin polarization and with it (`wienx init -sp`; collinear with a ferromagnetic start, as `init_lapw -sp` and `runsp_lapw`), with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at precision 0 and 1. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin-orbit coupling). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), without spin polarization and with it (`wienx init -sp`; collinear with a ferromagnetic start, as `init_lapw -sp` and `runsp_lapw`), with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at all four precisions. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin-orbit coupling). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 316 passed, 0 failed (2026-12-25, with the spin-polarized cycle and starting moments) |
+| `cargo test --workspace` | 317 passed, 0 failed (2026-12-25, with the spin-polarized cycle, starting moments and the precisions 2 and 3) |
 | `npm test` (frontend unit tests) | 64 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 16 steps passed (2026-12-25; one spin-polarized calculation of bcc Fe and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -332,8 +332,10 @@ without symmetry, 7 in which the original fails.
     `dstart -lcore` for each spin), `mixer`; the potentials and densities of both spins are kept as `_old`.
     bcc Fe against `runsp_lapw` from the same files (1000 k-points, `MSR1`, `-ec 1e-6 -cc 1e-5`): 17
     iterations in both, `:MMTOT` and `:DIS` identical in every iteration, `:ENE` as printed in all but one
-    (1e-8 Ry), final −2545.59418775 Ry and 2.21450 μB; the same from `wienx init -sp`. Further cases in
-    SCIENTIFIC_VALIDATION. The events of a job name `lapw1`, `lapw2` and `lcore` twice in an iteration, with
+    (1e-8 Ry), final −2545.59418775 Ry and 2.21450 μB; the same from `wienx init -sp`. From the struct file
+    alone with 200 k-points (`SP=1 scf_alone.sh`): FeF2 26, Fe2P (complex) 32 and Fe4N (with `.lcore`) 25
+    iterations, in both programs, final energies equal within 1e-8 Ry and moments as printed (table in
+    SCIENTIFIC_VALIDATION). The events of a job name `lapw1`, `lapw2` and `lcore` twice in an iteration, with
     the spin; the events of an iteration and of the end carry the spin moment of the cell. In the
     application: the choice "Magnetism" of a new calculation (API setting `spin_polarized`), a column with
     the moment in the table of iterations and the moment in the result. End-to-end step 16 starts bcc Fe
@@ -345,7 +347,7 @@ without symmetry, 7 in which the original fails.
 - **Initialisation** (`wienx init CASE [options]`, crate `wienx-init`): `init_lapw` in batch mode with
   `instgen_lapw`, as one command over the migrated programs: `nn` (regrouped atoms taken over from
   `case.struct_nn`), `symmetry`, the table of atomic configurations (119 elements), `lstart`, the choice of
-  RKmax, `LVNS`, GMAX and the mesh factor from the smallest sphere and its element (precision 0 and 1), the edits of the input
+  RKmax, `LVNS`, GMAX and the mesh factor from the smallest sphere and its element (precision 0 to 3), the edits of the input
   files, the real or complex version, `kgen` with the automatic mesh, `dstart`. `wienx nn` now writes
   `case.struct_nn` always and `wienx symmetry` writes `case.struct_st`, both in the layout of the originals.
   - Against `init_lapw -b` of WIEN2k 24.1 (`validation/compare_init.py`; the example struct files of WIEN2k,
@@ -377,7 +379,17 @@ without symmetry, 7 in which the original fails.
     hardly depends on the size of the moment) and meet again: Fe 22 and 23 iterations, the same energy as
     printed, moments 1.67261 and 1.67253 μB; Cr 21 and 23 iterations, energies within 3e-8 Ry, 1.12356 μB
     in both. In the application: the field "Starting moments" of a spin-polarized calculation.
-  - **Not migrated** (refused with a message): `-prec 2` and `3`, reduction of the
+  - `-prec 2` and `3` (and `2n`, `3n`): the cutoffs and mesh factors of these levels (RKmax up to 12, GMAX
+    20 to 40, LVNS 6 and 8, k-mesh factor 10 and 30), high-derivative local orbitals unless `-nohdlo`; the
+    spheres of the first element above 2.35 bohr are set to 2.35 (`setrmt -a`) and the run starts again at
+    `symmetry`, until none is left; if core charge leaks out of a sphere, `lstart` is repeated with the core
+    limit 0.1 Ry below the leaking state, so that no `.lcore` is left. `PREC=1 validation/compare_init.py`
+    (five sets of options): all files identical to `init_lapw -b` in 139 of 162 structures (126,930,242
+    lines), 19 stopped by both, 4 with the recorded defects of the original `symmetry`, 0 different. To
+    convergence at precision 2 against `run_lapw`: silicon (with HDLOs) 10 iterations in both, within
+    1e-8 Ry; Fe4N (core limit lowered, HDLOs) 22 in both, within 4e-8 Ry. In the application: the levels 2
+    and 3 of "Precision of the initialisation".
+  - **Not migrated** (refused with a message): reduction of the
     spheres (`-red`, `setrmt`), the interactive mode; `sgroup` is not run and no day file is written (D-027).
   - Found on the way (docs/NUMERICAL_ALGORITHMS.md): D-25 (`instgen_lapw`, seaborgium unreadable), D-26
     (`latsym.f`, translations of `CXZ` lattices), platform-dependent rounding of RKmax, an endless loop after

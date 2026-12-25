@@ -45,6 +45,8 @@ const SPIN = [
 const PRECISIONS = [
   { value: "1", label: "1: standard (WIEN2k default)" },
   { value: "0", label: "0: coarse, fast" },
+  { value: "2", label: "2: high" },
+  { value: "3", label: "3: highest, slow" },
 ] as const;
 
 interface Props {
@@ -69,7 +71,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [symmetry, setSymmetry] = useState<Symmetry | null>(null);
   const [file, setFile] = useState<{ name: string; size: number; text: string } | null>(null);
   const [radii, setRadii] = useState<"file" | "set">("file");
-  const [precision, setPrecision] = useState<"0" | "1">("1");
+  const [precision, setPrecision] = useState<"0" | "1" | "2" | "3">("1");
   const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
   const [spin, setSpin] = useState<"no" | "yes">("no");
   const [moments, setMoments] = useState("");
@@ -120,7 +122,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     event.preventDefault();
     setTouched(true);
     if (invalid || project === "") return;
-    const settings: CalculationSettings = { precision: precision === "0" ? 0 : 1, functional };
+    const settings: CalculationSettings = { precision: Number(precision) as 0 | 1 | 2 | 3, functional };
     if (kpoints.trim() !== "") settings.kpoints = Number(kpoints);
     if (rkmax.trim() !== "") settings.rkmax = rkmax.trim();
     if (broadening.trim() !== "") settings.broadening = broadening.trim();
@@ -225,7 +227,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             value={precision}
             options={PRECISIONS}
             onChange={setPrecision}
-            hint="Sets RKmax, the k-mesh and the Fourier cut-offs unless given below."
+            hint="Sets RKmax, the k-mesh and the Fourier cut-offs unless given below. At 2 and 3 also high-derivative local orbitals; spheres above 2.35 bohr are set to 2.35, and core states that leak out of their sphere are treated as valence states."
           />
           <SelectField label="Exchange-correlation functional" value={functional} options={FUNCTIONALS} onChange={setFunctional} />
           <SelectField

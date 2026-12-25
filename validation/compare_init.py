@@ -42,6 +42,17 @@ OPTIONS = [[], ["-prec", "0"], ["-numk", "200", "-rkmax", "6"], ["-prec", "1n"],
            ["-numk", "0", "4", "4", "4", "-fftfac", "3", "-lvns", "4"],
            ["-fermit", "0.004", "-mix", "0.10", "-gmax", "14", "-nokshift"], ["-prec", "0n", "-lmax", "12", "-autofft"],
            ["-numk", "-1", "0.25", "-fermits", "0.002", "-fft", "40", "40", "40"], ["-sp"], ["-sp", "-prec", "0", "-numk", "300"]]
+# PREC=1 in the environment: the precisions 2 and 3 instead (spheres set back to 2.35 bohr, core limit lowered
+# until no core charge leaks, HDLOs, denser meshes). JOBS: cases at the same time (8); CAP_MIB: address space
+# that one program may take, for a machine that is shared.
+if os.environ.get("PREC"):
+    OPTIONS = [["-prec", "2"], ["-prec", "3"], ["-prec", "2n", "-sp"], ["-prec", "3n", "-nohdlo", "-numk", "100"],
+               ["-prec", "2", "-ecut", "-8", "-numk", "200"]]
+CAP = int(os.environ.get("CAP_MIB", "0")) << 20
+def capped():
+    if CAP:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (CAP, CAP))
 # Cases in which the two programs differ because of a defect of the original symmetry program that WienX does
 # not repeat (docs/NUMERICAL_ALGORITHMS.md, defects of SRC_symmetry): local axes of sites with the point group
 # -3 or -3m along [1 -1 -1] (dirdef.f), and structures on which the original stops (class.f, group 622).
@@ -99,7 +110,8 @@ def case(arg):
         for d in (o, w):
             if os.path.exists(f"{d}/c.struct_setrmt"): shutil.copy(f"{d}/c.struct_setrmt", f"{d}/c.struct")
     try:
-        r = subprocess.run(["init_lapw", "-b", *options], cwd=o, env=env, capture_output=True, text=True, timeout=900, errors="replace")
+        r = subprocess.run(["init_lapw", "-b", *options], cwd=o, env=env, capture_output=True, text=True, timeout=900, errors="replace",
+                           preexec_fn=capped)
         theirs, said = r.returncode, (r.stdout + r.stderr)
         # the script can end with status 0 after an error of the shell; then it has not reached its end
         day = f"{o}/c.dayfile"
@@ -108,7 +120,11 @@ def case(arg):
         if not theirs and not (os.path.exists(f"{o}/c.clmsum") and os.path.getsize(f"{o}/c.clmsum")): theirs = 98
     except subprocess.TimeoutExpired:
         theirs, said = -1, "no end within 15 minutes"
-    q = subprocess.run([new, "init", "c", *options], cwd=w, capture_output=True, text=True, errors="replace")
+    try:
+        q = subprocess.run([new, "init", "c", *options], cwd=w, capture_output=True, text=True, errors="replace", timeout=900,
+                           preexec_fn=capped)
+    except subprocess.TimeoutExpired:
+        q = subprocess.CompletedProcess([], -1, "", "no end within 15 minutes")
     tag = f"{job} {' '.join(options)}".strip()
     if theirs or q.returncode:
         why = (q.stderr.strip() or q.stdout.strip()).splitlines()[-1:] or [""]
@@ -136,7 +152,7 @@ def case(arg):
 def main():
     root = overlay(ds.build())
     todo = sources()
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(int(os.environ.get("JOBS", "8"))) as pool:
         results = list(pool.map(case, [(n, item, root) for n, item in enumerate(todo.items())]))
     good = [r for r in results if r[1] == "identical"]
     stopped = [r for r in results if r[1] == "stopped"]

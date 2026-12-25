@@ -12,6 +12,35 @@ pub struct Decimal {
     pub scale: u32,
 }
 
+/// `echo X - 0.1 | bc -l` for a number as a program printed it, with or without sign: exact, with the digits
+/// after the point that X has (one at least), and without a zero before the point, as `bc` prints.
+///
+/// # Errors
+/// If the text is not a decimal number.
+pub fn minus_tenth(text: &str) -> Result<String> {
+    let text = text.trim();
+    let (negative, magnitude) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let x = Decimal::parse(magnitude)?.with_scale(1);
+    let tenth = 10i128.pow(x.scale - 1);
+    let signed = if negative {
+        -(x.digits as i128)
+    } else {
+        x.digits as i128
+    } - tenth;
+    let ten = 10u128.pow(x.scale);
+    let (whole, fraction) = (signed.unsigned_abs() / ten, signed.unsigned_abs() % ten);
+    let whole = if whole == 0 { String::new() } else { whole.to_string() };
+    let sign = if signed < 0 { "-" } else { "" };
+    Ok(if signed == 0 {
+        "0".to_string()
+    } else {
+        format!("{sign}{whole}.{fraction:0width$}", width = x.scale as usize)
+    })
+}
+
 impl Decimal {
     /// Reads digits with at most one point, as `bc` reads a number; no sign, no exponent.
     ///
@@ -146,5 +175,21 @@ mod tests {
         assert!(r.below("2.35") && r.above("1.25") && !r.below("2.21") && !r.above("2.21"));
         assert_eq!(Decimal::parse("14.0").unwrap().whole(), 14);
         assert!(Decimal::parse("1.2e3").is_err() && Decimal::parse("-1").is_err() && Decimal::parse("").is_err());
+    }
+}
+
+#[cfg(test)]
+mod tenth {
+    use super::minus_tenth;
+
+    #[test]
+    fn as_bc_prints_it() {
+        assert_eq!(minus_tenth("-6.800").unwrap(), "-6.900");
+        assert_eq!(minus_tenth(" -0.950 ").unwrap(), "-1.050");
+        assert_eq!(minus_tenth("-0.5").unwrap(), "-.6");
+        assert_eq!(minus_tenth("0.350").unwrap(), ".250");
+        assert_eq!(minus_tenth("-12").unwrap(), "-12.1");
+        assert_eq!(minus_tenth("0.1").unwrap(), "0");
+        assert!(minus_tenth("-6.8x").is_err());
     }
 }

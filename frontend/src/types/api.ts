@@ -364,7 +364,7 @@ export interface JobDetail extends JobSummary {
 }
 
 export interface CalculationSettings {
-  precision?: 0 | 1;
+  precision?: 0 | 1 | 2 | 3;
   kpoints?: number;
   functional?: "PBE" | "LDA" | "PBESOL";
   rkmax?: string;

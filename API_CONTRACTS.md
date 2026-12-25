@@ -157,7 +157,7 @@ NewCalculation  { project_id: string, name: string (1 to 120 characters), struct
                                    of the project: the backend writes its cell atom by atom as a struct file, and the
                                    sphere radii are always set by the engine (as with set_radii)
 CalculationSettings   all optional; unknown entries are refused
-  precision: 0 | 1                 precision setting of the initialisation (default 1)
+  precision: 0 | 1 | 2 | 3         precision setting of the initialisation (default 1)
   kpoints: int 1..1000000          k-points in the whole Brillouin zone (default: from the precision)
   functional: "PBE" | "LDA" | "PBESOL"   (default PBE)
   rkmax: string                    decimal number between 2 and 12 (default: chosen by the initialisation)

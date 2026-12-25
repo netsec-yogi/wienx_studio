@@ -133,7 +133,7 @@ const USAGE: &str = "usage:
                                     all atoms with their moment up (default), down, or without a moment;
                                     -ask LETTERS: one letter for each atom of the struct file, u, d or n
                                     (the answers to the questions of instgen_lapw -ask)
-  wienx init CASE [-prec 0|1[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
+  wienx init CASE [-prec 0|1|2|3[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
              [-ecut RY] [-rkmax X] [-lvns L] [-lmax L] [-gmax G] [-fftfac F] [-fft N1 N2 N3] [-autofft]
              [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo] [-sp] [-moments LETTERS]
                                     the initialisation of a calculation from CASE.struct alone (init_lapw in
@@ -147,7 +147,10 @@ const USAGE: &str = "usage:
                                     for each atom of the struct file in its order, as wienx instgen -ask
                                     writes it, for an antiferromagnetic start (-moments ud); without it an
                                     existing CASE.inst is used, else all moments are up
-                                    not available: sgroup (it changes no file in batch mode), -prec 2 and 3,
+                                    -prec 2 and 3: denser meshes and larger cutoffs, high-derivative local
+                                    orbitals (unless -nohdlo); spheres above 2.35 bohr are set to 2.35, and
+                                    the core limit is lowered until no core charge leaks out of a sphere
+                                    not available: sgroup (it changes no file in batch mode),
                                     reduction of the spheres (-red), the day file
   wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI] [-sp]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
