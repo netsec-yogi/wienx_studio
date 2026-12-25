@@ -35,6 +35,10 @@ pub struct CalculationSettings {
     /// Largest number of iterations (default 40).
     #[serde(default)]
     pub max_iterations: Option<u32>,
+    /// Set the sphere radii from the distances to the nearest neighbours before the initialisation, as
+    /// `setrmt_lapw` does (default: the radii of the struct file are used).
+    #[serde(default)]
+    pub set_radii: bool,
 }
 
 /// Body of `POST /jobs`.
@@ -120,6 +124,7 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
 pub fn request(new: NewCalculation, threads: Option<u32>) -> Result<Request, String> {
     let (init_options, scf_options) = options(new.settings.as_ref())?;
     Ok(Request {
+        set_radii: new.settings.as_ref().is_some_and(|s| s.set_radii),
         project_id: new.project_id,
         name: new.name,
         struct_file: new.struct_file,

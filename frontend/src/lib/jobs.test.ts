@@ -14,6 +14,7 @@ const summary = (change: Partial<JobSummary>, job: Partial<JobSummary["job"]> = 
     finished_at: null,
     init_options: [],
     scf_options: [],
+    set_radii: false,
     threads: null,
     pid: null,
     exit_code: null,

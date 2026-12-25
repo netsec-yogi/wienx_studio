@@ -15,10 +15,18 @@ use wienx_crystal::Structure;
 const USAGE: &str = "usage:
   wienx struct check FILE...       validate case.struct files
   wienx struct format FILE         print the file in standard WIEN2k layout
+  wienx struct expand FILE         print the structure as the application writes a struct file: the whole
+                                    conventional cell as lattice P (or H), every atom on its own, all sphere
+                                    radii 2.0 bohr (to be set with wienx setrmt)
   wienx nn CASE [-factor F] [-dlimit D] [-dstmax D] [-add] [-first]
                                     neighbours, sphere overlaps, equivalence of atoms
                                     reads CASE.struct, writes CASE.outputnn, CASE.nnshells
                                     and, if atoms are grouped wrongly, CASE.struct_nn
+  wienx setrmt CASE [-r PERCENT] [-orig] [-a NAME:RMT,NAME:RMT,...]
+                                    sphere radii from the distances to the nearest neighbours (setrmt_lapw):
+                                    runs nn, then gives all atoms of an element the same radius; -r reduces
+                                    them, -orig uses the older rule, -a sets the given radii instead
+                                    reads CASE.struct, writes CASE.struct_setrmt (and the files of nn)
   wienx symmetry CASE              space group, site symmetries, local axes, lattice harmonics
                                     reads CASE.struct, writes CASE.outputs, CASE.struct_st, CASE.in2_sy
   wienx kgen CASE (-n N | -div N1 N2 N3 | -dk D) [-shift] [-fbz] [-so] [-hf]
@@ -105,8 +113,10 @@ const USAGE: &str = "usage:
                                     not available: everything the five programs refuse (spin polarization,
                                     mixing schemes other than PRATT, ...), spin-orbit coupling, k-points in
                                     parallel, forces, the other options of run_lapw
-  wienx calculate CASE [-events FILE] [-init OPTIONS...] [-scf OPTIONS...]
-                                    a whole calculation from CASE.struct: wienx init with its options, then
+  wienx calculate CASE [-events FILE] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
+                                    a whole calculation from CASE.struct: with -setrmt the sphere radii of
+                                    wienx setrmt first (the file given is kept as CASE.struct_given), then
+                                    wienx init with its options, then
                                     wienx scf with its options; FILE receives one JSON object per line for
                                     every stage, program and iteration (what the application shows of a job)
   wienx testconv CASE -p :ENE|:DIS -c LIMIT
@@ -117,6 +127,16 @@ fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
     s.validate()?;
     Ok(s)
+}
+
+/// The struct file as the application writes a structure: the whole conventional cell with lattice type
+/// `P` (or `H`), every atom on its own, provisional sphere radii.
+fn expand(path: &str) -> Result<String> {
+    let invalid = |e: wienx_structure::Error| Error::Invalid(e.to_string());
+    let import = wienx_structure::wien2k::read_struct(&std::fs::read_to_string(path)?).map_err(invalid)?;
+    Ok(wienx_structure::wien2k::write_struct(&import.structure)
+        .map_err(invalid)?
+        .text)
 }
 
 fn check(paths: &[&str]) -> bool {
@@ -151,7 +171,12 @@ pub fn run(args: &[String]) -> ExitCode {
             print!("{t}");
             true
         }),
+        ["struct", "expand", file] => expand(file).map(|t| {
+            print!("{t}");
+            true
+        }),
         ["nn", case, ref options @ ..] => programs::nn(case, options),
+        ["setrmt", case, ref options @ ..] => programs::setrmt(case, options),
         ["symmetry", case, ref options @ ..] => programs::symmetry(case, options),
         ["kgen", case, ref options @ ..] => programs::kgen(case, options),
         ["lstart", case, ref options @ ..] => programs::lstart(case, options),

@@ -16,6 +16,9 @@ its exit status is not zero, if its day file lacks the line of the end, or if it
 (with an atom whose name does not begin with an element symbol alone in two columns it runs to the end and
 reports success).
 
+With SETRMT=1 in the environment both sides first set the sphere radii (setrmt_lapw, `wienx setrmt`) and take
+the file with the new radii as the struct file: the chain of a calculation that starts without radii.
+
 The original runs with one change: its dstart is the copy of compare_dstart.py in which tau_mode is defined
 (defect D-18), because the plane-wave part of its starting density is otherwise not the same in every run.
 init_lapw also runs sgroup, which only reports in batch mode; `wienx init` has no such step.
@@ -25,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 import compare_dstart as ds
 
 work, here, ref, new = ds.work, ds.here, ds.ref, ds.new
+FIRST_RADII = bool(os.environ.get("SETRMT"))
 only = sys.argv[2] if len(sys.argv) > 2 else ""
 OPTIONS = [[], ["-prec", "0"], ["-numk", "200", "-rkmax", "6"], ["-prec", "1n"], ["-vxc", "5", "-ecut", "-8"],
            ["-numk", "0", "4", "4", "4", "-fftfac", "3", "-lvns", "4"],
@@ -71,6 +75,12 @@ def case(arg):
     for d in (o, w):
         os.makedirs(d); open(f"{d}/c.struct", "w", encoding="latin-1").write(text)
     env = dict(os.environ, WIENROOT=root, PATH=f"{root}:" + os.environ["PATH"], SCRATCH="./", EDITOR="cat", OMP_NUM_THREADS="1")
+    if FIRST_RADII:
+        # as by hand before the initialisation: setrmt_lapw case; cp case.struct_setrmt case.struct
+        subprocess.run(["setrmt_lapw", "c"], cwd=o, env=env, capture_output=True, timeout=300)
+        subprocess.run([new, "setrmt", "c"], cwd=w, capture_output=True, timeout=300)
+        for d in (o, w):
+            if os.path.exists(f"{d}/c.struct_setrmt"): shutil.copy(f"{d}/c.struct_setrmt", f"{d}/c.struct")
     try:
         r = subprocess.run(["init_lapw", "-b", *options], cwd=o, env=env, capture_output=True, text=True, timeout=900, errors="replace")
         theirs, said = r.returncode, (r.stdout + r.stderr)

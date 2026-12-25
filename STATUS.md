@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 264 passed, 0 failed (2026-12-25, with the job manager) |
+| `cargo test --workspace` | 268 passed, 0 failed (2026-12-25, with the job manager and setrmt) |
 | `npm test` (frontend unit tests) | 61 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 11 steps passed (2026-12-25; one of them a silicon calculation in the real engine) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -283,6 +283,22 @@ without symmetry, 7 in which the original fails.
     WIEN2k lattice type yet); one job at a time; cancel ends the process and nothing can be continued; no
     resource figures per job; the LDA and PBEsol paths were validated program by program (lapw0), not as whole
     cycles against WIEN2k; the desktop program was not started with a job (only the server was).
+- **Sphere radii** (`wienx setrmt CASE [-r %] [-orig] [-a ...]`, `wienx-init::radii`): the script
+  `setrmt_lapw`, which reads the output of `nn` by columns, shares every bond out between its two atoms and
+  gives all atoms of an element the smallest radius found.
+  - Against `setrmt_lapw` (`validation/compare_setrmt.py`; the 162 structures of the init comparison, each
+    with no option, `-r 3`, `-orig` and `-a`): **647 of 647 calls identical** (`case.struct_setrmt` byte for
+    byte, 23,631 lines; the printed table; the `nn` output of the run inside).
+  - As the first step of a calculation (`wienx calculate -setrmt`, setting `set_radii` of the API, choice
+    "Sphere radii" in the dialog): the chain of radii and initialisation against `setrmt_lapw`, then
+    `init_lapw -b` (`SETRMT=1 validation/compare_init.py`): **139 of 162 cases identical in all files**
+    (18,652,331 lines), 19 stopped by both, 4 with the recorded defects of the original `symmetry`, none
+    different otherwise.
+  - **Struct file from a structure of the application** (`wienx-structure::wien2k::write_struct`, `wienx
+    struct expand`): the cell as given, lattice `P` or `H`, each atom on its own, meshes as `cif2struct`
+    chooses them. Tested by reading the file back. **Not offered in the interface** (DECISIONS D-029):
+    silicon written this way runs with one symmetry operation, about 90 s per iteration instead of one
+    second. What is missing is the step of `sgroup`.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -294,5 +310,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-A struct file from the structure of a project (lattice type, equivalent atoms, sphere radii), so that a calculation starts from the project; restart of interrupted jobs; the six materials of the roadmap
+`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; restart of interrupted jobs; the six materials of the roadmap
 (Fe needs spin polarization); `lapw1` with k-points in parallel.

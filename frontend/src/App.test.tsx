@@ -183,13 +183,14 @@ describe("calculations", () => {
     fireEvent.change(within(dialog).getByLabelText("Energy convergence (Ry)"), { target: { value: "0.00001" } });
     fireEvent.change(within(dialog).getByLabelText("k-points in the whole Brillouin zone"), { target: { value: "200" } });
     fireEvent.change(within(dialog).getByLabelText("Exchange-correlation functional"), { target: { value: "LDA" } });
+    fireEvent.change(within(dialog).getByLabelText("Sphere radii"), { target: { value: "set" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
       project_id: "p1",
       name: "si",
       struct_file: "struct text\n",
-      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40 },
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true },
     });
 
     // The page of the new job says what the engine is doing and invents no numbers.

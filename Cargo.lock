@@ -4892,6 +4892,7 @@ dependencies = [
  "wienx-mixing",
  "wienx-potential",
  "wienx-scf",
+ "wienx-structure",
  "wienx-symmetry",
 ]
 

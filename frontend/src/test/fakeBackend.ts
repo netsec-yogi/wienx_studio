@@ -100,6 +100,7 @@ export const JOB: JobDetail = {
     finished_at: "2026-02-02T09:00:31Z",
     init_options: ["-prec", "1", "-vxc", "PBE"],
     scf_options: ["-ec", "0.0001", "-i", "40"],
+    set_radii: false,
     threads: null,
     pid: null,
     exit_code: 0,

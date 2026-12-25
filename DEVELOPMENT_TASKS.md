@@ -51,6 +51,8 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | `mixer`: changing lists of plane waves and harmonics, semicore density, spin | – |
 | Calculations as jobs: `wienx-workflow` (engine commands as a library, `calculate` with a record of events), `wienx-jobs` (directory and process per job, queue, cancel, interruption), job endpoints of the API, Job Manager in the interface | done: Si run from the browser through the real engine in the end-to-end test (7 iterations, −1159.95529945 Ry) |
 | Struct file from the structure of a project (lattice type, equivalent atoms, sphere radii as `setrmt_lapw`), so that a calculation starts from the project itself | – |
+| Sphere radii: `wienx setrmt` (`setrmt_lapw`), as an option of a calculation in engine, API and interface; struct-file writer for a structure of the application (`write_struct`, `wienx struct expand`) | done: 647 of 647 calls identical to `setrmt_lapw`; writer tested by reading back, not offered in the interface (D-029) |
+| `sgroup`: primitive cell, lattice type and equivalent atoms of any structure, validated against the original; then calculations from the structure of a project | – |
 | Jobs: restart of an interrupted calculation, graceful stop, resource use per job, several jobs with shared-out threads | – |
 | SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel, spin | – |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |

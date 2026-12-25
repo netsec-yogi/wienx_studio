@@ -51,10 +51,12 @@ fn gap(case: &str) -> Option<String> {
     words.get(at.checked_sub(1)?).map(|w| (*w).to_string())
 }
 
-/// `wienx calculate CASE [-events FILE] [-init OPTIONS...] [-scf OPTIONS...]`: `wienx init` with its options,
-/// then `wienx scf` with its options, in the current directory.
+/// `wienx calculate CASE [-events FILE] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]`: with `-setrmt` first the
+/// sphere radii as `wienx setrmt` chooses them (the file given is kept as `CASE.struct_given`), then
+/// `wienx init` with its options, then `wienx scf` with its options, in the current directory.
 pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut events = None;
+    let mut set_radii = false;
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     let mut target = 0;
     let mut words = options.iter();
@@ -67,6 +69,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                         .ok_or_else(|| Error::Invalid("-events needs a file name".into()))?,
                 );
             }
+            ("-setrmt", 0) => set_radii = true,
             ("-init", 0) => target = 1,
             ("-scf", 0 | 1) => target = 2,
             (other, 0) => return Err(Error::Invalid(format!("unknown option {other} of calculate"))),
@@ -75,7 +78,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         }
     }
     let mut record = Record::open(events)?;
-    let outcome = stages(case, &for_init, &for_scf, &mut record);
+    let outcome = stages(case, set_radii, &for_init, &for_scf, &mut record);
     match &outcome {
         Ok(end) => {
             let result = match end {
@@ -91,8 +94,14 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     outcome.map(|end| end == End::Converged)
 }
 
-fn stages(case: &str, for_init: &[&str], for_scf: &[&str], record: &mut Record) -> Result<End> {
+fn stages(case: &str, set_radii: bool, for_init: &[&str], for_scf: &[&str], record: &mut Record) -> Result<End> {
     record.add(json!({ "event": "stage", "stage": "init" }));
+    if set_radii {
+        // as by hand: setrmt_lapw case; cp case.struct_setrmt case.struct
+        programs::setrmt(case, &[])?;
+        std::fs::copy(format!("{case}.struct"), format!("{case}.struct_given"))?;
+        std::fs::copy(format!("{case}.struct_setrmt"), format!("{case}.struct"))?;
+    }
     if !init::init(case, for_init)? {
         return Err(Error::Invalid("the initialisation did not finish".into()));
     }

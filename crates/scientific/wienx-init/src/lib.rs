@@ -12,4 +12,5 @@ pub mod choices;
 pub mod configurations;
 pub mod decimal;
 pub mod edits;
+pub mod radii;
 mod table;

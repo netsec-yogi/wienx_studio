@@ -186,6 +186,18 @@ fn a_running_calculation_is_cancelled_and_the_next_one_starts() {
     let cancelled = f.ok("POST", &format!("/jobs/{slow}/cancel"), Value::Null);
     assert_eq!(cancelled["job"]["state"], "cancelled");
     f.wait(&next, "completed");
+    // sphere radii on request: one more word for the engine
+    let body =
+        json!({ "project_id": project, "name": "radii", "struct_file": silicon(), "settings": { "set_radii": true } });
+    let made = f.ok("POST", "/jobs", body);
+    assert_eq!(made["job"]["set_radii"], true);
+    let id = made["job"]["id"].as_str().unwrap();
+    f.wait(id, "completed");
+    let log = f.ok("GET", &format!("/jobs/{id}/log"), Value::Null);
+    assert_eq!(
+        log["text"].as_str().unwrap().trim(),
+        "engine called with: engine calculate case -events ../events.jsonl -setrmt -init -scf"
+    );
 }
 
 #[test]

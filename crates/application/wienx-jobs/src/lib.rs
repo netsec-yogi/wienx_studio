@@ -97,6 +97,9 @@ pub struct Request {
     pub init_options: Vec<String>,
     /// Options of the cycle, as on the command line of `wienx scf`.
     pub scf_options: Vec<String>,
+    /// Whether the engine sets the sphere radii from the neighbour distances first.
+    #[serde(default)]
+    pub set_radii: bool,
     /// Number of threads of the engine; `None` leaves the choice to it.
     pub threads: Option<u32>,
 }
@@ -124,6 +127,9 @@ pub struct Job {
     pub init_options: Vec<String>,
     /// Options of the cycle.
     pub scf_options: Vec<String>,
+    /// Whether the engine sets the sphere radii first.
+    #[serde(default)]
+    pub set_radii: bool,
     /// Threads given to the engine.
     pub threads: Option<u32>,
     /// Process identifier while running.
@@ -273,7 +279,9 @@ impl Inner {
         let mut command = Command::new(&engine.program);
         command
             .args(&engine.arguments)
-            .args(["calculate", CASE, "-events", "../events.jsonl", "-init"])
+            .args(["calculate", CASE, "-events", "../events.jsonl"])
+            .args(job.set_radii.then_some("-setrmt"))
+            .arg("-init")
             .args(&job.init_options)
             .arg("-scf")
             .args(&job.scf_options)
@@ -504,6 +512,7 @@ impl Manager {
             finished_at: None,
             init_options: request.init_options.clone(),
             scf_options: request.scf_options.clone(),
+            set_radii: request.set_radii,
             threads: request.threads,
             pid: None,
             exit_code: None,

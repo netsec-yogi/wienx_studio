@@ -22,3 +22,4 @@ wienx-init.workspace = true
 wienx-scf.workspace = true
 wienx-density-functional.workspace = true
 serde_json.workspace = true
+wienx-structure.workspace = true

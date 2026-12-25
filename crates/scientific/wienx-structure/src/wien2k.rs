@@ -99,6 +99,114 @@ pub fn read_struct(text: &str) -> Result<Import> {
     })
 }
 
+/// A struct file made from a structure, and what was assumed in making it.
+#[derive(Debug, Clone)]
+pub struct Export {
+    /// Text of the `case.struct` file.
+    pub text: String,
+    /// What the reader should know about the file.
+    pub notes: Vec<String>,
+}
+
+/// First radial mesh point in bohr for a nuclear charge, as `cif2struct` of WIEN2k chooses it.
+fn first_mesh_point(z: u32) -> f64 {
+    match z {
+        0..=18 => 1.0e-4,
+        19..=36 => 5.0e-5,
+        37..=71 => 1.0e-5,
+        _ => 5.0e-6,
+    }
+}
+
+/// Sphere radius written before `setrmt` chooses the radii, in bohr (as `cif2struct`).
+pub const PROVISIONAL_RMT: f64 = 2.0;
+
+/// Write a structure as a `case.struct` file that the initialisation can start from.
+///
+/// The cell is written as it is, with its lengths and angles and every atom as an atom of its own:
+/// lattice type `H` if the cell is hexagonal (a = b, α = β = 90°, γ = 120°), else `P`. No symmetry is
+/// looked for and no smaller cell: that is left to `nn` and `symmetry`, which find the operations of the
+/// cell as given. Radial meshes are those `cif2struct` gives (781 points, first point by nuclear charge),
+/// all sphere radii are [`PROVISIONAL_RMT`] and must be set by `setrmt` before use.
+///
+/// # Errors
+/// If the structure has no atoms, an unknown element, a degenerate cell, or more atoms than the format holds.
+pub fn write_struct(structure: &Structure) -> Result<Export> {
+    let refuse = |message: String| Error::Edit(message);
+    if structure.sites.is_empty() {
+        return Err(refuse(
+            "a structure without atoms cannot be written as a struct file".into(),
+        ));
+    }
+    if structure.sites.len() > 999 {
+        return Err(refuse(format!(
+            "{} atoms: a struct file written atom by atom holds at most 999",
+            structure.sites.len()
+        )));
+    }
+    let volume = structure.lattice.signed_volume();
+    if !volume.is_finite() || volume == 0.0 {
+        return Err(refuse("the cell has no volume".into()));
+    }
+    let cell = crate::CellParameters::of(&structure.lattice);
+    let lengths = [cell.a, cell.b, cell.c].map(|x| x / BOHR_ANGSTROM);
+    let angles = [cell.alpha, cell.beta, cell.gamma];
+    let close = |x: f64, y: f64| (x - y).abs() < 1e-6;
+    let hexagonal =
+        close(cell.a / cell.b, 1.0) && close(cell.alpha, 90.0) && close(cell.beta, 90.0) && close(cell.gamma, 120.0);
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut sites = Vec::with_capacity(structure.sites.len());
+    for (i, site) in structure.sites.iter().enumerate() {
+        let element = elements::by_symbol(&site.element)
+            .ok_or_else(|| refuse(format!("site {} has the unknown element \"{}\"", i + 1, site.element)))?;
+        let count = counts.entry(element.symbol).or_insert(0);
+        *count += 1;
+        sites.push(wienx_crystal::Site {
+            index: -(i as i32 + 1),
+            positions: vec![site.fractional.map(wrap)],
+            isplit: 15,
+            // the symbol alone in the first two columns, then the number: `instgen_lapw` reads the element there
+            name: format!("{:<2}{}", element.symbol, count),
+            mesh_points: 781,
+            r0: first_mesh_point(element.atomic_number),
+            rmt: PROVISIONAL_RMT,
+            z: f64::from(element.atomic_number),
+            local_rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        });
+    }
+    let file = wienx_crystal::Structure {
+        title: structure
+            .name
+            .chars()
+            .filter(|c| c.is_ascii() && !c.is_ascii_control())
+            .take(79)
+            .collect(),
+        lattice: if hexagonal { "H" } else { "P" }.to_string(),
+        space_group: String::new(),
+        mode: "RELA unit=bohr".to_string(),
+        lengths,
+        angles,
+        sites,
+        operations: Vec::new(),
+    };
+    let text = file
+        .to_struct_file()
+        .map_err(|e| refuse(format!("the struct file cannot be written: {e}")))?;
+    let mut notes = vec![
+        format!(
+            "Lattice type {}: the cell is written as it is, {} atoms each as an atom of its own; lengths in bohr (1 bohr = {BOHR_ANGSTROM} Å).",
+            file.lattice,
+            file.sites.len()
+        ),
+        "No symmetry was looked for and no smaller cell: a centred cell is computed as the primitive lattice it is given as, which is correct but takes longer.".to_string(),
+        format!("All sphere radii are {PROVISIONAL_RMT} bohr and must be set from the neighbour distances (setrmt) before the initialisation."),
+    ];
+    if volume < 0.0 {
+        notes.push("The lattice vectors are left-handed; lengths and angles describe the mirror image of the cell, which has the same energy.".to_string());
+    }
+    Ok(Export { text, notes })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +242,88 @@ mod tests {
         let s = read_struct(&reference("gaas")).unwrap().structure;
         assert_eq!(validate(&s).summary.unwrap().formula, "Ga4 As4");
         assert_eq!(symmetry::analyse(&s, 1e-4).unwrap().point_group_order, 24);
+    }
+
+    #[test]
+    fn a_structure_written_as_a_struct_file_reads_back_the_same() {
+        // the conventional cell of silicon from the reference case: 8 atoms
+        let diamond = read_struct(&reference("si")).unwrap().structure;
+        let export = write_struct(&diamond).unwrap();
+        assert!(
+            export
+                .text
+                .lines()
+                .nth(1)
+                .unwrap()
+                .starts_with("P   LATTICE,NONEQUIV.ATOMS:  8"),
+            "{}",
+            export.text
+        );
+        assert!(
+            export
+                .text
+                .contains("Si1        NPT=  781  R0=0.00010000 RMT=    2.0000   Z: 14.0"),
+            "{}",
+            export.text
+        );
+        assert!(export.text.contains("Si8 "));
+        let back = read_struct(&export.text).unwrap().structure;
+        assert_eq!(back.sites.len(), 8);
+        let (old, new) = (
+            crate::CellParameters::of(&diamond.lattice),
+            crate::CellParameters::of(&back.lattice),
+        );
+        assert!(
+            (old.a - new.a).abs() < 1e-6 && (new.alpha - 90.0).abs() < 1e-9,
+            "{old:?} {new:?}"
+        );
+        for (p, q) in diamond.sites.iter().zip(&back.sites) {
+            assert_eq!(p.element, q.element);
+            assert!((0..3).all(|d| (p.fractional[d] - q.fractional[d]).abs() < 1e-8));
+        }
+        // a hexagonal cell keeps its lattice type; names carry the symbol alone in two columns
+        let hexagonal = Structure {
+            name: "BN".into(),
+            lattice: Lattice {
+                vectors: crate::CellParameters {
+                    a: 2.5,
+                    b: 2.5,
+                    c: 6.6,
+                    alpha: 90.0,
+                    beta: 90.0,
+                    gamma: 120.0,
+                }
+                .vectors()
+                .unwrap(),
+            },
+            sites: vec![
+                Site {
+                    label: "B".into(),
+                    element: "B".into(),
+                    fractional: [1.0 / 3.0, 2.0 / 3.0, 0.25],
+                },
+                Site {
+                    label: "N".into(),
+                    element: "N".into(),
+                    fractional: [-1.0 / 3.0, 1.0 / 3.0, 0.25],
+                },
+            ],
+        };
+        let text = write_struct(&hexagonal).unwrap().text;
+        assert!(text.lines().nth(1).unwrap().starts_with("H "), "{text}");
+        assert!(
+            text.contains("\nB 1        NPT=") && text.contains("\nN 1        NPT="),
+            "{text}"
+        );
+        assert!(text.contains("X=0.66666667 Y=0.33333333"), "{text}");
+        assert!(write_struct(&Structure {
+            sites: Vec::new(),
+            ..hexagonal.clone()
+        })
+        .is_err());
+        let mut unknown = hexagonal;
+        unknown.sites[0].element = "Xx".into();
+        assert!(write_struct(&unknown).is_err());
     }
 
     #[test]

@@ -15,6 +15,11 @@ const FUNCTIONALS = [
   { value: "LDA", label: "LDA" },
 ] as const;
 
+const RADII = [
+  { value: "file", label: "As in the struct file" },
+  { value: "set", label: "Set from the neighbour distances (setrmt)" },
+] as const;
+
 const PRECISIONS = [
   { value: "1", label: "1: standard (WIEN2k default)" },
   { value: "0", label: "0: coarse, fast" },
@@ -38,6 +43,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [project, setProject] = useState(first?.id ?? "");
   const [name, setName] = useState("");
   const [file, setFile] = useState<{ name: string; size: number; text: string } | null>(null);
+  const [radii, setRadii] = useState<"file" | "set">("file");
   const [precision, setPrecision] = useState<"0" | "1">("1");
   const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
   const [kpoints, setKpoints] = useState("");
@@ -81,6 +87,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (energyLimit.trim() !== "") settings.energy_limit = energyLimit.trim();
     if (chargeLimit.trim() !== "") settings.charge_limit = chargeLimit.trim();
     if (iterations.trim() !== "") settings.max_iterations = Number(iterations);
+    if (radii === "set") settings.set_radii = true;
     setBusy(true);
     try {
       onSubmitted(await api.submitJob({ project_id: project, name: name.trim(), struct_file: file.text, settings }));
@@ -132,6 +139,13 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         </div>
         <TextField label="Name" value={name} onChange={setName} error={shown(errors.name)} required />
         <div className="grid grid--2">
+          <SelectField
+            label="Sphere radii"
+            value={radii}
+            options={RADII}
+            onChange={setRadii}
+            hint="Setting them gives all atoms of an element the same radius, as setrmt_lapw of WIEN2k does."
+          />
           <SelectField
             label="Precision of the initialisation"
             value={precision}

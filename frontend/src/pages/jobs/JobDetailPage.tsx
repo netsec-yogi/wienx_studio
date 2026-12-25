@@ -286,6 +286,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               { label: "Started", value: job.started_at === null ? "–" : formatDateTime(job.started_at) },
               { label: "Run time", value: formatDuration(data.elapsed_seconds) },
               { label: "Engine options", value: options === "" ? "defaults" : <code>{options}</code> },
+              { label: "Sphere radii", value: job.set_radii ? "set from the neighbour distances (setrmt)" : "as in the struct file" },
               { label: "Threads", value: job.threads === null ? "chosen by the engine (all cores)" : String(job.threads) },
               { label: "Identifier", value: <code>{job.id}</code> },
             ]}

@@ -159,9 +159,11 @@ CalculationSettings   all optional; unknown entries are refused
   energy_limit: string             decimal number in Ry (default "0.0001")
   charge_limit: string             decimal number in electrons (default: the charge is not tested)
   max_iterations: int 1..500       (default 40)
+  set_radii: bool                  set the sphere radii from the neighbour distances first, as setrmt_lapw
+                                   (default false: the radii of the struct file)
 Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted",
        message: string (why it failed or was interrupted), created_at, started_at?, finished_at?,
-       init_options: [string], scf_options: [string] (the options given to the engine),
+       init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int }
 JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend),
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),

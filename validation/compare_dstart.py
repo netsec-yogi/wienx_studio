@@ -16,7 +16,7 @@ import os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(os.path.dirname(here))
-ref = f"{root}/wienx/.reference"; new = f"{root}/wienx/target/release/wienx"
+ref = f"{root}/wienx/.reference"; new = os.environ.get("WIENX_BIN") or f"{root}/wienx/target/release/wienx"
 work = os.path.abspath(sys.argv[1]); os.makedirs(work, exist_ok=True)
 only = sys.argv[2] if len(sys.argv) > 2 else ""
 env = dict(os.environ, WIENROOT=f"{ref}/wienroot", PATH=f"{ref}/wienroot:" + os.environ["PATH"], SCRATCH="./", EDITOR="cat",

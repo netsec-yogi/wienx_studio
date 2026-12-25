@@ -284,6 +284,7 @@ export interface Job {
   finished_at: string | null;
   init_options: string[];
   scf_options: string[];
+  set_radii: boolean;
   threads: number | null;
   pid: number | null;
   exit_code: number | null;
@@ -338,6 +339,7 @@ export interface CalculationSettings {
   energy_limit?: string;
   charge_limit?: string;
   max_iterations?: number;
+  set_radii?: boolean;
 }
 
 export interface NewCalculation {

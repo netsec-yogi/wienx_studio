@@ -117,6 +117,37 @@ pub fn nn(case: &str, options: &[&str]) -> Result<bool> {
     Ok(a.regrouped.is_none())
 }
 
+/// `setrmt_lapw`: sphere radii from the distances to the nearest neighbours, written to `case.struct_setrmt`.
+pub fn setrmt(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_init::radii;
+    let mut flags = Flags(options.to_vec());
+    let wishes = radii::Wishes {
+        reduction: flags.value("-r")?,
+        original_rule: flags.switch("-orig"),
+    };
+    let given: Option<String> = flags.value("-a")?;
+    flags.finish()?;
+    let text = read(case, "struct")?;
+    let new = if let Some(list) = given {
+        let new = radii::assign(&text, &list)?;
+        println!(
+            "file    {case}.struct_setrmt   generated with radii: {} ",
+            list.split(',').map(str::trim).collect::<Vec<_>>().join(" ")
+        );
+        new
+    } else {
+        // as the script: nn with the input `-2 1d-4 20.`
+        nn(case, &["-factor", "2", "-first", "-dlimit", "0.0001", "-dstmax", "20"])?;
+        let chosen = radii::choose(&read(case, "outputnn")?, &wishes);
+        print!("{}", chosen.report);
+        let new = radii::apply(&text, &chosen.radii)?;
+        println!("file    {case}.struct_setrmt   generated  ");
+        new
+    };
+    write(case, "struct_setrmt", &new)?;
+    Ok(true)
+}
+
 /// `symmetry`. Returns false if multiplicities and site symmetries contradict each other.
 pub fn symmetry(case: &str, options: &[&str]) -> Result<bool> {
     Flags(options.to_vec()).finish()?;
