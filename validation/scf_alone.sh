@@ -4,7 +4,8 @@
 # Only the initialisation (init_lapw of WIEN2k) is shared. Both runs mix with PRATT (many iterations), or,
 # with SCHEME=MSR1 in the environment, with the multisecant scheme that init_lapw puts into case.inm.
 # With RESTART=N both first stop after N iterations and are then started again in the same directory: the way
-# a calculation is continued (the history of the mixer starts anew, the record goes on).
+# a calculation is continued (the history of the mixer starts anew, the record goes on). With KEEP=1 as well
+# the second start keeps the history of the mixer (-NI): the way a calculation stopped by .stop is continued.
 # usage: scf_alone.sh FILE.struct WORKDIR [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
 #
 # The unchanged programs of WIEN2k differ from WienX in last digits (DECISIONS D-017, D-021, D-022, D-025), so
@@ -24,11 +25,11 @@ for kind in original wienx; do
     ( cd "$d"; export WIENROOT=$ref PATH=$ref:$PATH
       # a run that ends early and is started again, as a user continues it (the second start removes the
       # history of the mixer, after waiting 60 s for an answer)
-      if [ -n "$RESTART" ]; then run_lapw -ec 0.000001 -cc 0.00001 -i "$RESTART" -NI > first.log 2>&1 || true; keep=; else keep=-NI; fi
+      if [ -n "$RESTART" ]; then run_lapw -ec 0.000001 -cc 0.00001 -i "$RESTART" -NI > first.log 2>&1 || true; keep=${KEEP:+-NI}; else keep=-NI; fi
       run_lapw -ec 0.000001 -cc 0.00001 -i 200 $keep > run.log 2>&1 || echo "run_lapw ended with an error: $(tail -2 run.log | tr '\n' ' ')" )
   else
     ( cd "$d"; if [ -n "$RESTART" ]; then "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i "$RESTART" > first.log 2>&1 || true; fi
-      "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i 200 > run.log 2>&1 || echo "wienx scf did not converge: $(tail -1 run.log)" )
+      "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i 200 ${RESTART:+${KEEP:+-NI}} > run.log 2>&1 || echo "wienx scf did not converge: $(tail -1 run.log)" )
   fi
   echo "$kind: $(grep -c ':ITE' "$d/$n.scf") iterations in $(( $(date +%s) - start )) s, $(grep ':ENE' "$d/$n.scf" | tail -1), $(grep ':FER' "$d/$n.scf" | tail -1)"
 done

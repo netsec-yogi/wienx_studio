@@ -133,8 +133,8 @@ It never refuses a structure merely because the result has validation errors: th
 ## Calculations (jobs)
 
 A job is one calculation: initialisation and self-consistent cycle from a WIEN2k struct file, run by the
-engine in a process and a directory of its own (`<data>/jobs/<id>/`; see ARCHITECTURE.md). One job runs at a
-time; the others wait in the order of submission. Jobs do not outlive the application: when it ends, running
+engine in a process and a directory of its own (`<data>/jobs/<id>/`; see ARCHITECTURE.md). As many jobs run at the
+same time as the setting `concurrent_jobs` says (default one); the others wait in the order of submission. Jobs do not outlive the application: when it ends, running
 and queued jobs become `interrupted`.
 
 | Method | Path | Request body | Answer |
@@ -144,6 +144,7 @@ and queued jobs become `interrupted`.
 | POST | `/jobs` | `NewCalculation` | `JobSummary` (201); 404 unknown project; 422 `invalid_structure` if the text is not a struct file or the structure of the project cannot be written as one; 422 `no_structure` if no struct file is given and the project has no structure; 400 for settings out of range; 503 `unavailable` if the installation has no engine |
 | GET | `/jobs/{id}` | – | `JobDetail` |
 | POST | `/jobs/{id}/cancel` | – | `JobSummary`; a queued job leaves the queue, the process of a running one is ended, its files stay; 400 if the job has ended |
+| POST | `/jobs/{id}/stop` | – | `JobSummary`. A running job is asked to end after the iteration it is in (the file `.stop` of WIEN2k): it stays `running` with `stop_requested: true` until the engine has ended by itself, then is `completed` with the result `stopped` and can be continued without loss. A job still in its initialisation stops after its first iteration. A queued job leaves the queue (`cancelled`); 400 if the job has ended |
 | POST | `/jobs/{id}/continue` | – | `JobSummary` of the job, queued again with `continued` raised by one. Allowed where `can_continue` is true: the job was cancelled, interrupted, failed, or completed without converging. The engine goes on as described below; 400 if the job is queued, running or converged; 503 `unavailable` without an engine |
 | DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
 | GET | `/jobs/{id}/log` | – | `{ text: string }`: the end of the engine's output, at most 256 KiB |
@@ -179,7 +180,8 @@ Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed
        init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
        find_symmetry: bool, symmetry_tolerance?: string, from_structure: bool (started from the structure of the project),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int,
-       continued: int (how many times it was continued) }
+       continued: int (how many times it was continued),
+       stop_requested: bool (asked to end after its iteration; only while it runs) }
 JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend;
               of a continued job: since it was continued),
               can_continue: bool (it ended before its time or without converging, and can go on),
@@ -207,4 +209,12 @@ on. The record gets `{ event: "continued", iterations_before: int, initialisatio
 and `stage`, `program`, `result` and `end` describe the run that goes on. Settings cannot be changed when a
 job is continued.
 
-Not available yet: pause, more than one job at a time, results beyond the files of the calculation.
+The history of the mixer is kept (`mixer_history: "kept"` in the `continued` event, else `"new"`) if the run
+before had ended by itself after a whole iteration: asked to stop, or out of iterations.
+
+How many jobs run at the same time is the setting `concurrent_jobs` (1 to 64, default 1). A change applies at
+once: a larger number starts waiting jobs, a smaller one lets running jobs end. The threads of a job are fixed
+when it is submitted: with one job at a time the setting `thread_budget` (none: the choice of the engine),
+with several `thread_budget` (none: the logical cores) divided by `concurrent_jobs`, at least 1.
+
+Not available yet: pause, priorities, resource figures per job, results beyond the files of the calculation.

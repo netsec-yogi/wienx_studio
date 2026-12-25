@@ -167,9 +167,18 @@ pub struct App {
     verification: Mutex<Option<Verification>>,
 }
 
-/// Calculations that run at the same time. One: a calculation uses all the threads it is given, and the
-/// resources of a single machine are not shared out between jobs yet.
-pub const CONCURRENT_JOBS: usize = 1;
+/// The threads of one calculation: the budget of the settings (else the logical cores of the machine)
+/// shared out evenly between the calculations that may run at the same time, at least one. With one
+/// calculation at a time and no budget the choice is left to the engine (`None`).
+fn threads_per_job(settings: &Settings, cores: usize) -> Option<u32> {
+    if settings.concurrent_jobs <= 1 {
+        return settings.thread_budget;
+    }
+    let all = settings
+        .thread_budget
+        .unwrap_or(u32::try_from(cores).unwrap_or(u32::MAX));
+    Some((all / settings.concurrent_jobs).max(1))
+}
 
 impl App {
     /// Open the application on a data directory, creating it if needed.
@@ -187,7 +196,8 @@ impl App {
     /// If the directory, its database or its jobs cannot be used.
     pub fn open_with_engine(home: &Path, engine: Option<Engine>) -> wienx_project::Result<Self> {
         let store = Store::open(home)?;
-        let jobs = wienx_jobs::Manager::open(&home.join("jobs"), engine, CONCURRENT_JOBS).map_err(|e| match e {
+        let concurrent = store.settings()?.concurrent_jobs as usize;
+        let jobs = wienx_jobs::Manager::open(&home.join("jobs"), engine, concurrent).map_err(|e| match e {
             wienx_jobs::Error::Io { what, source } => wienx_project::Error::Io { path: what, source },
             other => wienx_project::Error::Invalid(other.to_string()),
         })?;
@@ -260,6 +270,7 @@ impl App {
             ("PUT", ["settings"]) => {
                 let settings: Settings = parse(body, "Settings object")?;
                 self.store.save_settings(&settings)?;
+                self.jobs.set_limit(settings.concurrent_jobs as usize);
                 ok(&settings)
             }
             ("GET", ["projects"]) => {
@@ -459,7 +470,8 @@ impl App {
                         (export.text, true)
                     }
                 };
-                let threads = self.store.settings()?.thread_budget;
+                let cores = std::thread::available_parallelism().map_or(1, usize::from);
+                let threads = threads_per_job(&self.store.settings()?, cores);
                 let request = jobs::request(new, struct_file, from_structure, threads).map_err(Failure::bad)?;
                 let job = self.jobs.submit(&request)?;
                 tracing::info!(id = %job.id, project = %job.project_id, "calculation submitted");
@@ -475,6 +487,11 @@ impl App {
             ("POST", ["jobs", id, "cancel"]) => {
                 let job = self.jobs.cancel(id)?;
                 tracing::info!(id, "calculation cancelled");
+                ok(&jobs::summary(&job, &self.jobs.progress(id)?))
+            }
+            ("POST", ["jobs", id, "stop"]) => {
+                let job = self.jobs.stop(id)?;
+                tracing::info!(id, "calculation asked to stop after its iteration");
                 ok(&jobs::summary(&job, &self.jobs.progress(id)?))
             }
             ("POST", ["jobs", id, "continue"]) => {
@@ -555,5 +572,26 @@ impl App {
             "usage": self.monitor.usage(),
             "measured_at": wienx_project::now(),
         }))
+    }
+}
+
+#[cfg(test)]
+mod thread_tests {
+    use super::*;
+
+    #[test]
+    fn threads_are_shared_out_between_the_calculations_that_may_run() {
+        let with = |concurrent_jobs, thread_budget| Settings {
+            concurrent_jobs,
+            thread_budget,
+            ..Settings::default()
+        };
+        // one at a time: the budget as it is, or the choice of the engine
+        assert_eq!(threads_per_job(&with(1, None), 16), None);
+        assert_eq!(threads_per_job(&with(1, Some(6)), 16), Some(6));
+        // several: an even share of the budget, else of the cores, never less than one
+        assert_eq!(threads_per_job(&with(2, None), 16), Some(8));
+        assert_eq!(threads_per_job(&with(3, Some(8)), 16), Some(2));
+        assert_eq!(threads_per_job(&with(8, Some(4)), 16), Some(1));
     }
 }

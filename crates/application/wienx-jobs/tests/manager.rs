@@ -26,6 +26,13 @@ echo '{"event":"stage","stage":"scf"}' >> "$events"
 echo '{"event":"cycle","number":1,"left":2}' >> "$events"
 echo '{"event":"program","name":"lapw0","state":"started"}' >> "$events"
 case "$what" in slow) sleep 30;; esac
+case "$what" in patient)
+  n=0; while [ ! -e .stop ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
+  test -e .stop || exit 4
+  rm .stop
+  echo '{"event":"iteration","number":1,"energy":"-1.5","distance":"0.1"}' >> "$events"
+  echo '{"event":"end","result":"stopped","energy":"-1.5"}' >> "$events"; exit 1;;
+esac
 echo '{"event":"program","name":"lapw0","state":"finished","seconds":0.1}' >> "$events"
 echo '{"event":"iteration","number":1,"energy":"-1.5","distance":"0.1"}' >> "$events"
 echo '{"event":"iteration","number":2,"energy":"-1.6","distance":"0.01"}' >> "$events"
@@ -333,4 +340,60 @@ fn a_job_interrupted_by_the_end_of_the_application_is_continued_by_the_next() {
     let done = manager.get(&id).unwrap();
     assert_eq!((done.state, done.continued), (State::Completed, 1));
     assert!(done.message.is_empty());
+}
+
+#[test]
+fn a_running_job_is_asked_to_stop_and_ends_by_itself() {
+    let fixture = Fixture::new("stop");
+    let manager = fixture.manager(1);
+    let job = manager.submit(&request("a", "patient")).unwrap();
+    let waiting = manager.submit(&request("b", "ok")).unwrap();
+    wait(&manager, &job.id, |s| s == State::Running);
+    let asked = manager.stop(&job.id).unwrap();
+    assert!(asked.stop_requested && asked.state == State::Running);
+    // the engine ends by itself: completed, not converged, and it can go on
+    assert_eq!(wait(&manager, &job.id, State::is_final), State::Completed);
+    let ended = manager.get(&job.id).unwrap();
+    assert_eq!((ended.exit_code, ended.stop_requested), (Some(1), false));
+    assert!(ended.can_continue());
+    assert_eq!(manager.progress(&job.id).unwrap().end.unwrap()["result"], "stopped");
+    assert!(manager.stop(&job.id).is_err(), "nothing to stop any more");
+    // a queued job that is asked to stop leaves the queue
+    let slow = manager.submit(&request("c", "slow")).unwrap();
+    let queued = manager.submit(&request("d", "ok")).unwrap();
+    wait(&manager, &waiting.id, State::is_final);
+    wait(&manager, &slow.id, |s| s == State::Running);
+    assert_eq!(manager.stop(&queued.id).unwrap().state, State::Cancelled);
+    // a request that the engine never read does not stop the continued job
+    manager.stop(&slow.id).unwrap();
+    manager.cancel(&slow.id).unwrap();
+    assert!(manager.case_dir(&slow.id).unwrap().join(".stop").exists());
+    manager.continue_job(&slow.id).unwrap();
+    assert_eq!(wait(&manager, &slow.id, State::is_final), State::Completed);
+    assert!(!manager.case_dir(&slow.id).unwrap().join(".stop").exists());
+}
+
+#[test]
+fn several_jobs_run_at_the_same_time_when_the_limit_allows() {
+    let fixture = Fixture::new("several");
+    let manager = fixture.manager(2);
+    let ids: Vec<String> = (0..3)
+        .map(|i| manager.submit(&request(&format!("j{i}"), "slow")).unwrap().id)
+        .collect();
+    wait(&manager, &ids[0], |s| s == State::Running);
+    wait(&manager, &ids[1], |s| s == State::Running);
+    assert_eq!(manager.get(&ids[2]).unwrap().state, State::Queued);
+    // a larger limit starts the waiting job at once
+    manager.set_limit(3);
+    assert_eq!(manager.limit(), 3);
+    wait(&manager, &ids[2], |s| s == State::Running);
+    // a smaller one leaves running jobs alone and holds back new ones
+    manager.set_limit(1);
+    let late = manager.submit(&request("late", "ok")).unwrap();
+    manager.cancel(&ids[0]).unwrap();
+    manager.cancel(&ids[1]).unwrap();
+    assert_eq!(manager.get(&ids[2]).unwrap().state, State::Running);
+    assert_eq!(manager.get(&late.id).unwrap().state, State::Queued);
+    manager.cancel(&ids[2]).unwrap();
+    assert_eq!(wait(&manager, &late.id, State::is_final), State::Completed);
 }

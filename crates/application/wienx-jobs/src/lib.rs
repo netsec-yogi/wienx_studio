@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -158,6 +158,9 @@ pub struct Job {
     /// How many times the job was continued after it had ended before its time.
     #[serde(default)]
     pub continued: u32,
+    /// Whether the user asked the running job to end after the iteration it is in.
+    #[serde(default)]
+    pub stop_requested: bool,
 }
 
 impl Job {
@@ -228,7 +231,7 @@ struct Table {
 struct Inner {
     root: PathBuf,
     engine: Option<Engine>,
-    limit: usize,
+    limit: AtomicUsize,
     table: Mutex<Table>,
     closing: AtomicBool,
 }
@@ -241,6 +244,8 @@ pub struct Manager {
 
 /// Name of the calculation inside its directory: the files are `case.struct`, `case.scf` and so on.
 pub const CASE: &str = "case";
+/// The file that asks the cycle to end after the running iteration, as in WIEN2k.
+const STOP: &str = ".stop";
 
 impl Inner {
     fn table(&self) -> MutexGuard<'_, Table> {
@@ -268,6 +273,7 @@ impl Inner {
             job.message = message.to_string();
             job.pid = None;
             job.exit_code = exit_code;
+            job.stop_requested = false;
             job.finished_at = Some(now());
             let _ = self.save(job);
         }
@@ -276,7 +282,7 @@ impl Inner {
     /// Start queued jobs, oldest first, while places are free.
     fn schedule(self: &Arc<Self>) {
         let mut table = self.table();
-        while table.children.len() < self.limit && !self.closing.load(Ordering::SeqCst) {
+        while table.children.len() < self.limit.load(Ordering::SeqCst) && !self.closing.load(Ordering::SeqCst) {
             let next = table
                 .jobs
                 .values()
@@ -307,6 +313,8 @@ impl Inner {
             .as_ref()
             .ok_or_else(|| Error::Invalid("no engine is configured".into()))?;
         let dir = self.dir(&job.id);
+        // a request to stop that an earlier run did not come to read is not meant for this one
+        let _ = std::fs::remove_file(dir.join("case").join(STOP));
         // a job that is continued keeps the log of its earlier runs
         let log = std::fs::OpenOptions::new()
             .create(true)
@@ -490,7 +498,7 @@ impl Manager {
         let inner = Arc::new(Inner {
             root: root.to_path_buf(),
             engine,
-            limit: limit.max(1),
+            limit: AtomicUsize::new(limit.max(1)),
             table: Mutex::new(Table::default()),
             closing: AtomicBool::new(false),
         });
@@ -571,6 +579,7 @@ impl Manager {
             pid: None,
             exit_code: None,
             continued: 0,
+            stop_requested: false,
         };
         let case = self.inner.dir(&job.id).join("case");
         std::fs::create_dir_all(&case).map_err(io(format!("creating {}", case.display())))?;
@@ -689,6 +698,49 @@ impl Manager {
             std::thread::sleep(Duration::from_millis(50));
         }
         self.get(id)
+    }
+
+    /// Ask a running job to end after the iteration it is in, as the file `.stop` does for `run_lapw`: the
+    /// engine finishes the iteration, with the density mixed and all files complete, and ends with the result
+    /// `stopped`. A job that is still in its initialisation stops after its first iteration. A queued job
+    /// leaves the queue, as with [`Manager::cancel`].
+    ///
+    /// # Errors
+    /// If there is no such job, it has ended already, or the request cannot be written.
+    pub fn stop(&self, id: &str) -> Result<Job> {
+        let mut table = self.inner.table();
+        let state = table
+            .jobs
+            .get(id)
+            .map(|j| j.state)
+            .ok_or_else(|| Error::NotFound(id.to_string()))?;
+        match state {
+            State::Queued => self.inner.settle(&mut table, id, State::Cancelled, "", None),
+            State::Running => {
+                let file = self.inner.dir(id).join("case").join(STOP);
+                std::fs::write(&file, "").map_err(io(format!("writing {}", file.display())))?;
+                if let Some(job) = table.jobs.get_mut(id) {
+                    job.stop_requested = true;
+                    let _ = self.inner.save(job);
+                }
+            }
+            _ => return Err(Error::Invalid("the job has ended already".into())),
+        }
+        drop(table);
+        self.get(id)
+    }
+
+    /// How many jobs run at the same time from now on (at least one). Jobs that run are not touched: a
+    /// smaller number takes effect as they end, a larger one starts waiting jobs at once.
+    pub fn set_limit(&self, limit: usize) {
+        self.inner.limit.store(limit.max(1), Ordering::SeqCst);
+        self.inner.schedule();
+    }
+
+    /// How many jobs run at the same time.
+    #[must_use]
+    pub fn limit(&self) -> usize {
+        self.inner.limit.load(Ordering::SeqCst)
     }
 
     /// Put a job that ended before its time back in the queue. Its engine is started with `-continue`: an

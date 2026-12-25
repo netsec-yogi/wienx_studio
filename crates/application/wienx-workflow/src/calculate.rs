@@ -102,6 +102,10 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         Earlier {
             iterations: before.lines().filter(|l| l.contains(r#""event":"iteration""#)).count() as u32,
             reached_cycle: before.lines().any(|l| l.contains(r#""stage":"scf""#)),
+            ended_by_itself: before.lines().rfind(|l| !l.trim().is_empty()).is_some_and(|l| {
+                l.contains(r#""event":"end""#)
+                    && (l.contains(r#""result":"stopped""#) || l.contains(r#""result":"not_converged""#))
+            }),
         }
     } else {
         Earlier::default()
@@ -135,6 +139,9 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
 struct Earlier {
     iterations: u32,
     reached_cycle: bool,
+    /// The cycle ended after a whole iteration (asked to stop, or out of iterations): the history of the
+    /// mixer is complete and is kept, as `run_lapw -NI` keeps it.
+    ended_by_itself: bool,
 }
 
 /// The file that says that the initialisation has finished, in the directory of the case.
@@ -154,7 +161,9 @@ fn stages(
     let (given, structure) = (format!("{case}.struct_given"), format!("{case}.struct"));
     let done = earlier.is_some_and(|e| e.reached_cycle || initialised(case).exists());
     if let Some(e) = earlier {
-        record.add(json!({ "event": "continued", "iterations_before": e.iterations, "initialisation": if done { "kept" } else { "repeated" } }));
+        record.add(json!({ "event": "continued", "iterations_before": e.iterations,
+            "initialisation": if done { "kept" } else { "repeated" },
+            "mixer_history": if done && e.ended_by_itself { "kept" } else { "new" } }));
     }
     if !done {
         record.add(json!({ "event": "stage", "stage": "init" }));
@@ -189,7 +198,11 @@ fn stages(
         })),
     }
     };
-    Ok(programs::scf_reporting(case, for_scf, &mut report)?.end)
+    let mut for_scf = for_scf.to_vec();
+    if done && earlier.is_some_and(|e| e.ended_by_itself) && !for_scf.contains(&"-NI") {
+        for_scf.push("-NI");
+    }
+    Ok(programs::scf_reporting(case, &for_scf, &mut report)?.end)
 }
 
 /// Everything before the cycle: symmetry and sphere radii if asked for, and the initialisation.

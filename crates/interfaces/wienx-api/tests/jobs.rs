@@ -13,6 +13,12 @@ echo "engine called with: $*"
 echo '{"event":"stage","stage":"init"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
 echo '{"event":"cycle","number":1,"left":40}' >> "$events"
+case "$*" in *"-i 9"*)
+  n=0; while [ ! -e .stop ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
+  rm -f .stop
+  echo '{"event":"iteration","number":1,"energy":"-10.5","distance":"0.1","energy_converged":false,"charge_converged":null}' >> "$events"
+  echo '{"event":"end","result":"stopped","energy":"-10.5"}' >> "$events"; exit 1;;
+esac
 case "$*" in *" -continue "*) echo '{"event":"continued","iterations_before":0,"initialisation":"kept"}' >> "$events";; *"-i 7"*) sleep 30;; esac
 echo '{"event":"iteration","number":1,"energy":"-10.5","distance":"0.1","energy_converged":false,"charge_converged":null}' >> "$events"
 echo '{"event":"iteration","number":2,"energy":"-10.6","distance":"0.01","energy_converged":true,"charge_converged":null}' >> "$events"
@@ -363,4 +369,73 @@ fn requests_that_cannot_run_are_refused() {
         (503, "unavailable")
     );
     assert_eq!(bare.ok("GET", "/jobs", Value::Null), json!([]));
+}
+
+#[test]
+fn a_calculation_is_stopped_after_its_iteration_and_several_run_at_the_same_time() {
+    let f = Fixture::new("stop", true);
+    let project = f.project();
+    let submit = |name: &str, iterations: u32| {
+        let body = json!({ "project_id": project, "name": name, "struct_file": silicon(), "settings": { "max_iterations": iterations } });
+        f.ok("POST", "/jobs", body)
+    };
+    // two at the same time: the second does not wait, and the threads are shared out
+    let mut settings = f.ok("GET", "/settings", Value::Null);
+    assert_eq!(settings["concurrent_jobs"], 1);
+    settings["concurrent_jobs"] = json!(2);
+    settings["thread_budget"] = json!(6);
+    f.ok("PUT", "/settings", settings.clone());
+    let first = submit("first", 9);
+    let second = submit("second", 9);
+    assert_eq!(
+        (&first["job"]["threads"], &second["job"]["threads"]),
+        (&json!(3), &json!(3))
+    );
+    let (first, second) = (
+        first["job"]["id"].as_str().unwrap(),
+        second["job"]["id"].as_str().unwrap(),
+    );
+    f.wait(first, "running");
+    f.wait(second, "running");
+    let third = submit("third", 9);
+    let third = third["job"]["id"].as_str().unwrap();
+    assert_eq!(
+        f.ok("GET", &format!("/jobs/{third}"), Value::Null)["job"]["state"],
+        "queued"
+    );
+    // asked to stop: it stays running until the engine has ended by itself, then it can be continued
+    let asked = f.ok("POST", &format!("/jobs/{first}/stop"), Value::Null);
+    assert_eq!(
+        (&asked["job"]["state"], &asked["job"]["stop_requested"]),
+        (&json!("running"), &json!(true))
+    );
+    let ended = f.wait(first, "completed");
+    assert_eq!(
+        (&ended["result"], &ended["can_continue"], &ended["iterations"]),
+        (&json!("stopped"), &json!(true), &json!(1))
+    );
+    assert_eq!(ended["job"]["stop_requested"], false);
+    assert_eq!(f.call("POST", &format!("/jobs/{first}/stop"), Value::Null).0, 400);
+    assert_eq!(f.call("POST", "/jobs/nothing/stop", Value::Null).0, 404);
+    // its place goes to the one that waited; one at a time again holds back nothing that runs
+    f.wait(third, "running");
+    settings["concurrent_jobs"] = json!(1);
+    f.ok("PUT", "/settings", settings.clone());
+    assert_eq!(
+        f.ok("GET", &format!("/jobs/{second}"), Value::Null)["job"]["state"],
+        "running"
+    );
+    // a queued job that is asked to stop leaves the queue
+    let fourth = submit("fourth", 9);
+    let fourth = fourth["job"]["id"].as_str().unwrap();
+    assert_eq!(
+        f.ok("POST", &format!("/jobs/{fourth}/stop"), Value::Null)["job"]["state"],
+        "cancelled"
+    );
+    for id in [second, third] {
+        f.ok("POST", &format!("/jobs/{id}/stop"), Value::Null);
+        f.wait(id, "completed");
+    }
+    settings["concurrent_jobs"] = json!(0);
+    assert_eq!(f.call("PUT", "/settings", settings).0, 400);
 }

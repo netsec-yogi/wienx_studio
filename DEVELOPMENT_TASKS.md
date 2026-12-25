@@ -58,7 +58,8 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Structures with rounded positions (1/3 as 0.3333): positions and cell made exact for the group found (`wienx sgroup -tol T -exact`, `wienx calculate -exact T`, setting `symmetry_tolerance`, two choices in the dialog; not a WIEN2k step, D-034) | done: 4452 spoiled structures with known exact form (`validation/validate_exact.py`): 4222 recovered, 77 as a subgroup, 153 refused, none wrong |
 | Rounded positions: try a ladder of tolerances and report which one gives the highest symmetry that passes the checks; exact positions for structures refused today | – |
 | Jobs: a calculation that ended before its time is continued (`wienx calculate -continue`, `POST /jobs/{id}/continue`, button on the page of the job; D-035) | done: as `run_lapw` started again on Si and GaAs, and the uninterrupted energy after kills at nine moments (`validate_continue.py`) |
-| Jobs: graceful stop (end after the running iteration), resource use per job, several jobs with shared-out threads, continuing with changed settings | – |
+| Jobs: stop after the running iteration (`.stop`, `POST /jobs/{id}/stop`), continued with the history of the mixer; several jobs at the same time with shared-out threads (setting `concurrent_jobs`); D-036 | done: as `run_lapw -NI` on Si and GaAs; a stopped and continued calculation takes the iterations of the uninterrupted one |
+| Jobs: resource use per job (memory, CPU time), check that jobs fit into the memory, priorities, continuing with changed settings | – |
 | SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel, spin | – |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |

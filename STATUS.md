@@ -24,9 +24,9 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 290 passed, 0 failed (2026-12-25, with continuing of calculations) |
+| `cargo test --workspace` | 294 passed, 0 failed (2026-12-25, with stop after the iteration and several jobs at a time) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
-| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 13 steps passed (2026-12-25; three of them silicon calculations in the real engine, one cancelled and continued; one from a struct file and one from the structure of a project) |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 14 steps passed (2026-12-25; five silicon calculations in the real engine, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
@@ -290,7 +290,7 @@ without symmetry, 7 in which the original fails.
     browser: the engine computes the face-centred cell with one atom, 7 iterations, −1159.95500608 Ry, equal
     to the command line. A structure that `sgroup` refuses ends the job with its message.
   - **Limits:** `sgroup` needs positions and cell parameters exact to 0.00001 as in WIEN2k, unless the
-    choice for rounded positions is taken (see the paragraph on `sgroup`); one job at a time; cancel ends the process at once (it can be continued, see below); no
+    choice for rounded positions is taken (see the paragraph on `sgroup`); one job at a time unless the settings say more (see below); no
     resource figures per job; the LDA and PBEsol paths were validated program by program (lapw0), not as whole
     cycles against WIEN2k; the desktop program was not started with a job (only the server was).
 - **Continuing a calculation** (`wienx calculate … -continue`, `POST /jobs/{id}/continue`, button "Continue"
@@ -312,11 +312,35 @@ without symmetry, 7 in which the original fails.
     End-to-end step 12 cancels a running silicon job and continues it with the button: converged, one
     initialisation, iterations numbered on, the energy of the uninterrupted job.
     Job manager and API with a stand-in engine (2 + 1 tests), interface with a test backend (1 test).
-  - **Limits:** a stop costs iterations, because the mixer starts anew (Si: 9 uninterrupted, up to 11 with
+  - **Limits:** a kill or cancel costs iterations, because the mixer starts anew (Si: 9 uninterrupted, up to 11 with
     stops); the settings of a continued job cannot be changed; a job that fails for a reason that is still
     there fails again; the run time shown is that since the job was continued; a process killed in the
     instant in which a block is appended to `case.scf` can leave half a block there (not seen in the tests,
-    not excluded); no pause and no graceful stop (cancel kills).
+    not excluded); no pause within an iteration.
+- **Stop after the iteration, and several calculations at a time** (`POST /jobs/{id}/stop`, button "Stop
+  after this iteration"; setting "Calculations at the same time"; D-036):
+  - A running job is asked to stop with the file `.stop`, as `run_lapw` is: the cycle (which already
+    honoured it) ends after the iteration it is in with the result `stopped`. Continued, such a job keeps the
+    history of the mixer (`-NI`), as does one that ran out of iterations; a job that was killed or cancelled
+    does not, because its history may be half written.
+  - The job manager runs as many jobs at once as the setting says (1 to 64, default 1); a change applies at
+    once and never touches a running job. Threads are shared out when a job is submitted: budget (else
+    logical cores) divided by the number of jobs, at least 1.
+  - **Checked:** against WIEN2k (`KEEP=1 RESTART=3 SCHEME=MSR1 validation/scf_alone.sh`: 3 iterations, then
+    started again with `-NI`): Si 11 iterations in both, `:ENE`, `:DIS`, `:MIX`, `:FER` equal as printed in
+    every one; GaAs 14 in both, `:ENE` within 1e-8 Ry, `:FER` within 1.1e-8 Ry, `:DIS` within 3e-7, `:MIX`
+    within one unit of its last digit. Against itself (`validate_continue.py`, four more cases: stopped in
+    iteration 1, in iteration 3, twice, and stopped then killed): a calculation stopped once
+    or twice and continued takes the iterations of the uninterrupted one and gives the identical energy
+    (Si 9 iterations, GaAs 10); stopped and later killed, it converges within 1.3e-7 Ry (Si 12, GaAs 14
+    iterations). All 13 cases, kills included, pass for both materials.
+    Job manager (2 tests) and API (2 tests) with a stand-in engine; interface with a test backend.
+    End-to-end step 13: two silicon jobs run at the same time with one thread each, one is stopped with the
+    button and continued; both give 7 iterations and −1159.95500608 Ry, as the job that ran alone.
+  - **Limits:** the engine itself is mostly sequential (only `dstart` and the plane-wave sums of `lapw0`
+    use several threads), so several jobs at once is what uses the cores of one machine today; nothing
+    checks that the jobs fit into the memory; the share of threads of a job is not changed after it was
+    submitted; no priorities; a job in its initialisation stops only after its first iteration.
 - **Space group and conventional cell** (`wienx sgroup CASE [-tol T]`, crate `wienx-sgroup`): the program
   `sgroup` as `x sgroup` uses it. From a struct file it finds the true translations, the Bravais lattice
   (Niggli reduction, the 44 cases of International Tables), the operations, the point group and the space
@@ -391,5 +415,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; graceful stop and several jobs at a time; the six materials of the roadmap
+`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; resource use per job; the six materials of the roadmap
 (Fe needs spin polarization); `lapw1` with k-points in parallel.

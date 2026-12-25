@@ -140,6 +140,26 @@ function useEntries(settings: Settings, save: (patch: Partial<Settings>) => void
       ),
     },
     {
+      id: "concurrent_jobs",
+      group: "Execution",
+      text: "calculations at the same time concurrent jobs parallel queue",
+      control: (
+        <NumberSetting
+          key={`concurrent:${settings.concurrent_jobs}`}
+          label="Calculations at the same time"
+          unit="calculations"
+          hint="The others wait. The threads (the budget above, else all cores) are shared out evenly between them when a calculation is submitted; calculations that run are not touched by a change."
+          initial={String(settings.concurrent_jobs)}
+          commit={(text) => {
+            const value = parseNumber(text);
+            if (value === null || !Number.isInteger(value) || value < 1 || value > 64) return "Enter a whole number from 1 to 64.";
+            save({ concurrent_jobs: value });
+            return null;
+          }}
+        />
+      ),
+    },
+    {
       id: "memory_limit",
       group: "Execution",
       text: "memory limit ram budget gib",

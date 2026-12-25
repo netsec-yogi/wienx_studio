@@ -132,6 +132,8 @@ export interface Settings {
   execution_profile: ExecutionProfile;
   thread_budget: number | null;
   memory_limit_bytes: number | null;
+  /** How many calculations run at the same time; the threads are shared out between them. */
+  concurrent_jobs: number;
   /** Å */
   symmetry_tolerance: number;
   onboarding_done: boolean;
@@ -293,6 +295,8 @@ export interface Job {
   exit_code: number | null;
   /** How many times the job was continued after it had ended before its time. */
   continued: number;
+  /** Whether the running job was asked to end after the iteration it is in. */
+  stop_requested: boolean;
 }
 
 export interface JobSummary {

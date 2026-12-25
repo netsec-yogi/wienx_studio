@@ -57,6 +57,7 @@ export const SETTINGS: Settings = {
   execution_profile: "balanced",
   thread_budget: null,
   memory_limit_bytes: null,
+  concurrent_jobs: 1,
   symmetry_tolerance: 0.0001,
   onboarding_done: true,
 };
@@ -108,6 +109,7 @@ export const JOB: JobDetail = {
     pid: null,
     exit_code: 0,
     continued: 0,
+    stop_requested: false,
   },
   elapsed_seconds: 30,
   can_continue: false,
@@ -210,6 +212,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
           finished_at: null,
           exit_code: null,
           continued: 0,
+          stop_requested: false,
           from_structure: request.struct_file === undefined,
           find_symmetry: request.settings?.find_symmetry ?? request.struct_file === undefined,
           symmetry_tolerance: request.settings?.symmetry_tolerance ?? null,
@@ -243,6 +246,10 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       if (method === "POST" && rest === "/cancel") {
         found.job = { ...found.job, state: "cancelled" };
         found.can_continue = true;
+        return json(200, found);
+      }
+      if (method === "POST" && rest === "/stop") {
+        found.job = { ...found.job, stop_requested: true };
         return json(200, found);
       }
       if (method === "POST" && rest === "/continue") {

@@ -38,6 +38,9 @@ pub enum ExecutionProfile {
     Custom,
 }
 
+/// The largest number of calculations at the same time that can be set.
+pub const MOST_CONCURRENT_JOBS: u32 = 64;
+
 /// All settings. Missing entries of an older file take their defaults.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -52,6 +55,8 @@ pub struct Settings {
     pub thread_budget: Option<u32>,
     /// Largest memory use in bytes, or none for automatic.
     pub memory_limit_bytes: Option<u64>,
+    /// How many calculations run at the same time; the threads are shared out between them.
+    pub concurrent_jobs: u32,
     /// Tolerance of the symmetry search in ångström.
     pub symmetry_tolerance: f64,
     /// Whether the first-run introduction was completed or skipped.
@@ -66,6 +71,7 @@ impl Default for Settings {
             execution_profile: ExecutionProfile::default(),
             thread_budget: None,
             memory_limit_bytes: None,
+            concurrent_jobs: 1,
             symmetry_tolerance: 1e-4,
             onboarding_done: false,
         }
@@ -87,6 +93,11 @@ impl Settings {
             return Err(Error::Invalid(
                 "the thread budget must be at least 1, or empty for automatic".into(),
             ));
+        }
+        if !(1..=MOST_CONCURRENT_JOBS).contains(&self.concurrent_jobs) {
+            return Err(Error::Invalid(format!(
+                "the number of calculations at the same time must be 1 to {MOST_CONCURRENT_JOBS}"
+            )));
         }
         if self.memory_limit_bytes.is_some_and(|m| m < 64 << 20) {
             return Err(Error::Invalid(

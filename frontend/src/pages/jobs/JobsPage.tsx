@@ -157,7 +157,7 @@ export function JobsPage() {
     <div className="page">
       <PageHeader
         title="Job Manager"
-        description="Self-consistent calculations run by the WienX engine, one at a time, each in a process and a directory of its own."
+        description="Self-consistent calculations run by the WienX engine, each in a process and a directory of its own."
         actions={create}
       />
       <Panel title="Calculations">

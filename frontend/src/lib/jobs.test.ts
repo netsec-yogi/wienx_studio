@@ -22,6 +22,7 @@ const summary = (change: Partial<JobSummary>, job: Partial<JobSummary["job"]> = 
     pid: null,
     exit_code: null,
     continued: 0,
+    stop_requested: false,
     ...job,
   },
   elapsed_seconds: null,
@@ -41,6 +42,8 @@ describe("words for the state of a job", () => {
     expect(activity(summary({}))).toBe("Starting");
     expect(activity(summary({ stage: "init" }))).toBe("Initialisation");
     expect(activity(summary({ stage: "scf", cycle: 3, program: "lapw1", iterations: 2 }))).toBe("SCF iteration 3, lapw1");
+    expect(activity(summary({ stage: "scf", cycle: 3, program: "lapw1", iterations: 2 }, { stop_requested: true }))).toBe("SCF iteration 3, lapw1; stops when it is finished");
+    expect(activity(summary({}, { state: "queued" }))).toBe("Waiting for a free place");
     expect(activity(summary({ iterations: 7, result: "converged" }, { state: "completed" }))).toBe("Converged after 7 iterations");
     expect(activity(summary({ iterations: 40, result: "not_converged" }, { state: "completed" }))).toBe("Not converged after 40 iterations");
     expect(activity(summary({}, { state: "failed", message: "nn reports an error" }))).toBe("nn reports an error");

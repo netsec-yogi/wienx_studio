@@ -201,6 +201,12 @@ describe("calculations", () => {
     expect(screen.getByText(/No iteration is finished yet/)).toBeTruthy();
     expect(screen.getByText(/The calculation has not ended/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+
+    // It can be asked to end after its iteration; the request is the backend's to carry out.
+    fireEvent.click(screen.getByRole("button", { name: "Stop after this iteration" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs/j-new/stop")).toHaveLength(1));
+    expect(await screen.findByRole("button", { name: "Stopping…" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 
   it("starts a calculation from the structure of the project and leaves symmetry and radii to the engine", async () => {

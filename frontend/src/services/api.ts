@@ -247,6 +247,7 @@ export const api = {
   job: (jobId: string) => request<JobDetail>("GET", `/jobs/${id(jobId)}`, undefined, "Read the calculation"),
   submitJob: (body: NewCalculation) => request<JobSummary>("POST", "/jobs", body, "Start the calculation"),
   continueJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/continue`, undefined, "Continue the calculation"),
+  stopJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/stop`, undefined, "Stop the calculation after its iteration"),
   cancelJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/cancel`, undefined, "Cancel the calculation"),
   deleteJob: (jobId: string) => request<{ deleted: boolean }>("DELETE", `/jobs/${id(jobId)}`, undefined, "Delete the calculation"),
   jobLog: (jobId: string) => request<{ text: string }>("GET", `/jobs/${id(jobId)}/log`, undefined, "Read the output of the calculation"),

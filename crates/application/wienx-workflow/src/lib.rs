@@ -137,8 +137,9 @@ const USAGE: &str = "usage:
                                     -continue goes on with a calculation that ended before its time, as
                                     run_lapw started again does: an initialisation that had finished is kept
                                     (else everything starts again from CASE.struct_given), the cycle starts
-                                    from the density of the last finished iteration with a new history of
-                                    the mixer, and FILE is continued
+                                    from the density of the last finished iteration, and FILE is continued.
+                                    The history of the mixer is kept (as with -NI) if the cycle had ended by
+                                    itself, stopped by .stop or out of iterations; else it starts anew
   wienx testconv CASE -p :ENE|:DIS -c LIMIT
                                     the convergence test of the cycle on CASE.scf: prints 1 or 0, the limit,
                                     the difference and the last value";

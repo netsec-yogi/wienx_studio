@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, Check, Minus, Play, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, Check, CircleStop, Minus, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Facts, PageHeader, Panel } from "../../components/ui/Panel";
@@ -213,6 +213,15 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   const [pending, setPending] = useState<{ kind: "cancel" | "delete"; job: JobDetail } | null>(null);
   const [continuing, setContinuing] = useState(false);
   const reload = detail.reload;
+  const stop = async () => {
+    try {
+      const asked = await api.stopJob(jobId);
+      notify("success", asked.job.state === "running" ? `“${asked.job.name}” stops after the iteration that is running` : `“${asked.job.name}” left the queue`);
+      reload();
+    } catch (error) {
+      reportError(error);
+    }
+  };
   const goOn = async () => {
     setContinuing(true);
     try {
@@ -264,6 +273,16 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
             {data.can_continue && (
               <Button variant="primary" icon={<Play size={15} aria-hidden />} onClick={() => void goOn()} disabled={continuing}>
                 Continue
+              </Button>
+            )}
+            {live && (
+              <Button
+                icon={<CircleStop size={15} aria-hidden />}
+                onClick={() => void stop()}
+                disabled={job.stop_requested}
+                title="The engine finishes the iteration it is in and ends; the calculation can be continued without losing anything"
+              >
+                {job.stop_requested ? "Stopping…" : "Stop after this iteration"}
               </Button>
             )}
             {live ? (

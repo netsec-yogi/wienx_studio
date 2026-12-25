@@ -258,6 +258,46 @@ try {
     assert.ok(Math.abs(Number(done.energy) - -1159.95500608) < 0.001, `energy ${done.energy}`);
   });
 
+  await step("two calculations run at the same time; one is stopped after its iteration and continued without loss", async () => {
+    const project = (await api("GET", "/projects")).body.find((entry) => entry.name === "Silicon cell");
+    const before = (await api("GET", "/settings")).body;
+    assert.equal((await api("PUT", "/settings", { ...before, concurrent_jobs: 2, thread_budget: 2 })).status, 200);
+    const settings = { precision: 1, functional: "PBE", kpoints: 10, energy_limit: "0.001", max_iterations: 40 };
+    const submit = async (name) => (await api("POST", "/jobs", { project_id: project.id, name, settings })).body.job;
+    const [one, other] = [await submit("stopped in time"), await submit("beside it")];
+    assert.deepEqual([one.threads, other.threads], [1, 1], "the budget of 2 threads is shared out");
+    // both run at once: neither waits for the other
+    for (;;) {
+      const states = [(await api("GET", `/jobs/${one.id}`)).body.job.state, (await api("GET", `/jobs/${other.id}`)).body.job.state];
+      assert.ok(!states.includes("completed"), "a calculation ended before both were seen running");
+      if (states.every((state) => state === "running")) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await page.goto(`${base}/#/jobs/${one.id}`);
+    await page.getByRole("heading", { level: 1, name: "stopped in time" }).waitFor();
+    await page.getByRole("button", { name: "Stop after this iteration" }).click();
+    await page.getByText(/Stopped after \d+ iterations?/).waitFor({ timeout: 120000 });
+    const stopped = (await api("GET", `/jobs/${one.id}`)).body;
+    assert.deepEqual([stopped.job.state, stopped.result, stopped.can_continue], ["completed", "stopped", true]);
+    assert.ok(stopped.iterations >= 1 && stopped.iterations < 7, `stopped after ${stopped.iterations} iterations`);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByText("Converged after 7 iterations").waitFor({ timeout: 180000 });
+    // with the history of the mixer kept: the iterations and the energy of the calculation that was never stopped
+    await page.getByText("-1159.95500608 Ry").waitFor();
+    const done = (await api("GET", `/jobs/${one.id}`)).body;
+    assert.deepEqual([done.job.continued, done.iterations, done.energy], [1, 7, "-1159.95500608"]);
+    for (;;) {
+      const beside = (await api("GET", `/jobs/${other.id}`)).body;
+      if (beside.job.state === "completed") {
+        assert.deepEqual([beside.result, beside.iterations, beside.energy], ["converged", 7, "-1159.95500608"]);
+        break;
+      }
+      assert.equal(beside.job.state, "running");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    assert.equal((await api("PUT", "/settings", before)).status, 200);
+  });
+
   await step("the system monitor shows this machine", async () => {
     await page.goto(`${base}/#/system`);
     const cpu = (await api("GET", "/system/resources")).body.cpu;

@@ -19,14 +19,14 @@ export function activity(summary: JobSummary): string {
   const { job, stage, program, cycle, iterations, result } = summary;
   switch (job.state) {
     case "queued":
-      return "Waiting for the running calculation to end";
+      return "Waiting for a free place";
     case "running":
-      if (stage === "scf") return `SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}`;
+      if (stage === "scf") return `SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}${job.stop_requested ? "; stops when it is finished" : ""}`;
       return stage === "init" ? "Initialisation" : "Starting";
     case "completed":
       if (result === "converged") return `Converged after ${iterations} iteration${iterations === 1 ? "" : "s"}`;
       if (result === "not_converged") return `Not converged after ${iterations} iterations`;
-      return result === "stopped" ? `Stopped after ${iterations} iterations` : "Ended";
+      return result === "stopped" ? `Stopped after ${iterations} iteration${iterations === 1 ? "" : "s"}` : "Ended";
     case "failed":
     case "interrupted":
       return job.message;
