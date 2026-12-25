@@ -181,9 +181,14 @@ Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed
        find_symmetry: bool, symmetry_tolerance?: string, from_structure: bool (started from the structure of the project),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int,
        continued: int (how many times it was continued),
-       stop_requested: bool (asked to end after its iteration; only while it runs) }
+       stop_requested: bool (asked to end after its iteration; only while it runs),
+       elapsed_seconds_earlier: f64 (run time of the runs before it was continued),
+       usage?: { cpu_seconds: f64 (processor time of all threads of its process, user and system, all runs),
+                 cpu_seconds_earlier: f64 (the part from runs before it was continued),
+                 peak_memory_bytes: int (largest resident memory of the process, all runs),
+                 memory_bytes?: int, live_threads?: int (now; absent when the process does not run) } }
 JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend;
-              of a continued job: since it was continued),
+              of a continued job: all its runs together),
               can_continue: bool (it ended before its time or without converging, and can go on),
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
               cycle?: int (iteration that began last), iterations: int (finished iterations),

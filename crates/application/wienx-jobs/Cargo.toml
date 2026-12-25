@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 serde.workspace = true
+wienx-resource = { path = "../../runtime/wienx-resource" }
 serde_json.workspace = true
 thiserror.workspace = true
 rustix = { version = "1", features = ["process"] }

@@ -59,7 +59,8 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Rounded positions: try a ladder of tolerances and report which one gives the highest symmetry that passes the checks; exact positions for structures refused today | – |
 | Jobs: a calculation that ended before its time is continued (`wienx calculate -continue`, `POST /jobs/{id}/continue`, button on the page of the job; D-035) | done: as `run_lapw` started again on Si and GaAs, and the uninterrupted energy after kills at nine moments (`validate_continue.py`) |
 | Jobs: stop after the running iteration (`.stop`, `POST /jobs/{id}/stop`), continued with the history of the mixer; several jobs at the same time with shared-out threads (setting `concurrent_jobs`); D-036 | done: as `run_lapw -NI` on Si and GaAs; a stopped and continued calculation takes the iterations of the uninterrupted one |
-| Jobs: resource use per job (memory, CPU time), check that jobs fit into the memory, priorities, continuing with changed settings | – |
+| Jobs: resource use per job (processor time, memory now and largest, threads; added up over continued runs), shown on the page of the job | done: within 0.1 % (time) and 1.1 % (memory) of `/usr/bin/time -v` on a GaAs calculation |
+| Jobs: check that jobs fit into the memory (estimate before the start, memory limit of the settings), priorities, continuing with changed settings | – |
 | SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel, spin | – |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |

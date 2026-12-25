@@ -161,6 +161,31 @@ pub struct Job {
     /// Whether the user asked the running job to end after the iteration it is in.
     #[serde(default)]
     pub stop_requested: bool,
+    /// Seconds its process ran in earlier runs, before it was continued.
+    #[serde(default)]
+    pub elapsed_seconds_earlier: f64,
+    /// What its process used, as last measured; `None` if it never ran long enough to be measured.
+    #[serde(default)]
+    pub usage: Option<Usage>,
+}
+
+/// What the process of a job used, measured by the manager from `/proc` while it runs: the processor time
+/// ten times a second and once more when the process has ended (so it is that of its whole life), the memory
+/// about twice a second (the peak is the kernel's own figure at the last measurement, so a rise in the last
+/// half second can be missing).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    /// Processor time of all threads in seconds, user and system, all runs of the job together.
+    pub cpu_seconds: f64,
+    /// The part of `cpu_seconds` from runs before the job was continued.
+    #[serde(default)]
+    pub cpu_seconds_earlier: f64,
+    /// The largest resident memory of its process in bytes, over all runs.
+    pub peak_memory_bytes: u64,
+    /// Resident memory now; `None` when the process does not run.
+    pub memory_bytes: Option<u64>,
+    /// Threads of the process now; `None` when it does not run.
+    pub live_threads: Option<u64>,
 }
 
 impl Job {
@@ -175,10 +200,19 @@ impl Job {
         }
     }
 
-    /// Seconds the process of the job has run: until now while it runs, until its end afterwards; `None` if
-    /// it never started.
+    /// Seconds the process of the job has run, all its runs together: until now while it runs, until its
+    /// end afterwards; `None` if it never started.
     #[must_use]
     pub fn elapsed_seconds(&self) -> Option<f64> {
+        let earlier = (self.continued > 0).then_some(self.elapsed_seconds_earlier);
+        match self.this_run_seconds() {
+            Some(now) => Some(now + earlier.unwrap_or(0.0)),
+            None => earlier,
+        }
+    }
+
+    /// Seconds of the run that began last.
+    fn this_run_seconds(&self) -> Option<f64> {
         let parse = |t: &str| time::OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339).ok();
         let start = parse(self.started_at.as_deref()?)?;
         let end = match &self.finished_at {
@@ -186,6 +220,19 @@ impl Job {
             None => time::OffsetDateTime::now_utc(),
         };
         Some((end - start).as_seconds_f64().max(0.0))
+    }
+
+    /// Take a measurement of the process into the figures of the job.
+    fn measured(&mut self, now: wienx_resource::ProcessUsage) {
+        let earlier = self.usage.as_ref().map_or(0.0, |u| u.cpu_seconds_earlier);
+        let peak = self.usage.as_ref().map_or(0, |u| u.peak_memory_bytes);
+        self.usage = Some(Usage {
+            cpu_seconds: earlier + now.cpu_seconds,
+            cpu_seconds_earlier: earlier,
+            peak_memory_bytes: peak.max(now.peak_memory_bytes),
+            memory_bytes: Some(now.memory_bytes),
+            live_threads: Some(now.threads),
+        });
     }
 }
 
@@ -274,6 +321,10 @@ impl Inner {
             job.pid = None;
             job.exit_code = exit_code;
             job.stop_requested = false;
+            if let Some(usage) = job.usage.as_mut() {
+                usage.memory_bytes = None;
+                usage.live_threads = None;
+            }
             job.finished_at = Some(now());
             let _ = self.save(job);
         }
@@ -353,9 +404,29 @@ impl Inner {
 
     /// Wait for the process of a job and record how it ended.
     fn watch(self: &Arc<Self>, id: &str) {
-        loop {
+        for tick in 0_u64.. {
             std::thread::sleep(Duration::from_millis(100));
             let mut table = self.table();
+            let Some(child) = table.children.get_mut(id) else {
+                return;
+            };
+            // what the process uses: memory about twice a second, processor time every time, the last time
+            // when the process has ended and was not yet waited for
+            let pid = child.id();
+            let whole = if tick % 5 == 0 {
+                wienx_resource::process(pid)
+            } else {
+                None
+            };
+            let cpu = wienx_resource::process_cpu_seconds(pid);
+            if let Some(job) = table.jobs.get_mut(id) {
+                if let Some(now) = whole {
+                    job.measured(now);
+                }
+                if let (Some(cpu), Some(usage)) = (cpu, job.usage.as_mut()) {
+                    usage.cpu_seconds = usage.cpu_seconds_earlier + cpu;
+                }
+            }
             let Some(child) = table.children.get_mut(id) else {
                 return;
             };
@@ -580,6 +651,8 @@ impl Manager {
             exit_code: None,
             continued: 0,
             stop_requested: false,
+            elapsed_seconds_earlier: 0.0,
+            usage: None,
         };
         let case = self.inner.dir(&job.id).join("case");
         std::fs::create_dir_all(&case).map_err(io(format!("creating {}", case.display())))?;
@@ -771,6 +844,10 @@ impl Manager {
             next.finished_at = None;
             next.exit_code = None;
             next.pid = None;
+            next.elapsed_seconds_earlier += job.this_run_seconds().unwrap_or(0.0);
+            if let Some(usage) = next.usage.as_mut() {
+                usage.cpu_seconds_earlier = usage.cpu_seconds;
+            }
             next.continued += 1;
             self.inner.save(&next)?;
             *job = next;

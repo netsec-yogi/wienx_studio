@@ -297,6 +297,19 @@ export interface Job {
   continued: number;
   /** Whether the running job was asked to end after the iteration it is in. */
   stop_requested: boolean;
+  /** What the process of the job used, measured by the backend; null if it never ran long enough. */
+  usage: JobUsage | null;
+}
+
+export interface JobUsage {
+  /** Processor time of all threads, user and system, all runs of the job together. */
+  cpu_seconds: number;
+  cpu_seconds_earlier: number;
+  /** Largest resident memory of the process over all runs. */
+  peak_memory_bytes: number;
+  /** Resident memory now; null when the process does not run. */
+  memory_bytes: number | null;
+  live_threads: number | null;
 }
 
 export interface JobSummary {

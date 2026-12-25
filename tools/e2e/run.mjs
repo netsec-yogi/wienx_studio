@@ -221,6 +221,13 @@ try {
     await page.getByText("0.599 eV").waitFor();
     const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
     assert.deepEqual([job.job.from_structure, job.job.find_symmetry, job.job.set_radii], [true, true, true]);
+    // what its process used was measured, and the figures fit together
+    const usage = job.job.usage;
+    const cores = (await api("GET", "/system/resources")).body.cpu.logical_cores;
+    assert.ok(usage.cpu_seconds > 0 && usage.cpu_seconds <= job.elapsed_seconds * cores + 0.5, JSON.stringify([usage, job.elapsed_seconds]));
+    assert.ok(usage.peak_memory_bytes > 10 * 1024 * 1024 && usage.memory_bytes === null, JSON.stringify(usage));
+    await page.getByText(/cores busy on average/).waitFor();
+    await page.getByText(/^largest \d/).waitFor();
     // 8 atoms were given; the engine computed the face-centred cell with one of them
     const given = (await api("GET", `/jobs/${job.job.id}/files/case.struct_given`)).body.text;
     const used = (await api("GET", `/jobs/${job.job.id}/files/case.struct`)).body.text;

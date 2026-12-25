@@ -25,6 +25,7 @@ echo '{"event":"stage","stage":"init"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
 echo '{"event":"cycle","number":1,"left":2}' >> "$events"
 echo '{"event":"program","name":"lapw0","state":"started"}' >> "$events"
+case "$what" in busy) n=0; while [ $n -lt 400000 ]; do n=$((n+1)); done;; esac
 case "$what" in slow) sleep 30;; esac
 case "$what" in patient)
   n=0; while [ ! -e .stop ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
@@ -396,4 +397,56 @@ fn several_jobs_run_at_the_same_time_when_the_limit_allows() {
     assert_eq!(manager.get(&late.id).unwrap().state, State::Queued);
     manager.cancel(&ids[2]).unwrap();
     assert_eq!(wait(&manager, &late.id, State::is_final), State::Completed);
+}
+
+#[test]
+fn what_the_process_of_a_job_used_is_measured_and_added_up_when_it_is_continued() {
+    let fixture = Fixture::new("usage");
+    let manager = fixture.manager(1);
+    // while it runs: memory and threads of the process are there
+    let slow = manager.submit(&request("a", "slow")).unwrap();
+    let start = Instant::now();
+    let live = loop {
+        let job = manager.get(&slow.id).unwrap();
+        if let Some(usage) = job.usage {
+            break usage;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "no measurement arrives");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(live.memory_bytes.unwrap() > 0 && live.peak_memory_bytes >= live.memory_bytes.unwrap());
+    assert_eq!(live.live_threads, Some(1));
+    // after its end the figures of the running process are gone, the totals stay
+    let cancelled = manager.cancel(&slow.id).unwrap();
+    let after = cancelled.usage.clone().unwrap();
+    assert_eq!((after.memory_bytes, after.live_threads), (None, None));
+    assert!(after.peak_memory_bytes >= live.peak_memory_bytes);
+    let first_run = cancelled.elapsed_seconds().unwrap();
+
+    // a process that computes: its processor time is that of its whole life, and it is counted on
+    let busy = manager.submit(&request("b", "busy")).unwrap();
+    wait(&manager, &busy.id, State::is_final);
+    let done = manager.get(&busy.id).unwrap();
+    let used = done.usage.clone().unwrap();
+    assert!(used.cpu_seconds > 0.05, "{used:?}");
+    assert!(
+        used.cpu_seconds <= done.elapsed_seconds().unwrap() + 0.2,
+        "{used:?} in {:?} s",
+        done.elapsed_seconds()
+    );
+
+    manager.continue_job(&slow.id).unwrap();
+    wait(&manager, &slow.id, State::is_final);
+    let again = manager.get(&slow.id).unwrap();
+    let total = again.usage.clone().unwrap();
+    assert_eq!(total.cpu_seconds_earlier, after.cpu_seconds);
+    assert!(total.cpu_seconds >= after.cpu_seconds && total.peak_memory_bytes >= after.peak_memory_bytes);
+    assert!(
+        again.elapsed_seconds().unwrap() >= first_run,
+        "the time of the first run is counted"
+    );
+    // the manifest keeps it
+    drop(manager);
+    let reopened = fixture.manager(1);
+    assert_eq!(reopened.get(&busy.id).unwrap().usage.unwrap(), used);
 }

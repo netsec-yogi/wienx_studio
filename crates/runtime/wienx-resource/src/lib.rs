@@ -156,6 +156,61 @@ fn kilobytes(text: &str, key: &str) -> Option<u64> {
     })
 }
 
+/// What one process uses, from `/proc/<pid>`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ProcessUsage {
+    /// Processor time of all its threads since it started, user and system, in seconds.
+    pub cpu_seconds: f64,
+    /// Memory resident now, in bytes.
+    pub memory_bytes: u64,
+    /// The largest resident memory it has had, in bytes.
+    pub peak_memory_bytes: u64,
+    /// Threads now.
+    pub threads: u64,
+}
+
+/// Parsed `/proc/<pid>/stat` and `/proc/<pid>/status`; `ticks` is the number of clock ticks per second in
+/// which the kernel counts processor time. `None` if the texts are not what the kernel writes.
+pub fn parse_process(stat: &str, status: &str, ticks: u64) -> Option<ProcessUsage> {
+    let memory_bytes = kilobytes(status, "VmRSS")?;
+    Some(ProcessUsage {
+        cpu_seconds: parse_cpu_seconds(stat, ticks)?,
+        memory_bytes,
+        peak_memory_bytes: kilobytes(status, "VmHWM").unwrap_or(memory_bytes).max(memory_bytes),
+        threads: status
+            .lines()
+            .find_map(|l| l.strip_prefix("Threads:")?.trim().parse().ok())
+            .unwrap_or(1),
+    })
+}
+
+/// Processor time (user and system, all threads) from `/proc/<pid>/stat`, in seconds.
+pub fn parse_cpu_seconds(stat: &str, ticks: u64) -> Option<f64> {
+    // the name of the program stands in parentheses and may contain anything; the numbers follow it
+    let numbers: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    // counted from the state of the process: user time is the 12th field, system time the 13th
+    let time = |at: usize| numbers.get(at)?.parse::<u64>().ok();
+    Some((time(11)? + time(12)?) as f64 / ticks.max(1) as f64)
+}
+
+/// Processor time of a process so far. Unlike its memory it can still be read when the process has ended
+/// and was not yet waited for: then it is the time of its whole life.
+#[must_use]
+pub fn process_cpu_seconds(pid: u32) -> Option<f64> {
+    parse_cpu_seconds(
+        &read(format!("/proc/{pid}/stat"))?,
+        rustix::param::clock_ticks_per_second(),
+    )
+}
+
+/// What the process with this identifier uses now; `None` if it does not exist (any more) or cannot be read.
+#[must_use]
+pub fn process(pid: u32) -> Option<ProcessUsage> {
+    let stat = read(format!("/proc/{pid}/stat"))?;
+    let status = read(format!("/proc/{pid}/status"))?;
+    parse_process(&stat, &status, rustix::param::clock_ticks_per_second())
+}
+
 /// Parsed `/proc/meminfo`; `limit` is the content of the control-group limit file, if one exists.
 pub fn parse_meminfo(text: &str, limit: Option<&str>) -> Memory {
     let total = kilobytes(text, "MemTotal").unwrap_or(0);
@@ -437,5 +492,25 @@ mod tests {
         let second = monitor.usage();
         assert!(second.process_rss_bytes > 0 && second.process_threads >= 1);
         assert_eq!(libraries().len(), 6);
+    }
+
+    #[test]
+    fn the_use_of_a_process_is_read_from_its_stat_and_status() {
+        // a program name with blanks and parentheses must not shift the fields
+        let stat = "4242 (my (odd) name) R 1 4242 4242 0 -1 4194304 900 0 0 0 1234 66 0 0 20 0 3 0 100 1000000 500 18446744073709551615";
+        let status = "Name:\tx\nVmHWM:\t   2048 kB\nVmRSS:\t   1024 kB\nThreads:\t3\n";
+        let usage = parse_process(stat, status, 100).unwrap();
+        assert_eq!(usage.cpu_seconds, 13.0);
+        assert_eq!(
+            (usage.memory_bytes, usage.peak_memory_bytes, usage.threads),
+            (1024 << 10, 2048 << 10, 3)
+        );
+        // a process that has ended has no memory lines; a text that is not a stat line gives nothing
+        assert!(parse_process(stat, "Name:\tx\n", 100).is_none());
+        assert!(parse_process("nothing", status, 100).is_none());
+        // this process exists, has used memory and has at least one thread
+        let own = process(std::process::id()).unwrap();
+        assert!(own.memory_bytes > 0 && own.peak_memory_bytes >= own.memory_bytes && own.threads >= 1);
+        assert!(process(u32::MAX).is_none());
     }
 }

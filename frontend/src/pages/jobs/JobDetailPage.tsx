@@ -258,6 +258,8 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   const live = !isFinal(job.state);
   const project = projects?.find((entry) => entry.id === job.project_id);
   const options = [...job.init_options, ...job.scf_options].join(" ");
+  const usage = job.usage;
+  const busy = usage !== null && data.elapsed_seconds !== null && data.elapsed_seconds >= 1 ? usage.cpu_seconds / data.elapsed_seconds : null;
   return (
     <div className="page">
       <PageHeader
@@ -321,7 +323,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               },
               { label: "Submitted", value: formatDateTime(job.created_at) },
               { label: "Started", value: job.started_at === null ? "–" : formatDateTime(job.started_at) },
-              { label: job.continued > 0 ? "Run time since it was continued" : "Run time", value: formatDuration(data.elapsed_seconds) },
+              { label: job.continued > 0 ? "Run time, all runs" : "Run time", value: formatDuration(data.elapsed_seconds) },
               ...(job.continued > 0 ? [{ label: "Continued", value: job.continued === 1 ? "once" : `${job.continued} times` }] : []),
               { label: "Engine options", value: options === "" ? "defaults" : <code>{options}</code> },
               { label: "Structure", value: job.from_structure ? "of the project, written atom by atom" : "struct file" },
@@ -335,6 +337,20 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               },
               { label: "Sphere radii", value: job.set_radii ? "set from the neighbour distances (setrmt)" : "as in the struct file" },
               { label: "Threads", value: job.threads === null ? "chosen by the engine (all cores)" : String(job.threads) },
+              {
+                label: "Processor time",
+                value:
+                  usage === null
+                    ? "not measured"
+                    : `${formatDuration(usage.cpu_seconds)}${busy === null ? "" : ` (${busy.toFixed(busy < 10 ? 2 : 1)} cores busy on average)`}`,
+              },
+              {
+                label: "Memory",
+                value:
+                  usage === null
+                    ? "not measured"
+                    : `${usage.memory_bytes === null ? "" : `${formatBytes(usage.memory_bytes)} now, `}largest ${formatBytes(usage.peak_memory_bytes)}`,
+              },
               { label: "Identifier", value: <code>{job.id}</code> },
             ]}
           />

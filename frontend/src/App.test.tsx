@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { formatBytes } from "./lib/format";
 import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
 
 beforeEach(() => {
@@ -261,6 +262,9 @@ describe("calculations", () => {
     expect(screen.getByText("-1160.14339288 Ry")).toBeTruthy();
     expect(screen.getByText("0.603 eV")).toBeTruthy();
     expect(screen.getByText("-prec 1 -vxc PBE -ec 0.0001 -i 40")).toBeTruthy();
+    // what its process used, as the backend measured it: 27 s of processor time in 30 s, 256 MiB at most
+    expect(screen.getByText("27 s (0.90 cores busy on average)")).toBeTruthy();
+    expect(screen.getByText(`largest ${formatBytes(268435456)}`)).toBeTruthy();
     const table = within(screen.getByRole("table", { name: "SCF iterations" }));
     expect(table.getAllByRole("row")).toHaveLength(3);
     expect(table.getByText("0.0456789")).toBeTruthy();

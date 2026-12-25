@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 294 passed, 0 failed (2026-12-25, with stop after the iteration and several jobs at a time) |
+| `cargo test --workspace` | 296 passed, 0 failed (2026-12-25, with resource use per job) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 14 steps passed (2026-12-25; five silicon calculations in the real engine, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -290,8 +290,7 @@ without symmetry, 7 in which the original fails.
     browser: the engine computes the face-centred cell with one atom, 7 iterations, −1159.95500608 Ry, equal
     to the command line. A structure that `sgroup` refuses ends the job with its message.
   - **Limits:** `sgroup` needs positions and cell parameters exact to 0.00001 as in WIEN2k, unless the
-    choice for rounded positions is taken (see the paragraph on `sgroup`); one job at a time unless the settings say more (see below); no
-    resource figures per job; the LDA and PBEsol paths were validated program by program (lapw0), not as whole
+    choice for rounded positions is taken (see the paragraph on `sgroup`); one job at a time unless the settings say more (see below); the LDA and PBEsol paths were validated program by program (lapw0), not as whole
     cycles against WIEN2k; the desktop program was not started with a job (only the server was).
 - **Continuing a calculation** (`wienx calculate … -continue`, `POST /jobs/{id}/continue`, button "Continue"
   on the page of a job; D-035): a job that was cancelled, interrupted by the end of the application, stopped
@@ -337,10 +336,26 @@ without symmetry, 7 in which the original fails.
     Job manager (2 tests) and API (2 tests) with a stand-in engine; interface with a test backend.
     End-to-end step 13: two silicon jobs run at the same time with one thread each, one is stopped with the
     button and continued; both give 7 iterations and −1159.95500608 Ry, as the job that ran alone.
-  - **Limits:** the engine itself is mostly sequential (only `dstart` and the plane-wave sums of `lapw0`
-    use several threads), so several jobs at once is what uses the cores of one machine today; nothing
+  - **Limits:** the engine uses only part of the cores it is given (2.4 cores busy on average in the GaAs
+    job measured below, on a machine with more), so several jobs at once use a machine better today; nothing
     checks that the jobs fit into the memory; the share of threads of a job is not changed after it was
     submitted; no priorities; a job in its initialisation stops only after its first iteration.
+- **Resource use per job** (`usage` in the manifest and in `Job` of the API; rows "Processor time" and
+  "Memory" on the page of a job): the job manager reads `/proc/<pid>` of the process of each job
+  (`wienx-resource::process`): processor time of all threads (user and system) ten times a second and once
+  more when the process has ended and was not yet waited for, so it is that of its whole life; resident
+  memory and threads about twice a second, the peak being the kernel's own figure (`VmHWM`). When a job is
+  continued, processor time and run time are added up over its runs and the peak is the largest. The page
+  shows cores busy on average (processor time over run time).
+  - **Checked:** against `/usr/bin/time -v` on the same GaAs calculation run separately (7 iterations):
+    processor time 69.35 s (job) and 69.42 s, largest resident memory 168.7 MB (job) and 166.8 MB.
+    Parsing and bookkeeping: 1 test in `wienx-resource`, 1 in `wienx-jobs` (live figures, end, a computing
+    process, a continued job, the manifest). End-to-end: the figures of a real silicon job are there and
+    consistent (processor time above zero and below run time times threads, peak above 10 MiB).
+  - **Limits:** Linux only; a rise of the memory in the last half second of a process can be missing from
+    the peak; a process that lives less than 0.1 s is not measured; processes started by the engine would
+    not be counted (it starts none); nothing is done with the figures yet: no check that jobs running side
+    by side fit into the memory, and the memory limit of the settings is not enforced.
 - **Space group and conventional cell** (`wienx sgroup CASE [-tol T]`, crate `wienx-sgroup`): the program
   `sgroup` as `x sgroup` uses it. From a struct file it finds the true translations, the Bravais lattice
   (Niggli reduction, the 44 cases of International Tables), the operations, the point group and the space
@@ -415,5 +430,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; resource use per job; the six materials of the roadmap
+`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; a check that jobs fit into the memory; the six materials of the roadmap
 (Fe needs spin polarization); `lapw1` with k-points in parallel.
