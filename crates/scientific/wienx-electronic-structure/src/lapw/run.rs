@@ -19,7 +19,7 @@ use wienx_core::fortran::{fixed_or_stars, list_real, scientific};
 use wienx_core::radial_file::{read_nonspherical, read_spherical};
 use wienx_core::{Error, Result};
 use wienx_crystal::Structure;
-use wienx_linear_algebra::interval::{self, Scalar};
+use wienx_faer::interval::Field;
 use wienx_potential::System;
 
 /// Largest number of eigenvalues per k-point (`NUME`).
@@ -189,7 +189,7 @@ fn headers(basis: &Basis, vector: &mut Vec<u8>, energy: &mut String) {
 
 /// Everything that depends on the number type.
 #[allow(clippy::too_many_arguments)]
-fn k_points<T: Element + Scalar>(
+fn k_points<T: Element + Field>(
     request: &Request,
     geometry: &Geometry,
     basis: &Basis,
@@ -236,7 +236,7 @@ fn k_points<T: Element + Scalar>(
             }
         }
         drop(m);
-        let mut eigen = interval::generalized(n, &mut h, &mut s, el, eu)
+        let mut eigen = wienx_faer::interval::generalized(n, &mut h, &mut s, el, eu, wienx_faer::Par::Seq)
             .map_err(|e| Error::Invalid(format!("k-point {} ({}): {e}", index + 1, point.name.trim())))?;
         if window.1 < 9.0e9 {
             below = eigen.below;

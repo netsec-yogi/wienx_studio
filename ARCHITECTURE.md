@@ -27,8 +27,8 @@ wienx-faer, wienx-lapack (backends), wienx-fft         wienx-atomic, wienx-densi
                                               wienx-math, wienx-core              numerics, constants, Fortran I/O
 ```
 
-`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`, `coulomb`, `lapw0`, `lapw1`) on the command line.
-`wienx-electronic-structure` uses `wienx-linear-algebra::interval` for the eigenproblem of `lapw1` (DECISIONS D-022).
+`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`, `coulomb`, `lapw0`, `lapw1`, `lapw2 -fermi`) on the command line.
+`wienx-electronic-structure` uses `wienx-faer::interval` for the eigenproblem of `lapw1`: the method of `wienx-linear-algebra::interval`, which stays as the reference, with the expensive steps on `faer` kernels (DECISIONS D-022).
 
 ## Rules
 

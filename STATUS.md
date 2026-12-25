@@ -1,8 +1,8 @@
 # Status
 
-Last update: 2026-12-24. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
+Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX cannot run a DFT calculation on its own: `lapw2`, `mixer` and the SCF driver are missing. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX cannot run a DFT calculation on its own: the valence density of `lapw2`, `mixer` and the SCF driver are missing. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -24,7 +24,7 @@ WienX cannot run a DFT calculation on its own: `lapw2`, `mixer` and the SCF driv
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 167 passed, 0 failed |
+| `cargo test --workspace` | 183 passed, 0 failed |
 | `npm test` (frontend unit tests) | 54 passed, 0 failed |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -111,7 +111,7 @@ tests pass, their full comparisons were not rerun since.
   atomic part identical in 159 of 159 cases (5.2 million numbers); plane-wave lists identical in 179 of 179 cases
   (94 million numbers); overlap matrices identical bit for bit in 186 of 186 cases (187 million elements, 102
   cases complex), Hamiltonian within 1.1e-14 of its largest element (DECISIONS D-021); complete runs in 105 of
-  105 comparable cases: 144,016 eigenvalues within 8.8e-12 Ry, eigenvectors of every degenerate group
+  105 comparable cases: 144,218 eigenvalues within 1.1e-11 Ry, eigenvectors of every degenerate group
   equivalent, `case.nsh` byte-identical, `case.scf1` equal as printed.
   **Inside a complete SCF cycle** of the original programs with `wienx lapw1` in place of `lapw1`/`lapw1c`
   (`validation/scf_with_wienx.sh`, one thread): silicon reproduces every printed total energy, Fermi energy,
@@ -121,13 +121,23 @@ tests pass, their full comparisons were not rerun since.
   **Not migrated:** spin polarization (`-up`/`-dn`), meta-GGA (`case.vtau`), orbital potentials (`case.vorb`),
   iterative diagonalization, `-band`/`-p` and k-points from other units, `WFPRI`, more than `NVEC` plane waves
   in the first box, MPI. The command refuses what it cannot do.
-  **Speed:** the eigensolver is plain Rust (DECISIONS D-022). For silicon and GaAs at default size the SCF cycle
-  takes about as long as with the original (Si 104 s against 107 s, GaAs 195 s against 176 s); at about 900 basis functions (complex) `wienx lapw1` needs about six times
-  as long as the original with OpenBLAS on one thread. Not yet parallel over k-points.
+  **Speed:** the eigensolver runs its n³ steps on `faer` kernels (DECISIONS D-022). On one thread `wienx lapw1`
+  takes about as long as the original with OpenBLAS: 2.8 s against 2.6 s for two k-points of GaAs with about 900
+  basis functions (complex); the SCF cycles above take 96 s against 103 s (Si) and 163 s against 168 s (GaAs).
+  Not yet parallel over k-points.
   **Found in the original:** it reuses the Bessel functions of the atom before if the sphere radii agree to
   1e-10, which they do for equal `RMT` even though the radii it uses differ in the last digits (defect D-21,
   effect 1e-15, copied). In the complex version the vectors on file belong to the conjugated problem
   (docs/NUMERICAL_ALGORITHMS.md); a case with inversion symmetry cannot show this, GaAs does.
+- `wienx lapw2 CASE -fermi`: the first part of `lapw2`, as its mode `FERMI`: Fermi energy and the weight of every
+  state by the tetrahedron method with Blöchl's correction, equal weights for degenerate states, gap, ranges and
+  occupation of the bands, the energy that separates semicore from valence states; writes `case.weight` and the
+  first lines of `case.scf2`. Against WIEN2k 24.1 (`validation/compare_fermi.py`): **83 of 83 cases identical
+  byte for byte**, each with ten variants of the input (number of electrons, switches of the method, separation
+  parameters): 3.56 million states with energy and weight at 17 digits, 20,555 lines of `case.scf2`, meshes of up
+  to 198 k-points, insulators and metals. **Not migrated:** the density itself (`case.clmval`, partial charges,
+  the rest of `case.scf2`), the methods `GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`, spin polarization, spin-orbit
+  coupling, `EECE`, `case.output2`. The command refuses what it cannot do.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -139,7 +149,6 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`lapw2`: Fermi energy and weights (tetrahedron method), partial charges, valence density in the spheres and
-between them (`case.clmval`, `case.scf2`), validated like `lapw1` and then run in place of the original inside
-the SCF cycle. In parallel: the Cholesky factorization and reduction of `lapw1` on `faer` kernels, k-points in
-parallel. Then `mixer` and the SCF driver.
+`lapw2` after the Fermi energy: atomic part, matching coefficients, partial charges and valence density in the
+spheres, density between them (`case.clmval`, the rest of `case.scf2`), validated like `lapw1` and then run in
+place of the original inside the SCF cycle. Then `mixer` and the SCF driver. `lapw1` with k-points in parallel.

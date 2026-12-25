@@ -660,3 +660,45 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
     );
     Ok(true)
 }
+
+/// `lapw2`: so far the part that ends with the Fermi energy and the weights of the states (`-fermi`, the mode
+/// `FERMI` of the original). `-c` reads `CASE.in2c`.
+pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_electronic_structure::valence::{bands, fermi, input, tetrahedron};
+    let mut flags = Flags(options.to_vec());
+    let complex = flags.switch("-c");
+    let only_fermi = flags.switch("-fermi");
+    flags.finish()?;
+    let path = format!("{case}.energyup");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+        return Err(Error::Invalid(format!(
+            "{path} exists: spin polarization is not available in lapw2 yet"
+        )));
+    }
+    let structure = load(&format!("{case}.struct"))?;
+    let atoms = structure.sites.len();
+    let extension = if complex { "in2c" } else { "in2" };
+    let input = in_file(case, extension, input::read(&read(case, extension)?, atoms))?;
+    if !only_fermi && input.mode != "FERMI" {
+        return Err(Error::Invalid(format!(
+            "the valence density (mode {} of {case}.{extension}) is not available yet; -fermi gives the Fermi energy and the weights",
+            input.mode
+        )));
+    }
+    let bands = bands::read(&read(case, "energy")?, atoms)?;
+    let tetrahedra = tetrahedron::read(&read(case, "kgen")?, bands.points())?;
+    let out = fermi::occupation(&input, &bands, &tetrahedra)?;
+    write(case, "scf2", &out.scf)?;
+    write(case, "weight", &out.weight_file)?;
+    match out.gap {
+        Some(gap) => println!(
+            "lapw2: Fermi energy {:.10} Ry, {} occupied bands, gap {gap:.6} Ry",
+            out.fermi, out.occupied_bands
+        ),
+        None => println!(
+            "lapw2: Fermi energy {:.10} Ry, {} bands occupied at least in part, metal",
+            out.fermi, out.occupied_bands
+        ),
+    }
+    Ok(true)
+}

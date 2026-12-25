@@ -1,5 +1,7 @@
-//! Brillouin-zone sampling and the LAPW/APW+lo eigenvalue problem (`kgen` and `lapw1` of WIEN2k).
+//! Brillouin-zone sampling, the LAPW/APW+lo eigenvalue problem and the occupation of the states (`kgen`, `lapw1`
+//! and the first part of `lapw2` of WIEN2k).
 
 pub mod kmesh;
 pub mod kmesh_files;
 pub mod lapw;
+pub mod valence;

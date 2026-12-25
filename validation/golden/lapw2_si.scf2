@@ -1,0 +1,19 @@
+       Insulator, EF-inconsistency corrected
+:GAP (global)   :  0.042926 Ry =     0.584 eV (accurate value if proper k-mesh)
+         Bandranges (emin - emax) and occupancy:
+:BAN00001:   1   -0.488324   -0.173130  2.00000000
+:BAN00002:   2   -0.183885    0.390840  2.00000000
+:BAN00003:   3    0.072177    0.390840  2.00000000
+:BAN00004:   4    0.113430    0.390840  2.00000000
+:BAN00005:   5    0.433766    0.661113  0.00000000
+:BAN00006:   6    0.443278    0.813491  0.00000000
+:BAN00007:   7    0.579034    1.134096  0.00000000
+:BAN00008:   8    0.637498    1.134096  0.00000000
+:BAN00009:   9    0.841773    1.200132  0.00000000
+        Energy to separate low and high energystates: -999.00000
+
+
+:NOE  : NUMBER OF ELECTRONS          =    8.000
+
+:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.3908401158
+:GMA  : POTENTIAL AND CHARGE CUT-OFF  16.00 Ry**.5

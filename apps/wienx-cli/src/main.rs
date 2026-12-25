@@ -56,7 +56,11 @@ const USAGE: &str = "usage:
                                     writes CASE.energy, CASE.vector, CASE.scf1, CASE.nsh, CASE.output1
                                     (without the lines on memory and timing)
                                     not available: spin polarization, orbital potentials, meta-GGA,
-                                    iterative diagonalization, printed wave functions (WFPRI), MPI";
+                                    iterative diagonalization, printed wave functions (WFPRI), MPI
+  wienx lapw2 CASE -fermi [-c]      the first part of lapw2: Fermi energy and weights of the states by the
+                                    tetrahedron method (TETRA), without spin polarization
+                                    reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen
+                                    writes CASE.scf2, CASE.weight";
 
 fn load(path: &str) -> Result<Structure> {
     let s: Structure = std::fs::read_to_string(path)?.parse()?;
@@ -103,6 +107,7 @@ fn main() -> ExitCode {
         ["coulomb", case, ref options @ ..] => programs::coulomb(case, options),
         ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
+        ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {

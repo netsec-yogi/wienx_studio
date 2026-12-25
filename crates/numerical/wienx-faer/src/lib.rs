@@ -3,6 +3,10 @@
 //! It needs nothing from the system, so a build that uses it is self-contained. The generalized
 //! problem is reduced with the Cholesky factor of `S`, as LAPACK does.
 
+pub mod interval;
+
+pub use faer::Par;
+
 use faer::linalg::solvers::Solve;
 use faer::{c64, Mat, MatRef, Side};
 use wienx_linear_algebra::reference::check_hermitian;

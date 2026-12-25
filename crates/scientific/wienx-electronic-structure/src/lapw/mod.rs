@@ -4,7 +4,7 @@
 //! energies, radial functions, local-orbital coefficients and the radial integrals of the non-spherical potential),
 //! the lattice with its rotations ([`lattice`]), the list of plane waves of a k-point ([`waves`]), the table of
 //! the interstitial potential ([`warp`]) and the Hamiltonian and overlap matrices ([`hamiltonian`]), in a real and
-//! a complex version ([`element`]). The diagonalization is not migrated yet. The arithmetic follows the original
+//! a complex version ([`element`]). The eigenproblem is solved in [`run`]. The arithmetic follows the original
 //! operation by operation; see `docs/NUMERICAL_ALGORITHMS.md`.
 
 // The loops keep the index form of the formulas they implement.

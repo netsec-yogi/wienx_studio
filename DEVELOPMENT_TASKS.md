@@ -40,9 +40,10 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Struct export from the structure model (sphere radii as `setrmt`, lattice-type detection) | space-group tables |
 | Niggli reduction before the symmetry search | – |
 | `lapw0`: spin polarization (`clmup`/`clmdn`, `vspdn`/`vnsdn`), Wu-Cohen, `case.output0` | `lapw1`/`lapw2` to make use of it |
-| `lapw1` speed: Cholesky factorization and reduction to standard form on `faer` kernels (measured at order 900, one thread: complex 1.5 s + 5.5 s + 2.7 s tridiagonalization against 1.0 s for the whole diagonalization of the original; real 1.5 s in all); k-points in parallel | – |
+| `lapw1` speed: k-points in parallel (the diagonalization itself is as fast as the original on one thread since the `faer` kernels, D-022) | – |
 | `lapw1`: spin polarization, `-band`, iterative diagonalization, orbital potentials, meta-GGA, `NVEC` doubling, timing lines of `case.output1` | – |
-| `lapw2` stage 1: Fermi energy and weights (`fermi`, tetrahedra); stage 2: atomic part and `alm`; stage 3: density in the spheres and partial charges; stage 4: interstitial density (`fourir`), `case.clmval`, `case.scf2` | `lapw1` (done) |
+| `lapw2` (stage 1, Fermi energy and weights, is done): stage 2: lattice, rotations, atomic part (`atpar`, `abc`) and matching coefficients; stage 3: density in the spheres and partial charges; stage 4: interstitial density (`fourir`), `case.clmval`, the rest of `case.scf2` | – |
+| `lapw2`: the other integration methods (`GAUSS`, `TEMP`, `TEMPS`, `ROOT`, `ALL`), spin polarization | – |
 | `mixer`, SCF driver | `lapw2` |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
