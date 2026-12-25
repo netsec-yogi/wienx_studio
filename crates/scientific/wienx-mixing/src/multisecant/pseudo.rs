@@ -77,6 +77,9 @@ pub fn compensate(g: &Geometry<'_>, mixed: &mut [Complex64], new: &[Complex64], 
         first += mult;
         let rp: Vec<f64> = (0..POINTS).map(|n| n as f64 / (POINTS - 1) as f64 * rmt).collect();
         let mut value: Vec<f64> = rp.iter().map(|r| pi4 * r * difference[0].re * fmult).collect();
+        // The original sums the contributions of the plane waves in a loop with an OpenMP reduction: they
+        // are collected from zero and added to the term above at the end (on one thread; DECISIONS D-017).
+        let mut waves = vec![0.0_f64; POINTS];
         let mut besa = vec![Complex64::new(0.0, 0.0); nkk];
         besa[0] = Complex64::new(vi - volumes[jatom] * fmult, 0.0);
         // The structure factor of the atom for each plane wave (conjugated without inversion, as it is used
@@ -96,14 +99,14 @@ pub fn compensate(g: &Geometry<'_>, mixed: &mut [Complex64], new: &[Complex64], 
             if g.inversion {
                 let factor = difference[i].re * (pi4 * re / s);
                 for n in 1..POINTS {
-                    value[n] += factor * (s * rp[n]).sin();
+                    waves[n] += factor * (s * rp[n]).sin();
                 }
             } else {
                 let structure = Complex64::new(re, im);
                 for n in 1..POINTS {
                     let b = (s * rp[n]).sin() / s;
                     let uu = Complex64::new(b * structure.re * pi4, b * structure.im * pi4);
-                    value[n] += (uu * difference[i]).re;
+                    waves[n] += (uu * difference[i]).re;
                 }
             }
             let q = s * rmt;
@@ -111,8 +114,8 @@ pub fn compensate(g: &Geometry<'_>, mixed: &mut [Complex64], new: &[Complex64], 
             phase[i] = Complex64::new(re, -im);
             besa[i] = Complex64::new(b * phase[i].re * 3.0, b * phase[i].im * 3.0);
         }
-        for v in &mut value {
-            *v /= fmult;
+        for (v, sum) in value.iter_mut().zip(&waves) {
+            *v = (*v + sum) / fmult;
         }
         let (c1, mut correction) = (0.25, vec![0.0_f64; POINTS]);
         let c2 = 2.0 / (1.0 - c1) * pih;

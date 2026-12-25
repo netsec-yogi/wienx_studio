@@ -1,0 +1,80 @@
+:CINT001 Core Integral Atom   1    9.99771408
+
+       DENSITY AT NUCLEUS
+        JATOM        VALENCE       SEMI-CORE          CORE           TOTAL
+:RTO001:   1        7.514955        0.000000     1886.188175     1893.703130
+:K-LIST:Reduced k-vector list      529      55
+     
+       CHARGES OF NEW CHARGE DENSITY
+:NTO   : INTERSTITIAL CHARGE  =     3.849911
+:NPC   : INTERSTITIAL CHARGE  =     4.758433
+:NTO001: CHARGE SPHERE   1    =    12.072759
+
+:NEC01: NUCLEAR AND ELECTRONIC CHARGE     28.00000000    27.99542815 Plane Wave
+     
+       CHARGES OF OLD CHARGE DENSITY
+:OTO   : INTERSTITIAL CHARGE  =     3.984026
+:OPC   : INTERSTITIAL CHARGE  =     5.794646
+:OTO001: CHARGE SPHERE   1    =    12.007994
+
+:NEC02: NUCLEAR AND ELECTRONIC CHARGE     28.00000000    28.00001440 Total
+
+:VSOld: Total Rescaling   0.99999949
+     
+       CONVERGENCE TEST
+:DTO001: DIFFERENCE IN SPHERE  1 =  0.1311779
+
+:DIS  :  CHARGE DISTANCE      (  0.1311779 for atom    1 spin 1)      0.1311779
+ 
+******************************************************
+* Multisecant Mixing Release 10.8.9                  *
+* Standard Mode with step bound                      *
+* Multisecant MSR1 Algorithm                         *
+* Regularization       2.000E-04                     *
+* Minimum Greed        1.000E-03                     *
+* Max Number of Memory Steps    8                    *
+******************************************************
+ 
+
+:FULLRMS/Atom   0.7550110519
+:PLANE:  PW /ATOM     2.80082 DISTAN   1.02E+00 %  3.63E+01
+:CHARG:  CLM/ATOM   115.47388 DISTAN   3.28E-01 %  2.84E-01
+
+Step History
+        Dmix         Dmixt        Red     Pred      Step      Lambda    MagAbs    Beta
+  1   3.5000E-01   3.5000E-01  1.00E+00  1.00E+00  1.25E-01  1.00E+00  3.74E-02  1.00E+00
+:NOTE :  :INFO: Pratt in use
+:TRUST:  Step  1.2E-01 Charge  3.3E-02 (e) CTO  2.0E-01 (e) PW  2.0E-01 (e)
+:DIRP : |PRAT|= 3.557E-02 |PRATT|= 1.016E+00 ANGLE=   0.0 DEGREES
+:DIRQ : |PRAT|= 1.146E-02 |PRATT|= 3.276E-01 ANGLE=   0.0 DEGREES
+:DIRT : |PRAT|= 3.737E-02 |PRATT|= 1.068E+00 ANGLE=   0.0 DEGREES
+  
+:INFO: Pseudo Compensation for mesh of   64
+  
+:INFO: Pseudo Compensation Rescaling     1.00017E+00
+  
+:MIX  :  PRATT  REGULARIZATION:  2.00E-04 GREED: 0.03500                 
+     
+       CHARGES OF MIXED CHARGE DENSITY
+:CTO   : INTERSTITIAL CHARGE  =     3.979490
+:CPC   : INTERSTITIAL CHARGE  =     5.065300
+:CTO001: CHARGE SPHERE   1    =    12.010255
+
+:NEC03: NUCLEAR AND ELECTRONIC CHARGE     28.00000000    28.00000000
+
+PW CHANGE     H    K    L      Current       Change    Residue
+:PTO001:      0    0    0  3.34733338E-02 -2.716E-03 -4.293E-03
+:PTO002:     -1   -1   -1 -6.36686363E-02  1.293E-02  1.188E-02
+:PTO004:      0   -2   -2 -2.55317800E-02  2.179E-02  3.398E-02
+:PTO005:     -1   -1   -3 -1.05997230E-02  2.670E-02  5.142E-02
+:PTO006:     -2   -2   -2  3.89389877E-04  3.894E-04  1.113E-02
+:PTO007:      0    0   -4  9.43426923E-04  7.097E-03  1.068E-02
+:PTO008:     -1   -3   -3 -4.24850799E-03 -1.647E-02 -1.095E-02
+:PTO010:     -2   -2   -4 -6.83119993E-03 -1.763E-02 -1.624E-02
+:PTO011:     -3   -3   -3 -1.50039845E-03 -3.507E-03 -4.173E-03
+:PTO012:     -1   -1   -5 -4.40472314E-03 -1.042E-02 -9.762E-03
+:PTO013:      0   -4   -4 -2.37360315E-03 -5.353E-03 -3.712E-03
+:PTO014:     -1   -3   -5 -5.59979205E-03 -1.250E-02 -9.684E-03
+
+:ENE  : ********** TOTAL ENERGY IN Ry =        -1160.15327253
+

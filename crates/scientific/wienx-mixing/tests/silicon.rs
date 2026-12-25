@@ -41,6 +41,13 @@ fn files<'a>(i: &'a Inputs, inm: &'a str) -> Files<'a> {
         core: Some(&i.core),
         semicore: Some(""),
         old: Some(&i.old),
+        history: None,
+        histories: None,
+        steps: &|_| None,
+        in1c: None,
+        restart_mark: false,
+        step_limit: None,
+        in1: Some("WFFIL  EF= 0.50000       (WFFIL, WFPRI, ENFIL, SUPWF)\n"),
     }
 }
 
@@ -99,12 +106,28 @@ fn precise_positions_are_added_to_the_structure() {
 #[test]
 fn what_is_not_available_is_refused() {
     let i = inputs();
-    let error = run(&files(&i, &INM.replace("PRATT", "MSR1 "))).expect_err("refused");
-    assert!(error.to_string().contains("MSR1"), "{error}");
+    let error = run(&files(&i, &INM.replace("PRATT", "MSEC3"))).expect_err("refused");
+    assert!(error.to_string().contains("MSEC3"), "{error}");
+    let msr1 = "MSR1   0.0   YES\n0.20\n1.00  1.00\n9999  8\nSTIFFER\n";
+    let error = run(&files(&i, msr1)).expect_err("refused");
+    assert!(error.to_string().contains("STIFF"), "{error}");
     let error = run(&Files {
         semicore: Some(&i.core),
         ..files(&i, INM)
     })
     .expect_err("refused");
     assert!(error.to_string().contains("clmsc"), "{error}");
+}
+
+/// The converged density of the golden files is so close to the old one that MSR1 starts in its restart mode.
+#[test]
+fn a_history_that_starts_from_a_converged_density_is_a_restart() {
+    let i = inputs();
+    let msr1 = "MSR1   0.0   YES\n0.20\n1.00  1.00\n9999  8\n";
+    let out = run(&files(&i, msr1)).expect("mixer");
+    assert!(out.scf.contains(":NOTE :  Forcing a restart\n"), "{}", out.scf);
+    let state = out.state.expect("state");
+    let names: Vec<&str> = state.marks.iter().map(|m| m.0).collect();
+    assert_eq!(names, [".BLim", ".Restart"]);
+    assert!(!state.used_step_limit);
 }

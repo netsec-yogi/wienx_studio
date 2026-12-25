@@ -161,24 +161,46 @@ tests pass, their full comparisons were not rerun since.
     coupling; modes `FOR`, `QTL`, `EFG`, `CLM` and the band-selection options; forces; `ISPLIT` 88 and 99 and
     the rotated frames `OCTAH`/`TRIGO`; density matrices, `EECE`, `-almd`, `-qdmft`; `case.output2`, `case.qtl`,
     `case.help*`; k-points in parallel. The command refuses what it cannot do.
-- **`mixer`, stage 1: straight mixing** (`wienx mixer CASE`, crate `wienx-mixing`; `PRATT` in `case.inm`, no spin
-  polarization). Total density from `case.clmval` and `case.clmcor`, symmetrized positions with the block of
-  precise positions in `case.struct`, charges and normalization, mixing with the old density, charge distance,
-  total energy from the lines of `case.scf`; writes `case.clmsum` and `case.scfm`.
-  - Against WIEN2k 24.1 (`validation/compare_mixer.py`; original linked with WIEN2k's own BLAS, DECISIONS D-025):
-    **100 of 100 cases, three runs each** (with an old density and factors 0.05 to 1; first iteration without
-    one; a second step without renormalization): `case.scfm`, `case.clmsum` and `case.struct` **byte-identical**
-    (42.4 million lines; 66 cases without inversion). 23 cases not compared because `lapw1` refuses them.
+- **`mixer`** (`wienx mixer CASE`, crate `wienx-mixing`; no spin polarization). Total density from `case.clmval`
+  and `case.clmcor`, symmetrized positions with the block of precise positions in `case.struct`, charges and
+  normalization, mixing with the old density, charge distance, total energy from the lines of `case.scf`; writes
+  `case.clmsum` and `case.scfm`. Two schemes of `case.inm`:
+  - **Straight mixing (`PRATT`).** Against WIEN2k 24.1 (`validation/compare_mixer.py`; original linked with
+    WIEN2k's own BLAS, DECISIONS D-025): **100 of 100 cases, three runs each** (with an old density and factors
+    0.05 to 1; first iteration without one; a second step without renormalization): `case.scfm`, `case.clmsum`
+    and `case.struct` **byte-identical** (56.6 million lines with the fourth run below; 66 cases without
+    inversion). 23 cases not compared because `lapw1` refuses them.
+  - **Multisecant mixing (`MSR1`, the default of WIEN2k)** with the settings of the template (factor 0.2,
+    8 memories, no option lines): first step with pseudo-charge compensation, steps with history, rejection of
+    a step, step back, restart from a converged density, the state files `case.broyd1`, `case.broyd2`,
+    `case.broyd2NNN` in the binary layout of the original, the Fermi energy line of `case.in1`. Validation
+    grades in DECISIONS D-026:
+    - first step on the **100 cases: all files byte-identical, state files included** (16 with pseudo-charge
+      compensation; fourth run of `compare_mixer.py`);
+    - **62 calls recorded from cycles of the original** (Si, GaAs twice, MoS2, Te, and a restart;
+      `record_mixer.sh`, `compare_msr1.py`), each repeated from the original's own state: 0 refused, 0 problems;
+      first and second call of every cycle byte-identical in all files; later calls: `case.scfm` within the
+      differences that D-026 allows, density within 1.1e-10 of the largest number of its block, state within
+      4e-11;
+    - **156 chained calls under stress** (`compare_msr1.py --stress`, the four materials: rising residuals that
+      make the scheme reject a step, step back or take a straight step; new histories from a nearly converged
+      density): the rejected step (`BACK`) and the two first calls of a restart, with the files `.BLim` and
+      `.Restart`, byte-identical; 155 calls without a problem; one call of MoS2 differs by 3e-8 in the density
+      (four printed plane waves in the 9th digit), a call in which the original itself is that sensitive to
+      the last digit of its input (D-026).
   - *Inside `run_lapw` of the original* with `wienx lapw0`, `lapw1`, `lapw2`, `lcore` and `mixer` together
     (`validation/scf_with_wienx.sh`, both runs with PRATT 0.2): Si and GaAs each 44 iterations in both runs; `:ENE`,
     `:DEN`, `:GAP` equal as printed in every iteration, `:FER` within 1e-10 Ry, `:SUM` within 1e-9 Ry; 292 s
     against 468 s (Si) and 422 s against 623 s (GaAs) on one thread.
-  - **Not migrated:** the multisecant schemes (`MSR1`, the default of WIEN2k, `MSEC*`, `MSR1a`), a change of
+  - **Not migrated:** the other schemes (`MSEC3`, `MSR2`, `MSEC4`, `MSR1a` with atoms), MSR1 with a factor
+    other than 0.2, with option lines in `case.inm` or with the files that steer single steps (`.pratt`,
+    `.msec`, `.push` and so on), its fallback to a straight step when no damped step fits the bound; a change of
     the lists of harmonics or plane waves between iterations, semicore density (`case.clmsc`), spin, density
     matrices and orbital potentials, energy terms of `EECE`, hybrids and meta-GGA, moving atoms. The command
     refuses these.
-  - **Licence:** parts of this crate are written from files that carry the GPL (v3 or later, L. D. Marks);
-    they are kept in named modules (DECISIONS D-024). To be settled with the terms of the permission.
+  - **Licence:** parts of this crate are written from files that carry the GPL (v3 or later, L. D. Marks),
+    among them all of the multisecant scheme; they are kept in named modules (DECISIONS D-024). To be settled
+    with the terms of the permission.
 - **SCF cycle** (`wienx scf CASE [-ec] [-cc] [-i]`, crate `wienx-scf`; `wienx testconv`): the control of
   `run_lapw` for calculations without spin polarization: order of the five programs, files kept between
   iterations, `case.scf`, the Fermi energy worked into `case.in1` after `lapw2` as the script `x` does it, the
@@ -197,8 +219,17 @@ tests pass, their full comparisons were not rerun since.
     both runs, `:ENE`, `:FER`, `:DEN`, `:SUM`, `:GAP` equal as printed in every iteration (`:ENE` −8410.46549271
     Ry), 63 of 9,674 lines of `case.scf` different (last digits of `:RTO`, `:PTO` and two core eigenvalues,
     rescaling notes); 344 s against 637 s.
+  - **The same with the default mixer MSR1** (`SCHEME=MSR1 validation/scf_alone.sh`). Si: 10 iterations in both
+    runs, `:FER`, `:DEN`, `:SUM`, `:GAP`, `:DIS` and all `:MIX` lines equal as printed in every iteration, `:ENE`
+    equal except 1e-8 Ry in one iteration (final −1160.14339288 Ry in both); 62 of 2,042 lines of `case.scf`
+    differ (the `:SING` signs and `:DTRUS` counts of D-026, last digits); 50 s against 103 s. GaAs: 14 iterations
+    in both runs, `:ENE` within 1e-8 Ry in every iteration (final −8410.46549263 and −8410.46549262 Ry), `:FER`
+    within 1.1e-8 Ry and equal at the end, `:GAP` equal; in the middle of the cycle `:DEN` and `:SUM` differ by
+    up to 4e-6 and 1e-6 Ry (their sum does not): a difference of 1e-10 in one mixing step, grown by the cycle
+    itself and gone at convergence; 110 s against 199 s. `wienx scf` removes `case.broyd*` at the start as
+    `run_lapw` does, `-NI` keeps them.
   - **Not migrated:** all other options of `run_lapw` (spin, spin-orbit coupling, forces, moving atoms,
-    k-points in parallel, hybrid functionals, iterative diagonalization, restart rules of the mixer).
+    k-points in parallel, hybrid functionals, iterative diagonalization).
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -210,5 +241,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`mixer` with the multisecant scheme MSR1 (same converged result as the original, not the same path), so that the
-cycle needs as few iterations as WIEN2k's; the cycle behind the job manager of the application; the six materials of the roadmap. `lapw1` with k-points in parallel.
+The cycle behind the job manager of the application (events, progress, cancel); the six materials of the roadmap
+(Fe needs spin polarization); `lapw1` with k-points in parallel.

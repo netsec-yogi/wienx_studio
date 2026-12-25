@@ -757,6 +757,41 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
         read(case, "clmval")?,
     );
     let (core, semicore, old) = (optional("clmcor"), optional("clmsc"), optional("clmsum_old"));
+    let history = std::fs::read(format!("{case}.broyd1")).ok();
+    let histories = std::fs::read(format!("{case}.broyd2")).ok();
+    let (in1, in1c) = (optional("in1"), optional("in1c"));
+    let steps = |number: usize| std::fs::read(format!("{case}.broyd2{number:03}")).ok();
+    // Files by which the user steers single steps of the original's multisecant mixer. This program does not act
+    // on them; the two that the mixer leaves for its own next call at a restart are passed on below.
+    let multisecant = inm.lines().next().is_some_and(|l| l.starts_with("MS"));
+    for name in [
+        ".restart",
+        ".msec",
+        ".pratt",
+        ".pmsec",
+        ".fast",
+        ".push",
+        ".pull",
+        ".Climit",
+        ".CTOlimit",
+        ".PWlimit",
+        ".Beta",
+        ".Pseudo",
+        ".NoPseudo",
+    ] {
+        if multisecant && Path::new(name).exists() {
+            return Err(Error::Invalid(format!(
+                "the control file {name} of the original mixer is present in this directory; such files are not acted on by this program: remove it"
+            )));
+        }
+    }
+    let restart_mark = multisecant && Path::new(".Restart").exists();
+    let step_limit = if multisecant {
+        std::fs::read_to_string(".BLim").ok()
+    } else {
+        None
+    };
+
     let out = run::run(&run::Files {
         structure: &structure,
         inm: &inm,
@@ -766,7 +801,40 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
         core: core.as_deref(),
         semicore: semicore.as_deref(),
         old: old.as_deref(),
+        history: history.as_deref(),
+        in1: in1.as_deref(),
+        in1c: in1c.as_deref(),
+        histories: histories.as_deref(),
+        steps: &steps,
+        restart_mark,
+        step_limit: step_limit.as_deref(),
     })?;
+    if out.clear_history {
+        // As the original: without an old density a history of the multisecant mixer ends here.
+        std::fs::write(format!("{case}.broyd1"), b"")?;
+    }
+    if let Some(state) = &out.state {
+        std::fs::write(format!("{case}.broyd1"), &state.main)?;
+        std::fs::write(format!("{case}.broyd2"), &state.histories)?;
+        if let Some((number, bytes)) = &state.step {
+            std::fs::write(format!("{case}.broyd2{number:03}"), bytes)?;
+        }
+        if let Some(number) = state.delete {
+            let _ = std::fs::remove_file(format!("{case}.broyd2{number:03}"));
+        }
+        if restart_mark {
+            std::fs::remove_file(".Restart")?;
+        }
+        if state.used_step_limit && step_limit.is_some() {
+            std::fs::remove_file(".BLim")?;
+        }
+        for (name, text) in &state.marks {
+            std::fs::write(name, text)?;
+        }
+        if let Some((complex, text)) = &state.in1 {
+            write(case, if *complex { "in1c" } else { "in1" }, text)?;
+        }
+    }
     write(case, "clmsum", &out.density)?;
     write(case, "scfm", &out.scf)?;
     if let Some(text) = &out.structure {
@@ -816,7 +884,18 @@ pub fn scf(case: &str, options: &[&str]) -> Result<bool> {
     let energy: Option<String> = flags.value("-ec")?;
     let charge: Option<String> = flags.value("-cc")?;
     let iterations: Option<u32> = flags.value("-i")?;
+    let keep_history = flags.switch("-NI");
     flags.finish()?;
+    if !keep_history && Path::new(&format!("{case}.broyd1")).exists() {
+        // As run_lapw: a history of the mixer from an earlier run is not continued, unless -NI is given.
+        let prefix = format!("{case}.broyd");
+        for entry in std::fs::read_dir(".")?.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+        println!("{case}.broyd* files of an earlier run removed (use -NI to continue their history)");
+    }
     let defaults = Settings::with_limits(energy, charge);
     let settings = Settings {
         iterations: iterations.unwrap_or(defaults.iterations),

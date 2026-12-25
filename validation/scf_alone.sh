@@ -1,8 +1,8 @@
 #!/bin/bash
 # Run a complete SCF cycle twice from a struct file: with WIEN2k (run_lapw and its programs, unchanged) and with
 # WienX alone (wienx scf: its own control, lapw0, lapw1, lapw2, lcore and mixer), and compare the records.
-# Only the initialisation (init_lapw of WIEN2k) is shared. Both runs mix with PRATT, the only scheme of
-# wienx mixer so far, so both need many iterations.
+# Only the initialisation (init_lapw of WIEN2k) is shared. Both runs mix with PRATT (many iterations), or,
+# with SCHEME=MSR1 in the environment, with the multisecant scheme that init_lapw puts into case.inm.
 # usage: scf_alone.sh FILE.struct WORKDIR [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
 #
 # The unchanged programs of WIEN2k differ from WienX in last digits (DECISIONS D-017, D-021, D-022, D-025), so
@@ -14,7 +14,7 @@ ref=$root/wienx/.reference/wienroot; new=$root/wienx/target/release/wienx
 export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STACKSIZE=256M; ulimit -s unlimited
 i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
 ( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b -numk 1000 -rkmax 7 -vxc PBE > init.log 2>&1 )
-sed -i '1s/^...../PRATT/' "$i/$n.inm"
+[ "${SCHEME:-PRATT}" = PRATT ] && sed -i '1s/^...../PRATT/' "$i/$n.inm"
 for kind in original wienx; do
   d=$w/$kind/$n; rm -rf "$w/$kind"; mkdir -p "$w/$kind"; cp -r "$i" "$d"
   start=$(date +%s)

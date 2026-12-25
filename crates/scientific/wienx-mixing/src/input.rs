@@ -7,8 +7,14 @@ use wienx_core::{Error, Result};
 pub enum Scheme {
     /// Straight mixing: this share of the new density, the rest of the old one.
     Pratt(f64),
-    /// One of the multisecant methods (`MSR1`, `MSEC3`, …), which are not migrated.
-    Multisecant,
+    /// `MSR1`, the multisecant method that WIEN2k uses by default: the mixing factor of the input and the
+    /// largest number of memories.
+    Multisecant {
+        /// The mixing factor (greed) of the input.
+        factor: f64,
+        /// The largest number of earlier iterations used.
+        memories: usize,
+    },
 }
 
 /// Contents of `case.inm`.
@@ -81,8 +87,19 @@ pub fn read(text: &str) -> Result<Input> {
         Scheme::Pratt(factor)
     } else if word.starts_with("PRAT") {
         return Err(bad(format!("the scheme {} is not available", word.trim_end())));
+    } else if word.trim_end() == "MSR1" {
+        let number = |line: Option<&str>, at: usize| {
+            line.and_then(|l| l.split([' ', ',']).filter(|t| !t.is_empty()).nth(at))
+                .and_then(|t| t.replace(['d', 'D'], "e").parse::<f64>().ok())
+        };
+        let factor =
+            number(lines.next(), 0).ok_or_else(|| bad("cannot read the mixing factor from the second line".into()))?;
+        let _scales = lines.next();
+        // Without the line that gives it, the history holds 8 iterations.
+        let memories = number(lines.next(), 1).map_or(8, |v| v as usize);
+        Scheme::Multisecant { factor, memories }
     } else {
-        Scheme::Multisecant
+        return Err(bad(format!("the scheme {} is not available", word.trim_end())));
     };
     Ok(Input {
         word: word.trim_end().to_string(),
@@ -102,7 +119,14 @@ mod tests {
             "MSR1   0.0   YES  (BROYD/PRATT, BG charge (-1 for core hole), norm)\n0.20            mixing FACTOR\n\
                     1.00  1.00      PW and CLM-scaling factors\n9999  8        idum, HISTORY\n#STIFFER  # comment\n";
         let input = read(text).expect("inm");
-        assert_eq!(input.scheme, Scheme::Multisecant);
+        assert_eq!(
+            input.scheme,
+            Scheme::Multisecant {
+                factor: 0.2,
+                memories: 8
+            }
+        );
+        assert!(read("MSEC3  0.0   YES\n0.20\n").is_err());
         assert!(input.renormalize);
         assert_eq!(input.background, 0.0);
     }

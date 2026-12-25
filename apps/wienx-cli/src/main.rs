@@ -64,20 +64,28 @@ const USAGE: &str = "usage:
                                     the density CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vector
                                     writes CASE.scf2, CASE.weight, CASE.clmval
                                     not available: GAUSS, TEMP, ROOT, ALL; QTL, EFG, forces (FOR), CASE.output2
-  wienx mixer CASE                  the density for the next iteration and the total energy, straight mixing
-                                    (PRATT in CASE.inm) only, without spin polarization
+  wienx mixer CASE                  the density for the next iteration and the total energy, by straight
+                                    mixing (PRATT in CASE.inm) or the multisecant scheme MSR1 with the
+                                    settings of the template (factor 0.20), without spin polarization
                                     reads CASE.struct, CASE.inm, CASE.inc, CASE.scf, CASE.clmval, and if present
-                                    CASE.clmcor, CASE.clmsc (must be empty), CASE.clmsum_old
+                                    CASE.clmcor, CASE.clmsc (must be empty), CASE.clmsum_old; for MSR1 also
+                                    CASE.in1 (CASE.in1c without inversion) and its state CASE.broyd*, with
+                                    the files .BLim and .Restart that a restart from a converged density
+                                    leaves for the next call
                                     writes CASE.clmsum, CASE.scfm, and CASE.struct when its positions get the
-                                    block of precise positions
-                                    not available: MSR1, MSEC and the other multisecant schemes, semicore
-                                    density, density matrices, orbital potentials, moving atoms
-  wienx scf CASE [-ec RY] [-cc E] [-i N]
+                                    block of precise positions; for MSR1 its state CASE.broyd* and, from
+                                    the second step on, the first line of CASE.in1 (CASE.in1c)
+                                    not available: MSEC3 and the other schemes, the options of MSR1 in
+                                    CASE.inm, the files that steer single steps (.pratt, .msec, ...)
+                                    (.pratt, .msec and so on), semicore density, density matrices, orbital
+                                    potentials, moving atoms
+  wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
                                     mixer in turn until the total energy (-ec, default 0.0001 Ry; not tested
                                     if only -cc is given) and the charge distance (-cc, default not tested)
                                     have settled, at most N iterations (default 40); a file .stop next to
                                     the case ends the run after the current iteration
+                                    CASE.broyd* of an earlier run are removed first, unless -NI is given
                                     adds to CASE.scf, writes CASE.dayfile and the files of the five programs
                                     not available: everything the five programs refuse (spin polarization,
                                     mixing schemes other than PRATT, ...), spin-orbit coupling, k-points in

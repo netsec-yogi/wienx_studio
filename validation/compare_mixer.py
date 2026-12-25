@@ -65,17 +65,35 @@ DEF = """ 5,'a.inm',       'old',    'formatted',-1
 """
 OUT = ("scfm", "clmsum", "struct")
 
-def both(d, tag):
-    """Runs the original and the new command on the files in d. Returns a message if their files differ."""
+STATE = ("broyd1", "broyd2", "broyd2001")
+# what a first step in the restart mode leaves for the next call
+MARKS = (".BLim", ".Restart")
+
+def marks(d):
+    """The marker files in d, which are removed."""
+    found = {}
+    for m in MARKS:
+        if os.path.exists(f"{d}/{m}"):
+            found[m] = open(f"{d}/{m}").read(); os.remove(f"{d}/{m}")
+    return found
+
+def both(d, tag, state=False):
+    """Runs the original and the new command on the files in d. Returns a message if their files differ.
+    With state, both start without a history of the multisecant mixer and the state files they leave are
+    compared as well, byte for byte, and so are the marker files of a restart."""
+    marks(d)
     keep = {e: open(f"{d}/a.{e}").read() for e in ("struct",)}
-    for e in ("scfm", "clmsum", "broyd1", "broyd2"):
+    for e in ("scfm", "clmsum") + STATE:
         if os.path.exists(f"{d}/a.{e}"): os.remove(f"{d}/a.{e}")
     r = subprocess.run([original, "mixer.def"], cwd=d, env=ds.env, capture_output=True, text=True)
     theirs = {e: open(f"{d}/a.{e}").read() if os.path.exists(f"{d}/a.{e}") else None for e in OUT}
-    for e in ("scfm", "clmsum"):
+    binary = {e: open(f"{d}/a.{e}", "rb").read() if os.path.exists(f"{d}/a.{e}") else None for e in STATE}
+    left = marks(d)
+    for e in ("scfm", "clmsum") + STATE:
         if os.path.exists(f"{d}/a.{e}"): os.remove(f"{d}/a.{e}")
     ds.put(d, "a.struct", keep["struct"])
     code, out = ds.run([new, "mixer", "a"], d)
+    ours_left = marks(d)
     stopped = "MIXER END" not in r.stdout + r.stderr
     if stopped and code: return None, f"{tag}: refused by both: {out.strip()[-100:]}"
     if stopped: return f"{tag}: original: {(r.stdout + r.stderr).strip()[-200:]!r}", None
@@ -87,6 +105,12 @@ def both(d, tag):
             u, v = theirs[e].splitlines(), ours.splitlines()
             first = next(((n + 1, p, q) for n, (p, q) in enumerate(zip(u, v)) if p != q), (min(len(u), len(v)) + 1, "", ""))
             return f"{tag}: case.{e} differs in {sum(p != q for p, q in zip(u, v))} of {len(u)}/{len(v)} lines, first {first}", None
+    if state:
+        if ours_left != left: return f"{tag}: marker files differ: {left} and {ours_left}", None
+        for e in STATE:
+            ours = open(f"{d}/a.{e}", "rb").read() if os.path.exists(f"{d}/a.{e}") else None
+            if ours != binary[e]:
+                return f"{tag}: case.{e} differs ({None if ours is None else len(ours)} and {None if binary[e] is None else len(binary[e])} bytes)", None
     return None, None
 
 def case(arg):
@@ -126,8 +150,17 @@ def case(arg):
     if problem: return job, problem
     counts[2] = open(f"{d}/a.clmsum").read().count("\n") + open(f"{d}/a.scfm").read().count("\n")
     forces = open(f"{d}/a.scfm").read().count(":FGL")
+    # 4: the first step of the multisecant mixer (MSR1), from the density of dstart, with its state files
+    ds.put(d, "a.clmsum_old", start)
+    ds.put(d, "a.inm", "MSR1   0.0   YES  (BROYD/PRATT, BG charge (-1 for core hole), norm)\n0.20            mixing FACTOR for BROYD/PRATT scheme\n1.00  1.00      PW and CLM-scaling factors\n9999  8        idum, HISTORY\n")
+    problem, refusal = both(d, "first MSR1 step", state=True)
+    first = 1
+    if problem: return job, problem
+    elif refusal: first = 0
+    else: counts.append(open(f"{d}/a.clmsum").read().count("\n") + open(f"{d}/a.scfm").read().count("\n"))
+    compensated = first and ":INFO: Pseudo Compensation" in open(f"{d}/a.scfm").read()
     shutil.rmtree(f"{work}/{job}")
-    return job, None, (sum(counts), forces, complex_)
+    return job, None, (sum(counts), forces, complex_, first, int(bool(compensated)))
 
 def main():
     alm.only = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -142,6 +175,8 @@ def main():
     print(f"mixer (PRATT): {len(good)} of {len(good) + len(failures)} cases identical to the original in three runs each "
           f"({sum(g[2][0] for g in good)} lines of case.scfm and case.clmsum, {sum(g[2][2] for g in good)} cases complex, "
           f"{sum(1 for g in good if g[2][1])} with force lines)")
+    print(f"first step of MSR1: {sum(g[2][3] for g in good)} of these cases identical to the original, with the state files "
+          f"case.broyd1, broyd2, broyd2001 byte for byte ({sum(g[2][4] for g in good)} with pseudo-charge compensation)")
     for job, _, why in refused: print(f"  not compared: {job}: {why}")
     for job, problem in failures: print(f"  FAILED {job}: {problem}")
     sys.exit(1 if failures else 0)

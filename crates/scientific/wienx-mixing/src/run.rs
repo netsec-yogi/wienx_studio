@@ -4,6 +4,12 @@ use crate::cell::{self, Cell};
 use crate::charges::{self, Charges};
 use crate::files::{self, Sum};
 use crate::input::{self, Scheme};
+use crate::multisecant::first::{self, Setting};
+use crate::multisecant::later;
+use crate::multisecant::pack::{Layout, Sphere};
+use crate::multisecant::potential::Potentials;
+use crate::multisecant::pseudo::{self, Geometry};
+use crate::multisecant::state::{Histories, Main};
 use crate::{energy, positions};
 use std::f64::consts::PI;
 use std::fmt::Write as _;
@@ -14,7 +20,7 @@ use wienx_math::mesh::integrate;
 use wienx_math::Complex64;
 
 /// The contents of the input files.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Files<'a> {
     /// `case.struct`.
     pub structure: &'a str,
@@ -32,6 +38,41 @@ pub struct Files<'a> {
     pub semicore: Option<&'a str>,
     /// `case.clmsum_old`: the density this iteration started from, if there is one.
     pub old: Option<&'a str>,
+    /// `case.broyd1`: the state of the multisecant schemes, if the file exists.
+    pub history: Option<&'a [u8]>,
+    /// `case.in1`, which the multisecant schemes read and rewrite.
+    pub in1: Option<&'a str>,
+    /// `case.in1c`, taken in its place without inversion symmetry.
+    pub in1c: Option<&'a str>,
+    /// `case.broyd2`: the lists of the multisecant schemes, one entry per iteration.
+    pub histories: Option<&'a [u8]>,
+    /// The file of a step of the multisecant schemes (`case.broyd2NNN`), if it exists.
+    pub steps: &'a dyn Fn(usize) -> Option<Vec<u8>>,
+    /// Whether the file `.Restart` exists: the mark that the multisecant scheme left at a restart.
+    pub restart_mark: bool,
+    /// The file `.BLim`, if it exists: a step bound for one call of the multisecant scheme.
+    pub step_limit: Option<&'a str>,
+}
+
+/// The state files that a multisecant step leaves for the next iteration.
+#[derive(Debug, Clone)]
+pub struct State {
+    /// `case.broyd1`.
+    pub main: Vec<u8>,
+    /// `case.broyd2`.
+    pub histories: Vec<u8>,
+    /// The file of this iteration, if it is kept: its number (`case.broyd2NNN`) and its contents.
+    pub step: Option<(usize, Vec<u8>)>,
+    /// The number of the file of an old iteration that is to be removed.
+    pub delete: Option<usize>,
+    /// `case.in1` with its first line rewritten (the flag: it is `case.in1c`), from the second step on.
+    pub in1: Option<(bool, String)>,
+    /// Files that the original leaves in the directory for its next call after a restart from a converged
+    /// density (`.BLim`, `.Restart`), with their contents.
+    pub marks: Vec<(&'static str, String)>,
+    /// True if the step took the bound of the file `.BLim`, which is then to be removed. The mark `.Restart`
+    /// is used up by every call.
+    pub used_step_limit: bool,
 }
 
 /// What `mixer` writes.
@@ -53,6 +94,10 @@ pub struct Output {
     pub factor: f64,
     /// Charges of the mixed density.
     pub charges: Charges,
+    /// The state of the multisecant schemes after this step; `None` for straight mixing.
+    pub state: Option<State>,
+    /// True if there was no old density: the original then empties `case.broyd1`.
+    pub clear_history: bool,
 }
 
 /// Regularization of the multisecant methods, which the line `:MIX` shows also for straight mixing.
@@ -112,16 +157,13 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         .filter(|t| files::present(t))
         .map(|t| files::read(t, &points, "case.clmsum_old"))
         .transpose()?;
-    let factor = match (input.scheme, &old) {
+    let mut factor = match (input.scheme, &old) {
         (_, None) => 1.0,
         (Scheme::Pratt(factor), Some(_)) => factor,
-        (Scheme::Multisecant, Some(_)) => {
-            return Err(Error::Invalid(format!(
-                "case.inm: the mixing scheme {} is not available, only PRATT",
-                input.word
-            )))
-        }
+        (Scheme::Multisecant { .. }, Some(_)) => 0.0,
     };
+    let mut state = None;
+    let mut mix_line = None;
 
     // The densities in the spheres: valence, with its spherical part brought to the norm of the core density,
     // plus core.
@@ -244,6 +286,10 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     let step = charges::step_function(&cell, &structure, &places.list, &vectors[..used], inversion);
     w.push_str("     \n       CHARGES OF NEW CHARGE DENSITY\n");
     let found = charges::charges(&cell, &structure, &step, &new, &clm, 'N', summary.pseudo_charge, &mut w);
+    let (new_pseudo, new_error) = (
+        found.pseudo,
+        charges::charge_error(&structure, &found, input.background),
+    );
     if let Some(f) = charges::normalize_waves(
         &structure,
         &found,
@@ -271,18 +317,160 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
             scale(&mut before[..used], f);
         }
         w.push_str("     \n       CONVERGENCE TEST\n");
-        distance = Some(charges::distance(&structure, &clm, &old_clm, &mut w));
-        let rest = 1.0 - factor;
-        for (new, old) in clm.iter_mut().flatten().zip(old_clm.iter().flatten()) {
-            for (a, b) in new.iter_mut().zip(old) {
-                *a = *a * factor + rest * b;
+        let old_error = charges::charge_error(&structure, &found, input.background);
+        let old_pseudo = found.pseudo;
+        let (total, each) = charges::distance_parts(&structure, &clm, &old_clm, &mut w);
+        distance = Some(total);
+        if let Scheme::Multisecant {
+            factor: greed,
+            memories,
+        } = input.scheme
+        {
+            // The first step of a history (qmix9.f without memory).
+            let star_size = |g: [i32; 3]| cell::star(&structure, g).0.len();
+            let b = &cell.br1;
+            let squared = |g: [i32; 3]| {
+                let sk = [f64::from(g[0]), f64::from(g[1]), f64::from(g[2])];
+                let ssk: [f64; 3] = std::array::from_fn(|i| sk[0] * b[i][0] + sk[1] * b[i][1] + sk[2] * b[i][2]);
+                ssk[0] * ssk[0] + ssk[1] * ssk[1] + ssk[2] * ssk[2]
+            };
+            let spheres: Vec<Sphere> = structure
+                .sites
+                .iter()
+                .zip(&clm)
+                .map(|(site, values)| Sphere {
+                    multiplicity: site.positions.len() as u32,
+                    r0: site.r0,
+                    dx: charges::mesh(site.r0, site.rmt, site.mesh_points).1,
+                    points: site.mesh_points,
+                    harmonics: values.len(),
+                })
+                .collect();
+            let layout = Layout::new(inversion, &vectors[..used], &star_size, &squared, cell.volume, spheres);
+            let (position, residual) = layout.pack(&before, &new, &old_clm, &clm);
+            let atoms: usize = multiplicity.iter().sum();
+            let largest = each.iter().copied().fold(-1.0_f64, f64::max);
+            let squares: f64 = each.iter().zip(&multiplicity).map(|(q, m)| q * q * *m as f64).sum();
+            let rms = (0.5 * squares / atoms as f64).sqrt();
+            let transition = structure
+                .sites
+                .iter()
+                .any(|s| (s.z > 20.0 && s.z <= 29.0) || (s.z > 38.0 && s.z <= 47.0) || s.z > 56.0);
+            let setting = Setting {
+                factor: greed,
+                memories,
+                distance: total.max(largest / 3.0).max(rms),
+                largest,
+                transition,
+                charge_error: new_error + old_error,
+                atoms_in_cell: atoms as u32,
+                restart: files.restart_mark,
+                step_limit: match files.step_limit {
+                    Some(text) => Some(
+                        text.split([' ', ','])
+                            .find(|t| !t.trim().is_empty())
+                            .and_then(|t| t.trim().replace(['d', 'D'], "e").parse::<f64>().ok())
+                            .ok_or_else(|| Error::Invalid("the file .BLim does not hold a number".into()))?,
+                    ),
+                    None => None,
+                },
+            };
+            let in1 = if inversion { files.in1 } else { files.in1c }.ok_or_else(|| {
+                Error::Invalid(
+                    "the multisecant scheme reads case.in1 (case.in1c without inversion), which is missing".into(),
+                )
+            })?;
+            let past = files.history.and_then(Main::read);
+            if let Some(main) = &past {
+                // A step with the history of the earlier ones.
+                let histories = Histories::read(files.histories.unwrap_or(&[]));
+                let potentials = Potentials::read(files.scf, structure.sites.len());
+                let taken = later::step(
+                    &layout,
+                    &position,
+                    &residual,
+                    &setting,
+                    used,
+                    in1,
+                    &later::Past {
+                        main,
+                        histories: &histories,
+                        step: files.steps,
+                    },
+                    &potentials,
+                )?;
+                w.push_str(&taken.text);
+                layout.unpack(&taken.position, &mut mixed, &mut clm);
+                mix_line = Some(taken.mix_line);
+                factor = taken.greed;
+                state = Some(State {
+                    main: taken.main.write(),
+                    histories: taken.histories.write(),
+                    step: taken.file,
+                    delete: taken.delete,
+                    in1: Some((!inversion, later::rewrite_in1(in1, &taken.in1_line))),
+                    marks: Vec::new(),
+                    used_step_limit: true,
+                });
+            } else {
+                let mut taken = first::step(&layout, &position, &residual, &setting, used, in1)?;
+                w.push_str(&taken.text);
+                layout.unpack(&taken.position, &mut mixed, &mut clm);
+                if new_error + old_error <= 0.5 && (new_pseudo - old_pseudo).abs() > 0.125 {
+                    let lengths: Vec<f64> = vectors[..used].iter().map(|g| squared(*g).sqrt()).collect();
+                    let stars: Vec<usize> = vectors[..used].iter().map(|g| star_size(*g)).collect();
+                    let radii: Vec<f64> = structure.sites.iter().map(|s| s.rmt).collect();
+                    let geometry = Geometry {
+                        inversion,
+                        volume: cell.volume,
+                        multiplicities: &multiplicity,
+                        radii: &radii,
+                        positions: &places.list,
+                        vectors: &vectors[..used],
+                        lengths: &lengths,
+                        stars: &stars,
+                    };
+                    pseudo::compensate(&geometry, &mut mixed[..used], &new[..used], &mut w);
+                    taken.main.scalars.flags[3] = true;
+                }
+                factor = taken.greed;
+                state = Some(State {
+                    main: taken.main.write(),
+                    histories: taken.histories.write(),
+                    step: Some((1, taken.first_file)),
+                    delete: None,
+                    in1: None,
+                    marks: if taken.restart {
+                        vec![
+                            (".BLim", " 0.1D0\n".to_string()),
+                            (".Restart", " Restart\n".to_string()),
+                        ]
+                    } else {
+                        Vec::new()
+                    },
+                    used_step_limit: false,
+                });
             }
-        }
-        for i in 0..used {
-            mixed[i] = Complex64::new(
-                new[i].re * factor + rest * before[i].re,
-                new[i].im * factor + rest * before[i].im,
-            );
+            if !inversion {
+                for v in &mut new[..used] {
+                    if v.im.abs() < 1e-15 {
+                        v.im = 0.0;
+                    }
+                }
+            }
+        } else {
+            let rest = 1.0 - factor;
+            for (new, old) in clm.iter_mut().flatten().zip(old_clm.iter().flatten()) {
+                for (a, b) in new.iter_mut().zip(old) {
+                    *a = *a * factor + rest * b;
+                }
+            }
+            for i in 0..used {
+                mixed[i] = Complex64::new(
+                    new[i].re * factor + rest * before[i].re,
+                    new[i].im * factor + rest * before[i].im,
+                );
+            }
         }
     } else {
         for i in 0..used {
@@ -293,13 +481,20 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
             };
         }
     }
-    let _ = writeln!(
-        w,
-        ":MIX  :  PRATT  REGULARIZATION: {} GREED:{} {:16}",
-        scientific(REGULARIZATION, 9, 2),
-        fixed_or_stars(factor, 8, 5),
-        ""
-    );
+    match mix_line {
+        Some(line) => {
+            let _ = writeln!(w, "{line}");
+        }
+        None => {
+            let _ = writeln!(
+                w,
+                ":MIX  :  PRATT  REGULARIZATION: {} GREED:{} {:16}",
+                scientific(REGULARIZATION, 9, 2),
+                fixed_or_stars(factor, 8, 5),
+                ""
+            );
+        }
+    }
     w.push_str("     \n       CHARGES OF MIXED CHARGE DENSITY\n");
     let found = charges::charges(&cell, &structure, &step, &mixed, &clm, 'C', None, &mut w);
     let f = charges::renormalize(&structure, &found, input.background, input.renormalize, 3, &mut w);
@@ -445,5 +640,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         distance,
         factor,
         charges: found,
+        state,
+        clear_history: old.is_none(),
     })
 }

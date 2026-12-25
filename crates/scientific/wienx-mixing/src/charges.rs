@@ -146,6 +146,13 @@ pub fn charges(
 }
 
 /// Number of electrons the nuclei ask for (with the background charge) and number found.
+/// `|Z - Q|` for a density: how far its charge is from that of the nuclei (with the background charge).
+#[must_use]
+pub fn charge_error(structure: &Structure, charges: &Charges, background: f64) -> f64 {
+    let (z, q, _) = balance(structure, charges, background);
+    (z - q).abs()
+}
+
 fn balance(structure: &Structure, charges: &Charges, background: f64) -> (f64, f64, usize) {
     let (mut z, mut q, mut atoms) = (0.0, charges.interstitial, 0);
     for (site, sphere) in structure.sites.iter().zip(&charges.spheres) {
@@ -241,6 +248,17 @@ pub fn renormalize(
 
 /// `DISTAN`: the charge distance between two densities, from their spherical parts; writes `:DTO` and `:DIS`.
 pub fn distance(structure: &Structure, new: &[Vec<Vec<f64>>], old: &[Vec<Vec<f64>>], w: &mut String) -> f64 {
+    distance_parts(structure, new, old, w).0
+}
+
+/// [`distance`] with the distance of every atom, which the multisecant schemes use as well.
+pub fn distance_parts(
+    structure: &Structure,
+    new: &[Vec<Vec<f64>>],
+    old: &[Vec<Vec<f64>>],
+    w: &mut String,
+) -> (f64, Vec<f64>) {
+    let mut each = Vec::new();
     let (mut total, mut atoms, mut largest, mut where_) = (0.0, 0.0, 0.0, 0);
     for (jatom, site) in structure.sites.iter().enumerate() {
         let (r, dx) = mesh(site.r0, site.rmt, site.mesh_points);
@@ -248,6 +266,7 @@ pub fn distance(structure: &Structure, new: &[Vec<Vec<f64>>], old: &[Vec<Vec<f64
             .map(|j| ((new[jatom][0][j] - old[jatom][0][j]) / r[j]).powi(2))
             .collect();
         let q = integrate(&r, dx, &rho).sqrt();
+        each.push(q);
         let mult = site.positions.len() as f64;
         total += q * mult;
         if largest < q {
@@ -273,7 +292,7 @@ pub fn distance(structure: &Structure, new: &[Vec<Vec<f64>>], old: &[Vec<Vec<f64
         1,
         fixed_or_stars(total, 15, decimals)
     );
-    total
+    (total, each)
 }
 
 #[cfg(test)]
