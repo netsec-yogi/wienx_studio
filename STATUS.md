@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 313 passed, 0 failed (2026-12-25, with the spin-polarized mixer and cycle) |
+| `cargo test --workspace` | 316 passed, 0 failed (2026-12-25, with the spin-polarized cycle and starting moments) |
 | `npm test` (frontend unit tests) | 64 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 16 steps passed (2026-12-25; one spin-polarized calculation of bcc Fe and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -365,8 +365,19 @@ without symmetry, 7 in which the original fails.
     from the moments of the configurations in `case.inst`), the number of bands in `case.in1` not halved.
     28 of the 162 comparisons run with it: 23 identical in all files, 2 stopped by both, 3 differ by recorded
     defects of the original.
-  - **Not migrated** (refused with a message): `-prec 2` and `3`, antiferromagnetic order set by hand
-    (`instgen_lapw -ask`), reduction of the
+  - Starting moments (`wienx instgen CASE [-up|-dn|-nm|-ask LETTERS]`, `wienx init -moments LETTERS`): the
+    atomic configurations with the moment of every atom up, down or absent, from the three tables of
+    `instgen_lapw`; the letters are the answers to its questions, one for each atom (DECISIONS D-043).
+    `validation/compare_instgen.py`: 790 of 790 files identical to the script's (118 elements alone and 40
+    random groups, each with the default, `-up`, `-dn`, `-nm` and `-ask`); for seaborgium the four lines
+    that the script misspells (D-25) are the only difference. With `-moments ud` on bcc Fe and Cr as cells
+    of two atoms, all 13 files of `init_lapw -b -sp` after `instgen_lapw -ask` are identical. To convergence
+    (`MOMENTS=ud scf_alone.sh`): the first 4 (Fe) and 12 (Cr) iterations as the original prints them, then
+    the two runs separate (the mirror symmetry of the two spins is not held by anything, and the energy
+    hardly depends on the size of the moment) and meet again: Fe 22 and 23 iterations, the same energy as
+    printed, moments 1.67261 and 1.67253 μB; Cr 21 and 23 iterations, energies within 3e-8 Ry, 1.12356 μB
+    in both. In the application: the field "Starting moments" of a spin-polarized calculation.
+  - **Not migrated** (refused with a message): `-prec 2` and `3`, reduction of the
     spheres (`-red`, `setrmt`), the interactive mode; `sgroup` is not run and no day file is written (D-027).
   - Found on the way (docs/NUMERICAL_ALGORITHMS.md): D-25 (`instgen_lapw`, seaborgium unreadable), D-26
     (`latsym.f`, translations of `CXZ` lattices), platform-dependent rounding of RKmax, an endless loop after

@@ -11,6 +11,9 @@
 # Fermi function (TEMP in case.in2) or "-fermits 0.004" (TEMPS); NUMK: another number of k-points.
 # SP=1 in the environment: a spin-polarized calculation (init_lapw -sp, runsp_lapw; wienx scf finds the
 # densities of both spins and runs the spin-polarized cycle); the magnetic moments are compared as well.
+# MOMENTS in the environment (with SP=1): one letter for each atom of the struct file, u, d or n; the
+# configurations are then those of instgen_lapw -ask with these answers (an antiferromagnetic start), and a
+# second initialisation by `wienx init -sp -moments` must leave the same files.
 # DSTART in the environment: a dstart of WIEN2k to use in place of the one of the reference, for a case with the
 # file .lcore: there run_lapw calls dstart -lcore in every iteration, and the unchanged dstart never defines its
 # variable tau_mode (docs/NUMERICAL_ALGORITHMS.md D-18), so that it superposes the core densities in one of two
@@ -31,7 +34,20 @@ fi
 if [ -n "$SP" ]; then sp=-sp; run=runsp_lapw; else sp=; run=run_lapw; fi
 export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STACKSIZE=256M; ulimit -s unlimited
 i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
+if [ -n "$MOMENTS" ]; then
+  ( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; echo "$MOMENTS" | fold -w1 | instgen_lapw -s -ask > instgen.log 2>&1 )
+fi
 ( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b $sp -numk "${NUMK:-1000}" -rkmax 7 -vxc PBE $INIT > init.log 2>&1 )
+if [ -n "$MOMENTS" ]; then
+  j=$w/init_wienx/$n; rm -rf "$w/init_wienx"; mkdir -p "$j"; cat "$src" > "$j/$n.struct"
+  ( cd "$j"; "$new" init "$n" $sp -moments "$MOMENTS" -numk "${NUMK:-1000}" -rkmax 7 -vxc PBE $INIT > init.log 2>&1 ) || echo "wienx init ended with an error: $(tail -1 "$j/init.log")"
+  same=0; other=
+  for e in struct inst in0 in1 in1c in2 in2c inc inm inq klist kgen clmsum clmup clmdn; do
+    [ -e "$i/$n.$e" ] || continue
+    if cmp -s "$i/$n.$e" "$j/$n.$e"; then same=$((same+1)); else other="$other $e"; fi
+  done
+  echo "init with the moments $MOMENTS: $same files of init_lapw and wienx init identical; different:${other:- none}"
+fi
 [ "${SCHEME:-PRATT}" = PRATT ] && sed -i '1s/^...../PRATT/' "$i/$n.inm"
 for kind in original wienx; do
   d=$w/$kind/$n; rm -rf "$w/$kind"; mkdir -p "$w/$kind"; cp -r "$i" "$d"

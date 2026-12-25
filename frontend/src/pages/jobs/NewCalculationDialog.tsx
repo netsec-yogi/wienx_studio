@@ -72,6 +72,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [precision, setPrecision] = useState<"0" | "1">("1");
   const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
   const [spin, setSpin] = useState<"no" | "yes">("no");
+  const [moments, setMoments] = useState("");
   const [kpoints, setKpoints] = useState("");
   const [rkmax, setRkmax] = useState("");
   const [broadening, setBroadening] = useState("");
@@ -91,6 +92,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     structure:
       source === "project" && projects.find((entry) => entry.id === project)?.has_structure !== true
         ? "This project has no structure yet. Import or build one in the structure editor, or choose a struct file."
+        : null,
+    moments:
+      spin === "yes" && moments.trim() !== "" && !/^[udn]+$/.test(moments.trim())
+        ? "The starting moments are one letter for each atom: u, d or n."
         : null,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),
     rkmax: decimalError(rkmax, "RKmax") ?? rkmaxRange,
@@ -123,6 +128,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (chargeLimit.trim() !== "") settings.charge_limit = chargeLimit.trim();
     if (iterations.trim() !== "") settings.max_iterations = Number(iterations);
     if (spin === "yes") settings.spin_polarized = true;
+    if (spin === "yes" && moments.trim() !== "") settings.moments = moments.trim();
     if (source === "file" && radii === "set") settings.set_radii = true;
     if (symmetry !== null) settings.find_symmetry = symmetry !== "given";
     const tolerance = symmetry === null ? undefined : ROUNDED[symmetry];
@@ -227,8 +233,17 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             value={spin}
             options={SPIN}
             onChange={setSpin}
-            hint="Spin-polarized: every atom starts with the moment of its free atom, all in the same direction, as init_lapw -sp of WIEN2k does. An antiferromagnetic start cannot be set. Takes about twice the time."
+            hint="Spin-polarized: every atom starts with the moment of its free atom, all in the same direction, as init_lapw -sp of WIEN2k does. Takes about twice the time."
           />
+          {spin === "yes" && (
+            <TextField
+              label="Starting moments"
+              value={moments}
+              onChange={setMoments}
+              error={shown(errors.moments)}
+              hint="Empty: all up. For an antiferromagnetic start one letter for each inequivalent atom in the order of the struct file: u (up), d (down), n (none), such as ud. Atoms that are to differ must be different atoms of the structure; with the symmetry search the order is that of its result, and a wrong count ends the calculation with the list of atoms."
+            />
+          )}
           <TextField
             label="k-points in the whole Brillouin zone"
             value={kpoints}

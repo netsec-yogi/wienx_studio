@@ -73,6 +73,44 @@ fn mesh_wish(options: &mut Vec<&str>) -> Result<Mesh> {
 
 /// `init_lapw -b`. Returns false if a program reports that it did not finish properly.
 #[allow(clippy::too_many_lines)]
+/// The moments named by the letters `u`, `d`, `n` (commas between them are allowed), as the answers to
+/// `instgen_lapw -ask`.
+fn moments_of(letters: &str) -> Result<Vec<configurations::Moment>> {
+    let moments: Option<Vec<_>> = letters
+        .chars()
+        .filter(|c| *c != ',')
+        .map(configurations::Moment::from_letter)
+        .collect();
+    match moments {
+        Some(m) if !m.is_empty() => Ok(m),
+        _ => Err(Error::Invalid(format!(
+            "'{letters}' does not name moments: one letter for each atom of the struct file, u (up), d (down) or n (none)"
+        ))),
+    }
+}
+
+/// `wienx instgen CASE [-up | -dn | -nm | -ask LETTERS]`: the atomic configurations `CASE.inst` from
+/// `CASE.struct`, as `instgen_lapw -s` writes them; `-ask` takes the answers of the script's questions as one
+/// letter for each atom. An existing file is replaced.
+pub fn instgen(case: &str, options: &[&str]) -> Result<bool> {
+    use configurations::Moment;
+    let moments = match options {
+        [] | ["-up"] => vec![Moment::Up],
+        ["-dn"] => vec![Moment::Down],
+        ["-nm"] => vec![Moment::None],
+        ["-ask", letters] => moments_of(letters)?,
+        _ => return Err(Error::Invalid("instgen takes -up, -dn, -nm or -ask LETTERS".into())),
+    };
+    let structure = read(case, "struct")?;
+    write(case, "inst", &configurations::inst_of(&structure, &moments)?)?;
+    println!(
+        "{} atoms: {}",
+        configurations::symbols(&structure).len(),
+        configurations::symbols(&structure).join(" ")
+    );
+    Ok(true)
+}
+
 pub fn init(case: &str, options: &[&str]) -> Result<bool> {
     let mut options = options.to_vec();
     let mesh = mesh_wish(&mut options)?;
@@ -122,6 +160,11 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
     let (wanted, unwanted) = (flags.switch("-hdlo"), flags.switch("-nohdlo"));
     let high_los = wanted && !unwanted;
     let spin_polarized = flags.switch("-sp");
+    // not an option of init_lapw: the answers of instgen_lapw -ask, which a user of WIEN2k gives before it
+    let moments = flags
+        .value::<String>("-moments")?
+        .map(|letters| moments_of(&letters))
+        .transpose()?;
     for missing in ["-red", "-nodstart", "-s", "-e", "-m", "-bw", "-f"] {
         if flags.switch(missing) {
             return Err(Error::Invalid(format!("init {missing} is not available")));
@@ -193,7 +236,9 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
 
     // lstart, with the configurations of instgen_lapw unless the case has its own
     println!("init: lstart");
-    if !Path::new(&format!("{case}.inst")).exists() {
+    if let Some(moments) = &moments {
+        write(case, "inst", &configurations::inst_of(&read(case, "struct")?, moments)?)?;
+    } else if !Path::new(&format!("{case}.inst")).exists() {
         write(case, "inst", &configurations::inst(&read(case, "struct")?)?)?;
     }
     let limit = core_limit.to_string();

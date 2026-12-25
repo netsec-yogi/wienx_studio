@@ -171,6 +171,11 @@ CalculationSettings   all optional; unknown entries are refused
   spin_polarized: bool             a collinear spin-polarized calculation, as init_lapw -sp and runsp_lapw:
                                    every atom starts with the moment of its free atom, all in one direction
                                    (default false); becomes the option -sp of the initialisation and the cycle
+  moments: string                  only with spin_polarized: the moment each atom starts with, one letter for
+                                   each inequivalent atom in the order of the struct file the initialisation
+                                   works on (after the symmetry search, if there is one): u up, d down, n none,
+                                   as the answers to instgen_lapw -ask; becomes -moments of the initialisation.
+                                   A wrong count ends the job with a message that lists the atoms
   set_radii: bool                  set the sphere radii from the neighbour distances first, as setrmt_lapw
                                    (default false: the radii of the struct file)
   find_symmetry: bool              find space group, conventional cell and equivalent atoms first, as x sgroup, and

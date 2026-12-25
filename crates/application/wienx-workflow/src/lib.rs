@@ -128,9 +128,14 @@ const USAGE: &str = "usage:
                                     CASE.inm (spin flips among them), the files that steer single steps
                                     (.pratt, .msec and so on), density matrices, orbital
                                     potentials, moving atoms
+  wienx instgen CASE [-up | -dn | -nm | -ask LETTERS]
+                                    the atomic configurations CASE.inst from CASE.struct (instgen_lapw):
+                                    all atoms with their moment up (default), down, or without a moment;
+                                    -ask LETTERS: one letter for each atom of the struct file, u, d or n
+                                    (the answers to the questions of instgen_lapw -ask)
   wienx init CASE [-prec 0|1[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
              [-ecut RY] [-rkmax X] [-lvns L] [-lmax L] [-gmax G] [-fftfac F] [-fft N1 N2 N3] [-autofft]
-             [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo] [-sp]
+             [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo] [-sp] [-moments LETTERS]
                                     the initialisation of a calculation from CASE.struct alone (init_lapw in
                                     batch mode with instgen_lapw): nn, symmetry, atomic configurations,
                                     lstart, the inputs of the cycle with the choices of the precision,
@@ -138,9 +143,12 @@ const USAGE: &str = "usage:
                                     -sp: a spin-polarized calculation (init_lapw -sp): also the starting
                                     densities of both spins, CASE.clmup and CASE.clmdn, from the moments
                                     of the atomic configurations in CASE.inst
+                                    -moments LETTERS: CASE.inst with a moment up (u), down (d) or none (n)
+                                    for each atom of the struct file in its order, as wienx instgen -ask
+                                    writes it, for an antiferromagnetic start (-moments ud); without it an
+                                    existing CASE.inst is used, else all moments are up
                                     not available: sgroup (it changes no file in batch mode), -prec 2 and 3,
-                                    reduction of the spheres (-red), antiferromagnetic order set by hand
-                                    (instgen_lapw -ask), the day file
+                                    reduction of the spheres (-red), the day file
   wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI] [-sp]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
                                     mixer in turn (with the file .lcore, which the initialisation leaves when
@@ -251,6 +259,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         ["mixer", case, ref options @ ..] => programs::mixer(case, options),
+        ["instgen", case, ref options @ ..] => init::instgen(case, options),
         ["init", case, ref options @ ..] => init::init(case, options),
         ["scf", case, ref options @ ..] => programs::scf(case, options),
         ["testconv", case, ref options @ ..] => programs::testconv(case, options),

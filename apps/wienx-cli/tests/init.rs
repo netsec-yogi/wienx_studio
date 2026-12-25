@@ -51,3 +51,32 @@ fn gallium_arsenide_as_init_lapw() {
     }
     std::fs::remove_dir_all(&work).unwrap();
 }
+
+/// `wienx instgen -ask dn` against the file that `instgen_lapw -s -ask` writes for the answers d and n.
+#[test]
+fn configurations_with_a_moment_for_each_atom_as_instgen_lapw() {
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/golden/init_gaas");
+    let work = std::env::temp_dir().join(format!("wienx-instgen-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::copy(golden.join("input.struct"), work.join("c.struct")).unwrap();
+    let run = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_wienx"))
+            .args(["instgen", "c"])
+            .args(options)
+            .current_dir(&work)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&["-ask", "dn"]).status.success());
+    assert!(std::fs::read(work.join("c.inst")).unwrap() == std::fs::read(golden.join("c.inst_ask_dn")).unwrap());
+    // without options: the file of the initialisation
+    assert!(run(&[]).status.success());
+    assert!(std::fs::read(work.join("c.inst")).unwrap() == std::fs::read(golden.join("c.inst")).unwrap());
+    // one answer too many, or a letter that is none of the three
+    for wrong in ["udn", "ux"] {
+        let refused = run(&["-ask", wrong]);
+        assert_eq!(refused.status.code(), Some(2), "{wrong}");
+    }
+    std::fs::remove_dir_all(&work).unwrap();
+}

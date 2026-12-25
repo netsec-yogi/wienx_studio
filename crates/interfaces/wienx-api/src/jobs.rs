@@ -43,6 +43,11 @@ pub struct CalculationSettings {
     /// the moment of its free atom, all in the same direction (default: without spin polarization).
     #[serde(default)]
     pub spin_polarized: bool,
+    /// The moment each atom starts with, for an antiferromagnetic start: one letter for each inequivalent atom
+    /// in the order of the struct file the initialisation works on, `u` (up), `d` (down) or `n` (none), as the
+    /// answers to `instgen_lapw -ask`. Only with `spin_polarized`; without it all moments are up.
+    #[serde(default)]
+    pub moments: Option<String>,
     /// Set the sphere radii from the distances to the nearest neighbours before the initialisation, as
     /// `setrmt_lapw` does (default: the radii of the struct file are used).
     #[serde(default)]
@@ -145,6 +150,18 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
         // the cycle would find the two densities by itself; with the option it stops if they are missing
         init.push("-sp".to_string());
         scf.push("-sp".to_string());
+    }
+    if let Some(m) = &s.moments {
+        if !s.spin_polarized {
+            return Err("starting moments were given, but the calculation is not spin-polarized".into());
+        }
+        if m.is_empty() || m.len() > 1000 || !m.chars().all(|c| matches!(c, 'u' | 'd' | 'n')) {
+            return Err(format!(
+                "the starting moments must be one letter for each atom, u, d or n, got '{}'",
+                m.chars().take(40).collect::<String>()
+            ));
+        }
+        add(&mut init, "-moments", m.clone());
     }
     Ok((init, scf))
 }
@@ -255,6 +272,8 @@ mod tests {
                 vec!["-sp".to_string()]
             )
         );
+        let (init, _) = options(Some(&settings(json!({ "spin_polarized": true, "moments": "udn" })))).unwrap();
+        assert_eq!(init, ["-sp", "-moments", "udn"]);
     }
 
     #[test]
@@ -271,6 +290,10 @@ mod tests {
             json!({ "energy_limit": "1e-4" }),
             json!({ "charge_limit": "0" }),
             json!({ "max_iterations": 0 }),
+            json!({ "moments": "ud" }),
+            json!({ "spin_polarized": true, "moments": "" }),
+            json!({ "spin_polarized": true, "moments": "u d" }),
+            json!({ "spin_polarized": true, "moments": "-sp" }),
         ] {
             assert!(options(Some(&settings(bad.clone()))).is_err(), "{bad}");
         }

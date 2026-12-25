@@ -187,13 +187,18 @@ describe("calculations", () => {
     fireEvent.change(within(dialog).getByLabelText("Exchange-correlation functional"), { target: { value: "LDA" } });
     fireEvent.change(within(dialog).getByLabelText("Sphere radii"), { target: { value: "set" } });
     fireEvent.change(within(dialog).getByLabelText("Magnetism"), { target: { value: "yes" } });
+    fireEvent.change(within(dialog).getByLabelText("Starting moments"), { target: { value: "up" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    expect(await within(dialog).findByText("The starting moments are one letter for each atom: u, d or n.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText("Starting moments"), { target: { value: "ud" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
       project_id: "p1",
       name: "si",
       struct_file: "struct text\n",
-      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true },
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud" },
     });
 
     // The page of the new job says what the engine is doing and invents no numbers.
