@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
+import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -21,7 +21,7 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeTruthy();
     expect(await screen.findByRole("link", { name: /Fixture project/ })).toBeTruthy();
-    expect(screen.getByText("No calculation engine available yet")).toBeTruthy();
+    expect(await screen.findByText("No calculation is running")).toBeTruthy();
     const status = within(screen.getByLabelText("Status bar"));
     await waitFor(() => expect(status.getByText("connected")).toBeTruthy());
     expect(status.getByText("WienX 0.1.0-test")).toBeTruthy();
@@ -44,7 +44,7 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     const backend = installFakeBackend({ settings: { ...SETTINGS, onboarding_done: false } });
     render(<App />);
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/does/).textContent).toContain("calculation engine");
+    expect(within(dialog).getByText(/This version lets you/).textContent).toContain("never shows made-up results");
     fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
     expect(await within(dialog).findByText("Fixture CPU 9000")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
@@ -153,5 +153,94 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(backend.requests("PUT", "/projects/p1/structure")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText("● Unsaved changes")).toBeNull());
+  });
+});
+
+describe("calculations", () => {
+  it("starts a calculation from a struct file with the settings typed in", async () => {
+    const backend = installFakeBackend();
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Job Manager" })).toBeTruthy();
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = await screen.findByRole("dialog");
+
+    // Nothing is sent while the form is incomplete or holds a number the backend would refuse.
+    fireEvent.change(within(dialog).getByLabelText("Energy convergence (Ry)"), { target: { value: "1e-4" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    expect(await within(dialog).findByText("Choose the struct file of the structure.")).toBeTruthy();
+    expect(within(dialog).getByText("A calculation needs a name.")).toBeTruthy();
+    expect(within(dialog).getByText("The energy limit must be a positive decimal number such as 0.0001.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+
+    const file = new File(["struct text\n"], "si.struct", { type: "text/plain" });
+    fireEvent.change(within(dialog).getByLabelText("Struct file"), { target: { files: [file] } });
+    expect(await within(dialog).findByText(/si\.struct \(12 B\)/)).toBeTruthy();
+    await waitFor(() => expect(within(dialog).getByLabelText<HTMLInputElement>("Name").value).toBe("si"));
+    fireEvent.change(within(dialog).getByLabelText("Energy convergence (Ry)"), { target: { value: "0.00001" } });
+    fireEvent.change(within(dialog).getByLabelText("k-points in the whole Brillouin zone"), { target: { value: "200" } });
+    fireEvent.change(within(dialog).getByLabelText("Exchange-correlation functional"), { target: { value: "LDA" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
+      project_id: "p1",
+      name: "si",
+      struct_file: "struct text\n",
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40 },
+    });
+
+    // The page of the new job says what the engine is doing and invents no numbers.
+    expect(await screen.findByRole("heading", { level: 1, name: "si" })).toBeTruthy();
+    expect(window.location.hash).toBe("#/jobs/j-new");
+    expect(screen.getByText("Initialisation")).toBeTruthy();
+    expect(screen.getByText(/No iteration is finished yet/)).toBeTruthy();
+    expect(screen.getByText(/The calculation has not ended/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("shows a finished calculation as the engine recorded it, and deletes it", async () => {
+    const backend = installFakeBackend({ jobs: [JOB] });
+    window.location.hash = "#/jobs";
+    render(<App />);
+    const row = within(await screen.findByRole("row", { name: /Fixture run/ }));
+    expect(row.getByText("Completed")).toBeTruthy();
+    expect(row.getByText("Converged after 2 iterations")).toBeTruthy();
+    expect(row.getByText("-1160.14339288")).toBeTruthy();
+    expect(row.getByText("Fixture project")).toBeTruthy();
+    expect(row.getByText("30 s")).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: "Fixture run" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Fixture run" })).toBeTruthy();
+    expect(screen.getByText("-1160.14339288 Ry")).toBeTruthy();
+    expect(screen.getByText("0.603 eV")).toBeTruthy();
+    expect(screen.getByText("-prec 1 -vxc PBE -ec 0.0001 -i 40")).toBeTruthy();
+    const table = within(screen.getByRole("table", { name: "SCF iterations" }));
+    expect(table.getAllByRole("row")).toHaveLength(3);
+    expect(table.getByText("0.0456789")).toBeTruthy();
+    expect(table.getAllByText("not tested")).toHaveLength(2);
+    expect(screen.getByRole("img", { name: /Charge distance per iteration/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Output" }));
+    expect(await screen.findByText(/converged after 2 iterations/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    fireEvent.click(await screen.findByRole("button", { name: "case.scf" }));
+    expect((await screen.findByLabelText("Content of case.scf")).textContent).toBe(":ENE  : -1160.14339288\n");
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const confirm = await screen.findByRole("dialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Delete calculation" }));
+    await waitFor(() => expect(backend.requests("DELETE", "/jobs/j1")).toHaveLength(1));
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+  });
+
+  it("lists the calculations of a project on its page", async () => {
+    installFakeBackend({ jobs: [JOB] });
+    window.location.hash = "#/projects/p1";
+    render(<App />);
+    const row = within(await screen.findByRole("row", { name: /Fixture run/ }));
+    expect(row.getByText("Converged after 2 iterations")).toBeTruthy();
   });
 });

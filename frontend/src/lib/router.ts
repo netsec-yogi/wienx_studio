@@ -42,6 +42,7 @@ export const routes = {
   structure: "/structure",
   calculations: "/calculations",
   jobs: "/jobs",
+  job: (id: string) => `/jobs/${encodeURIComponent(id)}`,
   visualization: "/visualization",
   results: "/results",
   validation: "/validation",

@@ -132,6 +132,21 @@ pub struct Job {
     pub exit_code: Option<i32>,
 }
 
+impl Job {
+    /// Seconds the process of the job has run: until now while it runs, until its end afterwards; `None` if
+    /// it never started.
+    #[must_use]
+    pub fn elapsed_seconds(&self) -> Option<f64> {
+        let parse = |t: &str| time::OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339).ok();
+        let start = parse(self.started_at.as_deref()?)?;
+        let end = match &self.finished_at {
+            Some(t) => parse(t)?,
+            None => time::OffsetDateTime::now_utc(),
+        };
+        Some((end - start).as_seconds_f64().max(0.0))
+    }
+}
+
 /// What the record of events says about a job.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Progress {

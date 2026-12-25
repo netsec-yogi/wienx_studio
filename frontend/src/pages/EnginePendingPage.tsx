@@ -21,26 +21,21 @@ export const PENDING_PAGES = {
     title: "Calculation Studio",
     purpose: "Set up electronic-structure calculations for a project.",
     missing:
-      "WienX cannot run an electronic-structure calculation yet: the self-consistent-field engine does not exist. No calculation can be configured or started here, and nothing on this page is a computed result. Entries marked “Command line only” are separate programs that this application does not start.",
+      "This workspace for setting up calculations step by step does not exist yet. A self-consistent calculation without spin polarisation can be started from the Job Manager, from a WIEN2k struct file and a few settings. Nothing on this page is a computed result.",
     keywords: ["engine", "calc", "scf", "lapw", "numerics"],
-  },
-  jobs: {
-    title: "Job Manager",
-    purpose: "Queue, monitor, pause and resume calculations.",
-    missing: "There is no job system yet because there is no calculation engine to run. No jobs exist and none are shown.",
-    keywords: ["job", "queue", "schedul", "runtime", "checkpoint", "mpi"],
   },
   visualization: {
     title: "Visualization",
     purpose: "Plot band structures, densities of states and charge densities.",
     missing:
-      "There are no calculation results to plot yet, so no charts are shown. The crystal structure itself can be viewed in Structure Studio.",
+      "Band structures, densities of states and charge densities cannot be computed yet, so there is nothing to plot. The convergence of a calculation is shown with its job in the Job Manager; the crystal structure can be viewed in Structure Studio.",
     keywords: ["visual", "plot", "band", "dos", "optic", "isosurface", "charge density"],
   },
   results: {
     title: "Results",
     purpose: "Browse, compare and export the results of finished calculations.",
-    missing: "No calculation has ever been run by this application, so there are no results to list.",
+    missing:
+      "There is no results browser yet. The total energy, Fermi energy and gap of a finished calculation are shown with its job in the Job Manager, together with all files of the calculation.",
     keywords: ["result", "hdf5", "energy", "forces", "efg", "band", "dos", "optic"],
   },
 } as const satisfies Record<string, PendingPageSpec>;

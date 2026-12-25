@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), for structures without spin polarization, with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at precision 0 and 1. Nothing of this is connected to the application yet. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), for structures without spin polarization, with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at precision 0 and 1. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -24,9 +24,9 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 252 passed, 0 failed |
-| `npm test` (frontend unit tests) | 54 passed, 0 failed |
-| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 10 steps passed |
+| `cargo test --workspace` | 264 passed, 0 failed (2026-12-25, with the job manager) |
+| `npm test` (frontend unit tests) | 61 passed, 0 failed (2026-12-25) |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 11 steps passed (2026-12-25; one of them a silicon calculation in the real engine) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
@@ -259,6 +259,30 @@ without symmetry, 7 in which the original fails.
   - Found on the way (docs/NUMERICAL_ALGORITHMS.md): D-25 (`instgen_lapw`, seaborgium unreadable), D-26
     (`latsym.f`, translations of `CXZ` lattices), platform-dependent rounding of RKmax, an endless loop after
     `nn`, success reported for atom names such as `O1`.
+- **Calculations in the application** (crates `wienx-workflow`, `wienx-jobs`; endpoints `/jobs`; page Job
+  Manager; DECISIONS D-028):
+  - `wienx-workflow` holds the commands of the command-line program as a library; new command `wienx calculate
+    CASE [-events FILE] [-init ...] [-scf ...]`: initialisation, then cycle, with one JSON line per stage,
+    program and iteration.
+  - `wienx-jobs`: a job is a directory and a process of its own (the application started again as `engine`);
+    queue with one running job, cancel, jobs marked `interrupted` when the application ends, log and files.
+    Tested with a stand-in engine (6 tests: life of a job, ends of the engine, queue and cancel, shutdown,
+    left-over manifest, refused requests).
+  - API: `POST /jobs` (struct file and settings: precision 0 or 1, k-points, PBE/LDA/PBEsol, RKmax, limits,
+    iterations), `GET /jobs`, `/jobs/{id}` with every iteration, cancel, delete, log, files (3 contract tests
+    with a stand-in engine, 2 unit tests of the settings). Projects now report their number of calculations.
+  - Interface: Job Manager (list, new-calculation dialog, page of a job with result, convergence table and
+    chart of the charge distance, output, files); calculations on the dashboard and on the page of a project.
+    Texts that said "no calculation engine" are replaced by what the engine can and cannot do.
+  - **Run through the real engine:** end-to-end step 10 starts silicon from `si.struct` in the browser
+    (10 k-points, energy limit 0.001 Ry): 7 iterations, −1159.95529945 Ry, gap 0.603 eV on the page, equal to
+    `wienx calculate` on the command line (test `apps/wienx-cli/tests/calculate.rs`). By hand through the
+    server: Si with 200 k-points, limits 0.00001 Ry and 0.0001 e: 9 iterations, −1160.13834604 Ry, 11 s; Si
+    with LDA: 7 iterations, −1155.96886471 Ry.
+  - **Limits:** a calculation needs a WIEN2k struct file (the structure of a project has no sphere radii or
+    WIEN2k lattice type yet); one job at a time; cancel ends the process and nothing can be continued; no
+    resource figures per job; the LDA and PBEsol paths were validated program by program (lapw0), not as whole
+    cycles against WIEN2k; the desktop program was not started with a job (only the server was).
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
@@ -270,5 +294,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-The initialisation and the cycle behind the job manager of the application (events, progress, cancel); the six materials of the roadmap
+A struct file from the structure of a project (lattice type, equivalent atoms, sphere radii), so that a calculation starts from the project; restart of interrupted jobs; the six materials of the roadmap
 (Fe needs spin polarization); `lapw1` with k-points in parallel.

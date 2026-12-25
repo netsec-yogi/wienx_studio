@@ -13,6 +13,8 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { EnginePendingPage, PENDING_PAGES } from "./pages/EnginePendingPage";
 import { ProjectOverviewPage } from "./pages/ProjectOverviewPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
+import { JobDetailPage } from "./pages/jobs/JobDetailPage";
+import { JobsPage } from "./pages/jobs/JobsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SystemMonitorPage } from "./pages/SystemMonitorPage";
 import { ValidationPage } from "./pages/ValidationPage";
@@ -49,7 +51,7 @@ function Page({ segments }: { segments: readonly string[] }) {
     case "calculations":
       return <EnginePendingPage spec={PENDING_PAGES.calculations} />;
     case "jobs":
-      return <EnginePendingPage spec={PENDING_PAGES.jobs} />;
+      return detail === undefined ? <JobsPage /> : <JobDetailPage jobId={detail} />;
     case "visualization":
       return <EnginePendingPage spec={PENDING_PAGES.visualization} />;
     case "results":

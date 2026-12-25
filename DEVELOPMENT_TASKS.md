@@ -49,7 +49,9 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Initialisation: `-prec 2`/`3`, spin (`-sp`), reduction of the spheres (`setrmt`, `-red`), `sgroup`, day file | – |
 | `mixer`: `MSR1` with other factors, option lines of `case.inm` and the steering files; `MSEC3` and the other schemes; `MSR1a` (atoms) | – |
 | `mixer`: changing lists of plane waves and harmonics, semicore density, spin | – |
-| SCF cycle behind the job manager (events of `wienx-scf` to the API, progress, cancel through `.stop`), results in the application | – (`wienx scf` runs Si and GaAs on the command line) |
+| Calculations as jobs: `wienx-workflow` (engine commands as a library, `calculate` with a record of events), `wienx-jobs` (directory and process per job, queue, cancel, interruption), job endpoints of the API, Job Manager in the interface | done: Si run from the browser through the real engine in the end-to-end test (7 iterations, −1159.95529945 Ry) |
+| Struct file from the structure of a project (lattice type, equivalent atoms, sphere radii as `setrmt_lapw`), so that a calculation starts from the project itself | – |
+| Jobs: restart of an interrupted calculation, graceful stop, resource use per job, several jobs with shared-out threads | – |
 | SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel, spin | – |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |

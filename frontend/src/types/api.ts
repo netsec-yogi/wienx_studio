@@ -266,3 +266,93 @@ export type ErrorCode =
   | "unsupported"
   | "storage"
   | "internal";
+
+// Calculations (jobs). Energies and distances are text exactly as the engine prints them.
+
+export type JobState = "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+export type JobResult = "converged" | "not_converged" | "stopped" | "failed";
+
+export interface Job {
+  id: string;
+  project_id: string;
+  name: string;
+  state: JobState;
+  /** Why the job failed or was interrupted; empty otherwise. */
+  message: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  init_options: string[];
+  scf_options: string[];
+  threads: number | null;
+  pid: number | null;
+  exit_code: number | null;
+}
+
+export interface JobSummary {
+  job: Job;
+  /** Run time of the process, measured by the backend; null if it never started. */
+  elapsed_seconds: number | null;
+  stage: "init" | "scf" | null;
+  /** Program of the cycle that runs now. */
+  program: string | null;
+  /** Iteration that began last. */
+  cycle: number | null;
+  /** Finished iterations. */
+  iterations: number;
+  energy: string | null;
+  distance: string | null;
+  result: JobResult | null;
+}
+
+export interface IterationRecord {
+  number: number;
+  energy: string | null;
+  distance: string | null;
+  fermi_energy?: string | null;
+  /** null: this test was not asked for. */
+  energy_converged?: boolean | null;
+  charge_converged?: boolean | null;
+  energy_change?: string;
+  seconds?: number;
+}
+
+export interface JobEnd {
+  result: JobResult;
+  energy?: string | null;
+  fermi_energy?: string | null;
+  gap_ev?: string | null;
+  message?: string;
+}
+
+export interface JobDetail extends JobSummary {
+  iteration_records: IterationRecord[];
+  end: JobEnd | null;
+}
+
+export interface CalculationSettings {
+  precision?: 0 | 1;
+  kpoints?: number;
+  functional?: "PBE" | "LDA" | "PBESOL";
+  rkmax?: string;
+  energy_limit?: string;
+  charge_limit?: string;
+  max_iterations?: number;
+}
+
+export interface NewCalculation {
+  project_id: string;
+  name: string;
+  struct_file: string;
+  settings?: CalculationSettings;
+}
+
+export interface JobFile {
+  name: string;
+  size: number;
+}
+
+export interface JobFileText extends JobFile {
+  truncated: boolean;
+  text: string;
+}

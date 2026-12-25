@@ -1,4 +1,4 @@
-import { Atom, CircleOff, FolderPlus, FolderOpen, ShieldCheck, Upload } from "lucide-react";
+import { Atom, FolderPlus, FolderOpen, ShieldCheck, Upload } from "lucide-react";
 import { CpuHistoryChart } from "../components/ResourceCharts";
 import { recentProjects } from "../components/shell/commands";
 import { Button } from "../components/ui/Button";
@@ -7,6 +7,7 @@ import { PageHeader, Panel } from "../components/ui/Panel";
 import { EmptyState, ErrorState, LoadingState } from "../components/ui/States";
 import { formatBytes, formatDateTime, formatPercent } from "../lib/format";
 import { navigate, routes } from "../lib/router";
+import { ActiveJobs } from "./jobs/JobsPanel";
 import { useApp, useResources, useStructureSession } from "../state/contexts";
 import type { Project } from "../types/api";
 
@@ -159,12 +160,7 @@ export function DashboardPage() {
 
       <div className="grid grid--2">
         <Panel title="Active calculations">
-          <EmptyState icon={<CircleOff size={26} aria-hidden />} title="No calculation engine available yet">
-            <p>
-              This version cannot run calculations, so there is nothing to monitor here and no calculation figures are
-              shown. See the Validation page for what is implemented.
-            </p>
-          </EmptyState>
+          <ActiveJobs />
         </Panel>
         <Panel title="Resources (live)">
           <ResourceOverview />

@@ -135,6 +135,7 @@ pub fn summary(job: &Job, progress: &Progress) -> Value {
     let field = |key: &str| last.and_then(|i| i.get(key)).cloned().unwrap_or(Value::Null);
     json!({
         "job": job,
+        "elapsed_seconds": job.elapsed_seconds(),
         "stage": progress.stage,
         "program": progress.program,
         "cycle": progress.cycle,

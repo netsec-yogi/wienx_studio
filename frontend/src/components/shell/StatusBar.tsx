@@ -1,4 +1,4 @@
-import { CircleCheck, CircleOff, Cpu, LoaderCircle, MemoryStick, ServerOff } from "lucide-react";
+import { Atom, CircleCheck, Cpu, LoaderCircle, MemoryStick, ServerOff } from "lucide-react";
 import { formatBytes, formatPercent } from "../../lib/format";
 import { useApp, useResources } from "../../state/contexts";
 
@@ -36,8 +36,8 @@ export function StatusBar() {
       <span role="status">
         <BackendIndicator />
       </span>
-      <span className="statusbar__item" title="No calculation engine is available in this version">
-        <CircleOff size={13} aria-hidden /> Calculation engine: <strong>not available</strong>
+      <span className="statusbar__item" title="Self-consistent calculations without spin polarisation; see the Validation page for what has been checked">
+        <Atom size={13} aria-hidden /> Calculation engine: <strong>SCF, experimental</strong>
       </span>
       <span className="statusbar__spacer" />
       <span className="statusbar__item num" title="System-wide CPU utilisation">

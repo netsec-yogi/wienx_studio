@@ -1,0 +1,59 @@
+import type { Tone } from "../components/ui/Status";
+import type { JobState, JobSummary } from "../types/api";
+
+export const JOB_STATES: Record<JobState, { tone: Tone; label: string }> = {
+  queued: { tone: "neutral", label: "Queued" },
+  running: { tone: "running", label: "Running" },
+  completed: { tone: "success", label: "Completed" },
+  failed: { tone: "error", label: "Failed" },
+  cancelled: { tone: "neutral", label: "Cancelled" },
+  interrupted: { tone: "warning", label: "Interrupted" },
+};
+
+export function isFinal(state: JobState): boolean {
+  return state !== "queued" && state !== "running";
+}
+
+/** What a job is doing or how it ended, in words. Nothing here is computed: it restates the record of the engine. */
+export function activity(summary: JobSummary): string {
+  const { job, stage, program, cycle, iterations, result } = summary;
+  switch (job.state) {
+    case "queued":
+      return "Waiting for the running calculation to end";
+    case "running":
+      if (stage === "scf") return `SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}`;
+      return stage === "init" ? "Initialisation" : "Starting";
+    case "completed":
+      if (result === "converged") return `Converged after ${iterations} iteration${iterations === 1 ? "" : "s"}`;
+      if (result === "not_converged") return `Not converged after ${iterations} iterations`;
+      return result === "stopped" ? `Stopped after ${iterations} iterations` : "Ended";
+    case "failed":
+    case "interrupted":
+      return job.message;
+    case "cancelled":
+      return iterations > 0 ? `Cancelled after ${iterations} iteration${iterations === 1 ? "" : "s"}` : "Cancelled";
+  }
+}
+
+export function formatDuration(seconds: number | null): string {
+  if (seconds === null) return "–";
+  const whole = Math.round(seconds);
+  if (whole < 60) return `${whole} s`;
+  const minutes = Math.floor(whole / 60);
+  if (minutes < 60) return `${minutes} min ${whole % 60} s`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** Checks a decimal setting the way the backend does; returns the message to show, or null. */
+export function decimalError(text: string, what: string): string | null {
+  const value = text.trim();
+  if (value === "") return null;
+  return /^(\d+\.?\d*|\.\d+)$/.test(value) && Number(value) > 0 ? null : `${what} must be a positive decimal number such as 0.0001.`;
+}
+
+export function integerError(text: string, what: string, min: number, max: number): string | null {
+  const value = text.trim();
+  if (value === "") return null;
+  const number = Number(value);
+  return /^\d+$/.test(value) && number >= min && number <= max ? null : `${what} must be a whole number from ${min} to ${max}.`;
+}

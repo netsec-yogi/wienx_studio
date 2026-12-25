@@ -2,7 +2,7 @@
 // fixed, contract-shaped fixtures and records every request. Used by tests only.
 
 import { vi } from "vitest";
-import type { Checked, Feature, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
+import type { Checked, Feature, JobDetail, NewCalculation, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
 
 export const STRUCTURE: Structure = {
   name: "rock salt",
@@ -87,6 +87,38 @@ export const VERIFICATION: Verification = {
   ],
 };
 
+/** A finished calculation as the backend describes it. */
+export const JOB: JobDetail = {
+  job: {
+    id: "j1",
+    project_id: "p1",
+    name: "Fixture run",
+    state: "completed",
+    message: "",
+    created_at: "2026-02-02T09:00:00Z",
+    started_at: "2026-02-02T09:00:01Z",
+    finished_at: "2026-02-02T09:00:31Z",
+    init_options: ["-prec", "1", "-vxc", "PBE"],
+    scf_options: ["-ec", "0.0001", "-i", "40"],
+    threads: null,
+    pid: null,
+    exit_code: 0,
+  },
+  elapsed_seconds: 30,
+  stage: "scf",
+  program: null,
+  cycle: 2,
+  iterations: 2,
+  energy: "-1160.14339288",
+  distance: "0.0012345",
+  result: "converged",
+  iteration_records: [
+    { number: 1, energy: "-1160.10000000", distance: "0.0456789", fermi_energy: "0.4100000000", energy_converged: false, charge_converged: null, seconds: 14.2 },
+    { number: 2, energy: "-1160.14339288", distance: "0.0012345", fermi_energy: "0.4120000000", energy_converged: true, charge_converged: null, seconds: 15.1 },
+  ],
+  end: { result: "converged", energy: "-1160.14339288", fermi_energy: "0.4120000000", gap_ev: "0.603" },
+};
+
 export interface Recorded {
   method: string;
   path: string;
@@ -96,6 +128,7 @@ export interface Recorded {
 export interface FakeBackendOptions {
   settings?: Settings;
   projects?: Project[];
+  jobs?: JobDetail[];
   /** When true every request fails as if nothing were listening. */
   down?: boolean;
 }
@@ -113,6 +146,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
     down: options.down ?? false,
     settings: options.settings ?? SETTINGS,
     projects: options.projects ?? [PROJECT],
+    jobs: options.jobs ?? [],
     verification: null as Verification | null,
     requests: [] as Recorded[],
   };
@@ -155,6 +189,45 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       }
       default:
         break;
+    }
+    if (key === "GET /jobs") return json(200, state.jobs);
+    if (key === "POST /jobs") {
+      const request = body as NewCalculation;
+      const created: JobDetail = {
+        ...JOB,
+        job: { ...JOB.job, id: "j-new", name: request.name, project_id: request.project_id, state: "running", finished_at: null, exit_code: null },
+        elapsed_seconds: 1,
+        stage: "init",
+        cycle: null,
+        iterations: 0,
+        energy: null,
+        distance: null,
+        result: null,
+        iteration_records: [],
+        end: null,
+      };
+      state.jobs = [created, ...state.jobs];
+      return json(201, created);
+    }
+    const jobsOf = /^\/projects\/([^/]+)\/jobs$/.exec(path);
+    if (jobsOf !== null && method === "GET") return json(200, state.jobs.filter((entry) => entry.job.project_id === jobsOf[1]));
+    const jobPath = /^\/jobs\/([^/]+)(\/.*)?$/.exec(path);
+    if (jobPath !== null) {
+      const found = state.jobs.find((entry) => entry.job.id === jobPath[1]);
+      if (found === undefined) return notFound("The calculation");
+      const rest = jobPath[2] ?? "";
+      if (method === "GET" && rest === "") return json(200, found);
+      if (method === "GET" && rest === "/log") return json(200, { text: "cycle 2: energy -1160.14339288 Ry\n\nconverged after 2 iterations\n" });
+      if (method === "GET" && rest === "/files") return json(200, [{ name: "case.scf", size: 2048 }, { name: "case.struct", size: 900 }]);
+      if (method === "GET" && rest === "/files/case.scf") return json(200, { name: "case.scf", size: 2048, truncated: false, text: ":ENE  : -1160.14339288\n" });
+      if (method === "POST" && rest === "/cancel") {
+        found.job = { ...found.job, state: "cancelled" };
+        return json(200, found);
+      }
+      if (method === "DELETE" && rest === "") {
+        state.jobs = state.jobs.filter((entry) => entry !== found);
+        return json(200, { deleted: true });
+      }
     }
     const structureOf = /^\/projects\/([^/]+)\/structure$/.exec(path);
     if (structureOf !== null) {

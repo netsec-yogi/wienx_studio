@@ -111,7 +111,7 @@ function useEntries(settings: Settings, save: (patch: Partial<Settings>) => void
           value={settings.execution_profile}
           options={PROFILES}
           onChange={(execution_profile) => save({ execution_profile })}
-          hint="Stored as the preference for future calculations. No calculation engine uses it yet."
+          hint="Given to the engine as the number of threads of every calculation started from now on. Empty: all cores."
         />
       ),
     },

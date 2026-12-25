@@ -262,14 +262,25 @@ impl App {
                 self.store.save_settings(&settings)?;
                 ok(&settings)
             }
-            ("GET", ["projects"]) => ok(&self.store.list()?),
+            ("GET", ["projects"]) => {
+                let jobs = self.jobs.list();
+                let mut projects = self.store.list()?;
+                for project in &mut projects {
+                    project.calculation_count = jobs.iter().filter(|j| j.project_id == project.id).count();
+                }
+                ok(&projects)
+            }
             ("POST", ["projects"]) => {
                 let new: NewProject = parse(body, "project description")?;
                 let project = self.store.create(&new.name, &new.material, &new.description)?;
                 tracing::info!(id = %project.id, "project created");
                 Ok((201, to_json(&project)?))
             }
-            ("GET", ["projects", id]) => ok(&self.store.get(id)?),
+            ("GET", ["projects", id]) => {
+                let mut project = self.store.get(id)?;
+                project.calculation_count = self.jobs.list().iter().filter(|j| j.project_id == project.id).count();
+                ok(&project)
+            }
             ("PATCH", ["projects", id]) => {
                 let update: Update = parse(body, "project update")?;
                 ok(&self.store.update(id, &update)?)

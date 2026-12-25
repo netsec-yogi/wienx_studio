@@ -18,10 +18,11 @@ function Welcome() {
         WienX Studio is the desktop workspace of WienX, an electronic-structure platform under development.
       </p>
       <p>
-        This version lets you manage projects and build, import, inspect and validate crystal structures. It does{" "}
-        <strong>not</strong> contain a calculation engine yet: no SCF cycle, band structure or density of states can be
-        computed, and the application never shows made-up results in their place. The Validation page lists what is
-        implemented and what has been verified numerically.
+        This version lets you manage projects, build, import, inspect and validate crystal structures, and run a
+        self-consistent calculation without spin polarisation from a WIEN2k struct file (Job Manager). The calculation
+        engine is <strong>experimental</strong>: band structures, densities of states, forces and spin polarisation
+        cannot be computed yet, and the application never shows made-up results in their place. The Validation page
+        lists what is implemented and what has been checked against WIEN2k.
       </p>
       <p className="muted">
         {backend.phase === "ok" ? `Version ${backend.health.version} · data directory ${backend.health.data_dir}` : "Backend not connected."}

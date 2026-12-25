@@ -14,7 +14,7 @@ apps/wienx-server (HTTP, loopback)      apps/wienx-desktop (Tauri command; not b
         └──────────────► wienx-api ◄──────────────┘     interfaces: router, verification run, feature list
                             │
       ┌─────────────────────┼──────────────────────────┐
-wienx-project          wienx-resource            wienx-structure          application / runtime / scientific
+wienx-project  wienx-jobs  wienx-resource        wienx-structure          application / runtime / scientific
 (SQLite, folders,      (/proc, /sys)             (model, validation, edit, CIF, symmetry search)
  settings)                                             │
                                               wienx-crystal, wienx-geometry      WIEN2k struct files, Bravais lattices
@@ -28,7 +28,15 @@ wienx-faer, wienx-lapack (backends), wienx-fft         wienx-atomic, wienx-densi
                                               wienx-math, wienx-core              numerics, constants, Fortran I/O
 ```
 
-`apps/wienx-cli` exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`, `coulomb`, `lapw0`, `lapw1`, `lapw2`, `mixer`), the initialisation from a struct file (`init`, with the tables and choices of `init_lapw` in the crate `wienx-init`) and the cycle over them (`scf`, with `testconv`) on the command line. The cycle is a library, `wienx-scf`: it reaches the programs through a trait and reports its progress as events, so the job manager of the application can run it without the command line.
+A calculation never runs inside the application process. `wienx-jobs` gives every job a directory and starts the engine in it as a process of its own: the same executable again, with `engine` as its first word (DECISIONS D-028). The engine side of that is `wienx-workflow`, the library with all commands of the command-line program; its command `calculate` runs the initialisation and the cycle and appends one JSON line per stage, program and iteration to a file, which is all that `wienx-jobs` and the API read. `wienx-api` has no dependency on any engine crate: it turns the settings of a request into command-line options and hands them to `wienx-jobs`.
+
+```text
+wienx-server / wienx-desktop ──► wienx-api ──► wienx-jobs ──spawns──► the same executable: `engine calculate case ...`
+                                                   ▲                        │  (wienx-workflow: init, scf)
+                                                   └── reads events.jsonl ◄─┘  in <data>/jobs/<id>/case/
+```
+
+`apps/wienx-cli` is `wienx-workflow` behind a `main` function. It exposes the engine programs (`nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`, `coulomb`, `lapw0`, `lapw1`, `lapw2`, `mixer`), the initialisation from a struct file (`init`, with the tables and choices of `init_lapw` in the crate `wienx-init`) and the cycle over them (`scf`, with `testconv`) on the command line. The cycle is a library, `wienx-scf`: it reaches the programs through a trait and reports its progress as events, so the job manager of the application can run it without the command line.
 `wienx-electronic-structure` uses `wienx-faer::interval` for the eigenproblem of `lapw1`: the method of `wienx-linear-algebra::interval`, which stays as the reference, with the expensive steps on `faer` kernels (DECISIONS D-022).
 
 ## Rules

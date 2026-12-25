@@ -133,6 +133,11 @@ fn a_calculation_is_submitted_followed_and_removed() {
         (&json!(":ENE -10.6\n"), &json!(false), &json!(11))
     );
     assert_eq!(f.call("GET", &format!("/jobs/{id}/files/nothing"), Value::Null).0, 404);
+    assert_eq!(
+        f.ok("GET", &format!("/projects/{project}"), Value::Null)["calculation_count"],
+        1
+    );
+    assert_eq!(f.ok("GET", "/projects", Value::Null)[0]["calculation_count"], 1);
     // lists: all jobs, and those of a project
     assert_eq!(f.ok("GET", "/jobs", Value::Null).as_array().unwrap().len(), 1);
     assert_eq!(

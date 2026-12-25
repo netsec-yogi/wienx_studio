@@ -163,7 +163,8 @@ Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed
        message: string (why it failed or was interrupted), created_at, started_at?, finished_at?,
        init_options: [string], scf_options: [string] (the options given to the engine),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int }
-JobSummary  { job: Job, stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
+JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend),
+              stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
               cycle?: int (iteration that began last), iterations: int (finished iterations),
               energy?: string, distance?: string (of the last finished iteration, as printed by the engine),
               result?: "converged" | "not_converged" | "stopped" | "failed" }

@@ -10,6 +10,7 @@ import { navigate, routes } from "../lib/router";
 import { useAsyncData } from "../lib/useAsyncData";
 import { ApiError, api } from "../services/api";
 import { useApp } from "../state/contexts";
+import { ProjectJobs } from "./jobs/JobsPanel";
 import type { Checked, Project, Severity } from "../types/api";
 
 function StructureSummary({ project }: { project: Project }) {
@@ -177,12 +178,7 @@ export function ProjectOverviewPage({ projectId }: { projectId: string }) {
         </Panel>
       </div>
       <Panel title="Calculations">
-        <EmptyState icon={<CircleOff size={26} aria-hidden />} title="No calculation engine available yet">
-          <p>
-            Calculations cannot be set up or run in this version. The backend records{" "}
-            <span className="num">{project.calculation_count}</span> calculation{project.calculation_count === 1 ? "" : "s"} for this project.
-          </p>
-        </EmptyState>
+        <ProjectJobs projectId={project.id} />
       </Panel>
 
       {dialog === "edit" && <EditProjectDialog project={project} onClose={() => setDialog(null)} />}

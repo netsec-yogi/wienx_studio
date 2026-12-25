@@ -8,6 +8,11 @@ import type {
   Health,
   ImportRequest,
   ImportResult,
+  JobDetail,
+  JobFile,
+  JobFileText,
+  JobSummary,
+  NewCalculation,
   Operation,
   Project,
   ProjectCreate,
@@ -236,6 +241,17 @@ export const api = {
     ),
   newStructure: (name: string, cell: CellParameters) =>
     request<Checked>("POST", "/structures/new", { name, cell }, "Create a new structure"),
+
+  jobs: () => request<JobSummary[]>("GET", "/jobs", undefined, "List the calculations"),
+  projectJobs: (projectId: string) => request<JobSummary[]>("GET", `/projects/${id(projectId)}/jobs`, undefined, "List the calculations of the project"),
+  job: (jobId: string) => request<JobDetail>("GET", `/jobs/${id(jobId)}`, undefined, "Read the calculation"),
+  submitJob: (body: NewCalculation) => request<JobSummary>("POST", "/jobs", body, "Start the calculation"),
+  cancelJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/cancel`, undefined, "Cancel the calculation"),
+  deleteJob: (jobId: string) => request<{ deleted: boolean }>("DELETE", `/jobs/${id(jobId)}`, undefined, "Delete the calculation"),
+  jobLog: (jobId: string) => request<{ text: string }>("GET", `/jobs/${id(jobId)}/log`, undefined, "Read the output of the calculation"),
+  jobFiles: (jobId: string) => request<JobFile[]>("GET", `/jobs/${id(jobId)}/files`, undefined, "List the files of the calculation"),
+  jobFile: (jobId: string, name: string) =>
+    request<JobFileText>("GET", `/jobs/${id(jobId)}/files/${id(name)}`, undefined, `Read ${name}`),
 };
 
 /** One-line description for the user: what failed and why. */

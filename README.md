@@ -3,13 +3,16 @@
 A Rust electronic-structure platform with the scientific scope of WIEN2k (LAPW/APW+lo) as its goal, and
 WienX Studio as its interface. The permanent instructions for the project are in [MASTER_PROMPT.md](MASTER_PROMPT.md).
 
-**Status: v0.1 in progress.** WienX cannot run a DFT calculation yet. What exists:
+**Status: v0.1 in progress.** WienX runs a self-consistent calculation without spin polarization from a
+WIEN2k struct file, on the command line (`wienx init`, `wienx scf`) and from the application (Job Manager), and
+reproduces WIEN2k 24.1 on the cases it was compared on. It computes nothing beyond that cycle yet: no spin,
+spin-orbit coupling, forces, band structures or densities of states. What exists:
 
 - the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
-  search, hardware detection, a numerical verification run, one API for desktop and server;
-- the first engine programs, each giving the same output files as WIEN2k 24.1: `nn`, `symmetry`, `kgen`,
-  `lstart`, `lcore`, `dstart`, and `lapw0` for calculations without spin polarization (command line only;
-  the files of `lapw0` that depend on Fourier transforms agree to rounding instead).
+  search, hardware detection, a numerical verification run, calculations as jobs, one API for desktop and server;
+- the engine programs of the cycle and of its initialisation, each compared with its original on the same
+  inputs: `nn`, `symmetry`, `kgen`, `lstart`, `lcore`, `dstart`, `lapw0`, `lapw1`, `lapw2`, `mixer` (straight
+  mixing and MSR1), `init` (`init_lapw -b`), `scf` (`run_lapw`).
 
 [STATUS.md](STATUS.md) says what is done and how it was checked; [FEATURE_MATRIX.md](FEATURE_MATRIX.md) lists
 every capability with its status.
@@ -38,8 +41,8 @@ The desktop window opens no network port. The server listens on the loopback int
 |---|---|
 | `apps/` | `wienx-desktop` (Tauri window), `wienx-server` (local HTTP service), `wienx-cli` (engine programs) |
 | `crates/core`, `crates/numerical` | constants, Fortran-compatible I/O, special functions, radial meshes; linear-algebra contract |
-| `crates/scientific` | structure model, symmetry, k-meshes, atomic solvers, exchange-correlation |
-| `crates/runtime`, `crates/application`, `crates/interfaces` | hardware, project storage, the application API |
+| `crates/scientific` | structure model, symmetry, k-meshes, atomic solvers, exchange-correlation, potential, LAPW eigenproblem, densities, mixing, initialisation, cycle |
+| `crates/runtime`, `crates/application`, `crates/interfaces` | hardware, project storage, engine commands (`wienx-workflow`), jobs, the application API |
 | `frontend/` | WienX Studio (React, TypeScript) |
 | `validation/` | comparisons with the original WIEN2k programs |
 | `.reference/` | the original WIEN2k built with gfortran, for comparisons (not in git) |

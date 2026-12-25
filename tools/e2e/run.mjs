@@ -164,8 +164,36 @@ try {
   });
 
   await step("pages without an engine say so and show no figures", async () => {
+    await page.goto(`${base}/#/results`);
+    await page.getByText(/not available|not implemented/i).first().waitFor();
+  });
+
+  await step("a silicon calculation is started from its struct file, runs in the real engine and converges", async () => {
+    const project = (await api("POST", "/projects", { name: "Silicon run" })).body;
     await page.goto(`${base}/#/jobs`);
-    await page.getByText(/not available|No calculation engine|not implemented/i).first().waitFor();
+    await page.reload(); // the project was made behind the back of the page
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Silicon run" });
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/reference/si/si.struct"));
+    await dialog.getByText(/si\.struct \(/).waitFor();
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
+    await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "si" }).waitFor();
+    // 7 iterations and this energy: the same as `wienx calculate` and as WIEN2k's own choices give for this mesh
+    await page.getByText("Converged after 7 iterations").waitFor({ timeout: 180000 });
+    await page.getByText("-1159.95529945 Ry").waitFor();
+    await page.getByText("0.603 eV").waitFor();
+    assert.equal(await page.getByRole("table", { name: "SCF iterations" }).getByRole("row").count(), 8);
+    const jobs = (await api("GET", `/projects/${project.id}/jobs`)).body;
+    assert.deepEqual(jobs.map((j) => [j.job.name, j.job.state, j.result, j.iterations, j.energy]), [["si", "completed", "converged", 7, "-1159.95529945"]]);
+    assert.deepEqual(jobs[0].job.init_options, ["-prec", "1", "-numk", "10", "-vxc", "PBE"]);
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "case.scf", exact: true }).click();
+    await page.getByLabel("Content of case.scf").getByText(/:ENE/).first().waitFor();
+    await page.goto(`${base}/#/projects/${project.id}`);
+    await page.getByRole("row", { name: /si/ }).getByText("Converged after 7 iterations").waitFor();
   });
 
   await step("the system monitor shows this machine", async () => {

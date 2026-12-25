@@ -99,6 +99,7 @@ fn a_job_runs_in_its_own_directory_and_its_record_is_read() {
     let done = m.get(&job.id).unwrap();
     assert_eq!((done.exit_code, done.pid, done.message.as_str()), (Some(0), None, ""));
     assert!(done.started_at.is_some() && done.finished_at.is_some());
+    assert!(done.elapsed_seconds().is_some_and(|t| (0.0..20.0).contains(&t)));
     let p = m.progress(&job.id).unwrap();
     assert_eq!(
         (p.stage.as_deref(), p.cycle, p.program, p.iterations.len()),
@@ -169,6 +170,7 @@ fn jobs_wait_for_a_free_place_and_can_be_cancelled() {
     // a queued job leaves the queue without ever running
     assert_eq!(m.cancel(&third.id).unwrap().state, State::Cancelled);
     assert!(m.get(&third.id).unwrap().started_at.is_none());
+    assert!(m.get(&third.id).unwrap().elapsed_seconds().is_none());
     // a running job: its process ends, and the next one starts
     let pid = m.get(&slow.id).unwrap().pid.unwrap();
     assert_eq!(m.cancel(&slow.id).unwrap().state, State::Cancelled);
