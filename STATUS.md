@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX runs a self-consistent calculation on its own from an initialised case (`wienx scf`), for structures without spin polarization and with straight mixing only, so it needs several times the iterations of WIEN2k's default mixer; the initialisation (`init_lapw`) is not migrated as a whole, and nothing of this is connected to the application yet. The interface says so wherever a calculation would appear. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX runs a self-consistent calculation on its own from an initialised case (`wienx scf`), for structures without spin polarization, with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation (`init_lapw`) is not migrated as a whole, and nothing of this is connected to the application yet. The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
