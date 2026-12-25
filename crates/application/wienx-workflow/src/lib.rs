@@ -136,6 +136,7 @@ const USAGE: &str = "usage:
   wienx init CASE [-prec 0|1|2|3[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
              [-ecut RY] [-rkmax X] [-lvns L] [-lmax L] [-gmax G] [-fftfac F] [-fft N1 N2 N3] [-autofft]
              [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo] [-sp] [-moments LETTERS]
+             [-red X]
                                     the initialisation of a calculation from CASE.struct alone (init_lapw in
                                     batch mode with instgen_lapw): nn, symmetry, atomic configurations,
                                     lstart, the inputs of the cycle with the choices of the precision,
@@ -150,8 +151,10 @@ const USAGE: &str = "usage:
                                     -prec 2 and 3: denser meshes and larger cutoffs, high-derivative local
                                     orbitals (unless -nohdlo); spheres above 2.35 bohr are set to 2.35, and
                                     the core limit is lowered until no core charge leaks out of a sphere
-                                    not available: sgroup (it changes no file in batch mode),
-                                    reduction of the spheres (-red), the day file
+                                    -red X: first the sphere radii of wienx setrmt, X per cent below
+                                    touching spheres, or with X = Si:2.0,O:1.6 the radii named
+                                    not available: sgroup (it changes no file in batch mode), -nodstart,
+                                    the day file
   wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI] [-sp]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
                                     mixer in turn (with the file .lcore, which the initialisation leaves when

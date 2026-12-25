@@ -389,8 +389,11 @@ without symmetry, 7 in which the original fails.
     convergence at precision 2 against `run_lapw`: silicon (with HDLOs) 10 iterations in both, within
     1e-8 Ry; Fe4N (core limit lowered, HDLOs) 22 in both, within 4e-8 Ry. In the application: the levels 2
     and 3 of "Precision of the initialisation".
-  - **Not migrated** (refused with a message): reduction of the
-    spheres (`-red`, `setrmt`), the interactive mode; `sgroup` is not run and no day file is written (D-027).
+  - `-red X`: first the sphere radii of `setrmt` (X per cent below touching spheres, or a list such as
+    `Si:2.0,O:1.6`). `RED=1 validation/compare_init.py` (six sets of options): 139 of 162 identical
+    (29,790,779 lines), 19 stopped by both, 4 recorded defects of the original, 0 different.
+  - **Not migrated** (refused with a message): `-nodstart`, the interactive mode; `sgroup` is not run and no
+    day file is written (D-027).
   - Found on the way (docs/NUMERICAL_ALGORITHMS.md): D-25 (`instgen_lapw`, seaborgium unreadable), D-26
     (`latsym.f`, translations of `CXZ` lattices), platform-dependent rounding of RKmax, an endless loop after
     `nn`, success reported for atom names such as `O1`.

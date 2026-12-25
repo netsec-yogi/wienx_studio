@@ -167,7 +167,9 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
         .value::<String>("-moments")?
         .map(|letters| moments_of(&letters))
         .transpose()?;
-    for missing in ["-red", "-nodstart", "-s", "-e", "-m", "-bw", "-f"] {
+    // -red X: the spheres of setrmt, X per cent below touching ones, or with X = Si:2.0,O:1.6 the radii named
+    let reduction: Option<String> = flags.value("-red")?;
+    for missing in ["-nodstart", "-s", "-e", "-m", "-bw", "-f"] {
         if flags.switch(missing) {
             return Err(Error::Invalid(format!("init {missing} is not available")));
         }
@@ -175,6 +177,13 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
     flags.finish()?;
     if level > 3 {
         return Err(Error::Invalid(format!("-prec {level}: the precision is 0, 1, 2 or 3")));
+    }
+
+    if let Some(wish) = &reduction {
+        println!("init: setrmt");
+        let how = if wish.contains(':') { "-a" } else { "-r" };
+        programs::setrmt(case, &[how, wish.as_str()])?;
+        copy(case, "struct_setrmt", "struct")?;
     }
 
     // nn, with the bond factor 2; atoms that are grouped wrongly are regrouped and nn runs again

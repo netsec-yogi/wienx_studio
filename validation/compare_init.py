@@ -48,6 +48,10 @@ OPTIONS = [[], ["-prec", "0"], ["-numk", "200", "-rkmax", "6"], ["-prec", "1n"],
 if os.environ.get("PREC"):
     OPTIONS = [["-prec", "2"], ["-prec", "3"], ["-prec", "2n", "-sp"], ["-prec", "3n", "-nohdlo", "-numk", "100"],
                ["-prec", "2", "-ecut", "-8", "-numk", "200"]]
+# RED=1 in the environment: with the sphere radii of setrmt first (-red, as a reduction or as a list of radii).
+if os.environ.get("RED"):
+    OPTIONS = [["-red", "0"], ["-red", "3"], ["-red", "5", "-prec", "0"], ["-red", "Fe:1.9,O:1.5,Si:2.0,C:1.2,H:0.6"],
+               ["-red", "10", "-sp", "-numk", "100"], ["-red", "2", "-prec", "2"]]
 CAP = int(os.environ.get("CAP_MIB", "0")) << 20
 def capped():
     if CAP:
