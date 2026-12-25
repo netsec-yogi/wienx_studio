@@ -905,6 +905,7 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
         valence: &valence,
         core: core.as_deref(),
         semicore: semicore.as_deref(),
+        superposed_core: Path::new(".lcore").exists(),
         old: old.as_deref(),
         history: history.as_deref(),
         in1: in1.as_deref(),
@@ -973,6 +974,7 @@ impl wienx_scf::cycle::Programs for Cycle {
             Step::Lapw1 => lapw1(case, version),
             Step::Lapw2 => lapw2(case, version),
             Step::Lcore => lcore(case, &[]),
+            Step::CoreSuperposition => dstart(case, &["-lcore"]),
             Step::Mixer => mixer(case, &[]),
         }?;
         if done {
@@ -1003,13 +1005,6 @@ pub(crate) fn scf_reporting(
     let iterations: Option<u32> = flags.value("-i")?;
     let keep_history = flags.switch("-NI");
     flags.finish()?;
-    if Path::new(".lcore").exists() {
-        return Err(Error::Invalid(
-            "the file .lcore asks for the superposition of core densities in every iteration (core charge leaks out \
-             of a sphere), which is not available; use larger spheres or a lower -ecut in the initialisation"
-                .into(),
-        ));
-    }
     if !keep_history && Path::new(&format!("{case}.broyd1")).exists() {
         // As run_lapw: a history of the mixer from an earlier run is not continued, unless -NI is given.
         let prefix = format!("{case}.broyd");

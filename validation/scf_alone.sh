@@ -9,6 +9,10 @@
 # usage: scf_alone.sh FILE.struct WORKDIR [THREADS]     (init_lapw -b, PBE, RKmax 7, 1000 k-points)
 # INIT in the environment: further options for init_lapw, such as INIT="-fermit 0.004" for the broadening by a
 # Fermi function (TEMP in case.in2) or "-fermits 0.004" (TEMPS); NUMK: another number of k-points.
+# DSTART in the environment: a dstart of WIEN2k to use in place of the one of the reference, for a case with the
+# file .lcore: there run_lapw calls dstart -lcore in every iteration, and the unchanged dstart never defines its
+# variable tau_mode (docs/NUMERICAL_ALGORITHMS.md D-18), so that it superposes the core densities in one of two
+# ways, from one call to the next. compare_dstart.py builds the dstart with tau_mode defined: WORKDIR/fixed_dstart.
 #
 # The unchanged programs of WIEN2k differ from WienX in last digits (DECISIONS D-017, D-021, D-022, D-025), so
 # the records are compared as numbers; the count of differing lines of case.scf is printed as well.
@@ -16,6 +20,12 @@ set -e
 root=$(cd "$(dirname "$0")/../.." && pwd); n=$(basename "$1" .struct); src=$(realpath "$1"); w=$(realpath -m "$2"); t=${3:-1}
 ref=$root/wienx/.reference/wienroot; new=${WIENX_BIN:-$root/wienx/target/release/wienx}
 [ -x "$new" ] || { echo "build first: cargo build --release -p wienx-cli"; exit 2; }
+if [ -n "$DSTART" ]; then
+  [ -x "$DSTART" ] || { echo "DSTART is not a program: $DSTART"; exit 2; }
+  rm -rf "$w/wienroot"; mkdir -p "$w/wienroot"
+  for f in "$ref"/*; do [ "$(basename "$f")" = dstart ] || ln -s "$f" "$w/wienroot/"; done
+  cp "$(realpath "$DSTART")" "$w/wienroot/dstart"; ref=$w/wienroot
+fi
 export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STACKSIZE=256M; ulimit -s unlimited
 i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
 ( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; init_lapw -b -numk "${NUMK:-1000}" -rkmax 7 -vxc PBE $INIT > init.log 2>&1 )

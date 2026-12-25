@@ -40,6 +40,7 @@ fn files<'a>(i: &'a Inputs, inm: &'a str) -> Files<'a> {
         valence: &i.valence,
         core: Some(&i.core),
         semicore: Some(""),
+        superposed_core: false,
         old: Some(&i.old),
         history: None,
         histories: None,

@@ -11,6 +11,10 @@ lapw2, lcore); case.scf is put together as run_lapw does. Then both programs run
   2  no old density; case.struct as the first run left it
   3  the result of the first run as old density, the density is not renormalized (NO in case.inm)
 
+  4  the first step of the multisecant scheme MSR1, with its state files
+  5  the core densities superposed, as run_lapw does with the file .lcore: `wienx dstart -lcore` writes
+     case.clmsc, case.clmcor is removed; mode PRATT and the first step of MSR1
+
 case.scfm, case.clmsum and case.struct must be identical byte for byte.
 
 The original runs on one thread, in a copy that is linked with the BLAS routines that come with WIEN2k
@@ -65,6 +69,7 @@ DEF = """ 5,'a.inm',       'old',    'formatted',-1
 """
 OUT = ("scfm", "clmsum", "struct")
 
+MSR1 = "MSR1   0.0   YES  (BROYD/PRATT, BG charge (-1 for core hole), norm)\n0.20            mixing FACTOR for BROYD/PRATT scheme\n1.00  1.00      PW and CLM-scaling factors\n9999  8        idum, HISTORY\n"
 STATE = ("broyd1", "broyd2", "broyd2001")
 # what a first step in the restart mode leaves for the next call
 MARKS = (".BLim", ".Restart")
@@ -152,15 +157,32 @@ def case(arg):
     forces = open(f"{d}/a.scfm").read().count(":FGL")
     # 4: the first step of the multisecant mixer (MSR1), from the density of dstart, with its state files
     ds.put(d, "a.clmsum_old", start)
-    ds.put(d, "a.inm", "MSR1   0.0   YES  (BROYD/PRATT, BG charge (-1 for core hole), norm)\n0.20            mixing FACTOR for BROYD/PRATT scheme\n1.00  1.00      PW and CLM-scaling factors\n9999  8        idum, HISTORY\n")
+    ds.put(d, "a.inm", MSR1)
     problem, refusal = both(d, "first MSR1 step", state=True)
     first = 1
     if problem: return job, problem
     elif refusal: first = 0
     else: counts.append(open(f"{d}/a.clmsum").read().count("\n") + open(f"{d}/a.scfm").read().count("\n"))
     compensated = first and ":INFO: Pseudo Compensation" in open(f"{d}/a.scfm").read()
+    # 5: the core densities superposed, as run_lapw does with the file .lcore: dstart -lcore writes case.clmsc from
+    # the core densities of lcore, case.clmcor is removed. PRATT, then the first step of MSR1.
+    superposed = 0
+    code, out = ds.run([new, "dstart", "a", "-lcore"], d)
+    if code or not os.path.exists(f"{d}/a.clmsc"): return job, f"dstart -lcore: {out.strip()[-200:]}"
+    os.remove(f"{d}/a.clmcor"); ds.put(d, ".lcore", "")
+    ds.put(d, "a.clmsum_old", start)
+    ds.put(d, "a.inm", f"PRATT   0.0   YES  (BROYD/PRATT, BG charge (-1 for core hole), norm)\n{FACTORS[(n + 2) % 4]}            mixing FACTOR\n")
+    problem, refusal = both(d, "superposed core densities")
+    if problem: return job, problem
+    if not refusal:
+        if ":CINT001" not in open(f"{d}/a.scfm").read(): return job, "superposed core densities: no :CINT line, the file .lcore was not seen"
+        superposed = open(f"{d}/a.clmsum").read().count("\n") + open(f"{d}/a.scfm").read().count("\n")
+        ds.put(d, "a.inm", MSR1)
+        problem, refusal = both(d, "superposed core densities, first MSR1 step", state=True)
+        if problem: return job, problem
+        if not refusal: superposed += open(f"{d}/a.clmsum").read().count("\n") + open(f"{d}/a.scfm").read().count("\n")
     shutil.rmtree(f"{work}/{job}")
-    return job, None, (sum(counts), forces, complex_, first, int(bool(compensated)))
+    return job, None, (sum(counts), forces, complex_, first, int(bool(compensated)), superposed)
 
 def main():
     alm.only = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -177,6 +199,8 @@ def main():
           f"{sum(1 for g in good if g[2][1])} with force lines)")
     print(f"first step of MSR1: {sum(g[2][3] for g in good)} of these cases identical to the original, with the state files "
           f"case.broyd1, broyd2, broyd2001 byte for byte ({sum(g[2][4] for g in good)} with pseudo-charge compensation)")
+    print(f"superposed core densities (.lcore, case.clmsc in place of case.clmcor): {sum(1 for g in good if g[2][5])} of these cases "
+          f"identical to the original with PRATT and in the first step of MSR1 ({sum(g[2][5] for g in good)} lines)")
     for job, _, why in refused: print(f"  not compared: {job}: {why}")
     for job, problem in failures: print(f"  FAILED {job}: {problem}")
     sys.exit(1 if failures else 0)

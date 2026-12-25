@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 307 passed, 0 failed (2026-12-25, with the methods `TEMP` and `TEMPS` of `lapw2`) |
+| `cargo test --workspace` | 308 passed, 0 failed (2026-12-25, with the superposition of core densities) |
 | `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 15 steps passed (2026-12-25; eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -208,10 +208,16 @@ without symmetry, 7 in which the original fails.
     (`validation/scf_with_wienx.sh`, both runs with PRATT 0.2): Si and GaAs each 44 iterations in both runs; `:ENE`,
     `:DEN`, `:GAP` equal as printed in every iteration, `:FER` within 1e-10 Ry, `:SUM` within 1e-9 Ry; 292 s
     against 468 s (Si) and 422 s against 623 s (GaAs) on one thread.
+  - **A second density, `case.clmsc`**, is added to the valence density harmonic by harmonic and plane wave
+    by plane wave. With the file `.lcore` it holds the superposed core densities and takes the place of
+    `case.clmcor`; its spherical part is then reported as the core charge (`:CINT`). Fifth run of
+    `compare_mixer.py` (`case.clmsc` from `wienx dstart -lcore`, `case.clmcor` removed, `.lcore` present):
+    **100 of 100 cases** identical byte for byte with `PRATT` and in the first step of MSR1, with its state
+    files (28.3 million lines).
   - **Not migrated:** the other schemes (`MSEC3`, `MSR2`, `MSEC4`, `MSR1a` with atoms), MSR1 with a factor
     other than 0.2, with option lines in `case.inm` or with the files that steer single steps (`.pratt`,
     `.msec`, `.push` and so on), its fallback to a straight step when no damped step fits the bound; a change of
-    the lists of harmonics or plane waves between iterations, semicore density (`case.clmsc`), spin, density
+    the lists of harmonics or plane waves between iterations, spin, density
     matrices and orbital potentials, energy terms of `EECE`, hybrids and meta-GGA, moving atoms. The command
     refuses these.
   - **Licence:** parts of this crate are written from files that carry the GPL (v3 or later, L. D. Marks),
@@ -235,6 +241,20 @@ without symmetry, 7 in which the original fails.
     both runs, `:ENE`, `:FER`, `:DEN`, `:SUM`, `:GAP` equal as printed in every iteration (`:ENE` −8410.46549271
     Ry), 63 of 9,674 lines of `case.scf` different (last digits of `:RTO`, `:PTO` and two core eigenvalues,
     rescaling notes); 344 s against 637 s.
+  - **Core densities superposed in every iteration.** With the file `.lcore` (the initialisation leaves it
+    when core charge leaks out of a sphere) the cycle runs `dstart -lcore` after `lcore`, removes
+    `case.clmcor` and notes the first and last plane wave of `case.clmsc` in the record, as `run_lapw` does
+    (D-040). Against `run_lapw` with the `dstart` whose `tau_mode` is defined (`DSTART=... SCHEME=MSR1
+    validation/scf_alone.sh`, two threads, `-ec 0.000001 -cc 0.00001`): Fe4N (200 k-points, `TETRA`), 19
+    iterations in both runs, the first six `:ENE` equal as printed, all within 3.3e-7 Ry (final
+    −10291.76841437 and −10291.76841460 Ry; both runs move by that much in their last iterations), `:FER`
+    within 3.2e-8 Ry; YBa2Cu3O7 (50 k-points, where the initialisation chooses `TEMP`), 28 iterations in
+    both, `:ENE` within 1.3e-6 Ry in the middle of the cycle and 1.1e-7 Ry at the end (−50313.44619636 and
+    −50313.44619647 Ry), `:FER` within 2.2e-8 Ry at the end. Two calculations; In2O3 (matrix size 6402) was
+    not run to the end. The unchanged `dstart` of WIEN2k gives no fixed result here
+    (docs/NUMERICAL_ALGORITHMS.md D-18).
+  - **Speed on a larger matrix:** YBa2Cu3O7 (matrix size 1948, 11 k-points, two threads) took 3077 s against
+    1603 s of WIEN2k: `lapw1` 84 s an iteration against 31 s. On Si and GaAs the engine is the faster one.
   - **The same with the default mixer MSR1** (`SCHEME=MSR1 validation/scf_alone.sh`). Si: 10 iterations in both
     runs, `:FER`, `:DEN`, `:SUM`, `:GAP`, `:DIS` and all `:MIX` lines equal as printed in every iteration, `:ENE`
     equal except 1e-8 Ry in one iteration (final −1160.14339288 Ry in both); 62 of 2,042 lines of `case.scf`
@@ -267,7 +287,6 @@ without symmetry, 7 in which the original fails.
     from `init_lapw -b -prec 0`.
   - **Not migrated** (refused with a message): `-prec 2` and `3`, spin polarization (`-sp`), reduction of the
     spheres (`-red`, `setrmt`), the interactive mode; `sgroup` is not run and no day file is written (D-027).
-    `wienx scf` refuses a case with `.lcore` (superposition of core densities in every iteration).
   - Found on the way (docs/NUMERICAL_ALGORITHMS.md): D-25 (`instgen_lapw`, seaborgium unreadable), D-26
     (`latsym.f`, translations of `CXZ` lattices), platform-dependent rounding of RKmax, an endless loop after
     `nn`, success reported for atom names such as `O1`.
@@ -429,16 +448,21 @@ without symmetry, 7 in which the original fails.
     47 calculations compared, measured peaks 15 to 715 MiB, estimate over measurement **0.93 to 1.21**,
     median 1.03, 42 within 10 %. `lapw1` and `lapw2` run alone: where they hold 64 MiB or more (4 and 2
     runs, up to 577 MiB) 1.00 to 1.04 and 0.98 to 0.99. End-to-end: the estimate of a real silicon job is
-    within 0.75 to 1.35 of its measured peak and shown on its page.
+    within 0.75 to 1.35 of its measured peak and shown on its page. After `TEMP` and the superposition of
+    core densities were migrated, the 16 calculations refused for them were run the same way (Au slab of 23
+    layers, CrB2, MoS2, Te; Fe4N, YBCO7, In2O3): 14 compared, peaks 15 to 537 MiB, **0.96 to 1.25** (YBCO7
+    with one k-point), 11 within 10 %; `lapw1` alone at 64 MiB or more (6 runs) 0.93 to 1.25, `lapw2` alone
+    (1 run) 1.13. One was over the time allowed (In2O3 with 400 k-points); Fe4N with one k-point is refused
+    for the tetrahedron count, as the original `lapw2` refuses it (29.0 states instead of 30.5).
   - **Limits:** in 41 of the 47 calculations `lapw0` is the largest program, so the whole-calculation figure
     tests mostly its term; the terms of `lapw1` and `lapw2` are tested by the 6 runs alone named above and
     nowhere above 600 MiB. Where these programs hold little, their fixed allowances are off in both
     directions (0.69 to 2.4 below 30 MiB); where `lapw1` is taken as the largest on a small cell the
     estimate was up to 1.21. The allowances were fitted to the same structures (other settings), so the
     test is not independent of the fit; no structure outside the examples was measured. Not measured at
-    all: calculations estimated above 1.5 GiB (ferrocene: 4 to 12 GiB), two that took longer than the test
-    allows, 20 cases the engine refuses (no `TEMP` method, core density superposed every iteration, old
-    struct format, one refusal of the tetrahedron count that the original shares), spin-polarized
+    all: calculations estimated above 1.5 GiB (ferrocene: 4 to 12 GiB), three that took longer than the test
+    allows, 5 cases the engine refuses (old struct format, two refusals of the tetrahedron count that the
+    original shares), spin-polarized
     calculations (not migrated). The number of eigenvalues is assumed, within a third on Si and GaAs. The
     figures hold for the engine started as a job is (`MALLOC_MMAP_THRESHOLD_=1048576`): without it the
     allocator keeps the arrays of one program while the next runs (measured before the reduction: up to 1.5

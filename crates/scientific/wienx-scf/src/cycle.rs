@@ -30,6 +30,9 @@ pub enum Step {
     Lapw2,
     /// Core states and their density.
     Lcore,
+    /// The core densities of all atoms superposed (`dstart -lcore`), for a case with the file `.lcore`: core
+    /// charge that leaves its sphere is then kept, in the other spheres and between them.
+    CoreSuperposition,
     /// Density for the next iteration and total energy.
     Mixer,
 }
@@ -43,6 +46,7 @@ impl Step {
             Step::Lapw1 => "lapw1",
             Step::Lapw2 => "lapw2",
             Step::Lcore => "lcore",
+            Step::CoreSuperposition => "dstart",
             Step::Mixer => "mixer",
         }
     }
@@ -214,6 +218,8 @@ impl Run<'_> {
         (self.observe)(&Event::Started(step));
         let version = if self.complex && matches!(step, Step::Lapw1 | Step::Lapw2) {
             " -c"
+        } else if step == Step::CoreSuperposition {
+            " -lcore"
         } else {
             ""
         };
@@ -287,6 +293,7 @@ pub fn run(
     }
     let complex = present(&format!("{case}.in1c"));
     let stop = directory.join(".stop");
+    let superposed_core = directory.join(".lcore").exists();
 
     let mut left = settings.iterations;
     append(
@@ -330,6 +337,31 @@ pub fn run(
         }
         if present(&format!("{case}.inc")) {
             run.step(Step::Lcore)?;
+            if superposed_core {
+                // As run_lapw: the mixer then takes the core density from case.clmsc, with its parts outside
+                // the spheres of their atoms, and case.clmcor must not be added a second time.
+                run.step(Step::CoreSuperposition)?;
+                let core = format!("{case}.clmcor");
+                if present(&core) {
+                    wienx_core::files::remove(&core)?;
+                }
+                let density = wienx_core::files::read_to_string(format!("{case}.clmsc"))?;
+                let mut note = String::from(
+                    ":LCORE   core superposition due to .lcore file
+         First and last fourier coefficient of PW \
+                     representation:
+",
+                );
+                for line in density
+                    .lines()
+                    .filter(|l| l.contains(" 0    0    0"))
+                    .chain(density.lines().last())
+                {
+                    note.push_str(line);
+                    note.push('\n');
+                }
+                append(&format!("{case}.scfc"), &note)?;
+            }
         }
         for part in ["scf0", "scf1", "scf2", "scfc"] {
             if let Ok(text) = std::fs::read(format!("{case}.{part}")) {

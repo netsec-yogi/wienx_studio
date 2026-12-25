@@ -34,8 +34,12 @@ pub struct Files<'a> {
     pub valence: &'a str,
     /// `case.clmcor`, if there is one.
     pub core: Option<&'a str>,
-    /// `case.clmsc`, if there is one.
+    /// `case.clmsc`, if there is one: a density that is added to the valence density, harmonic by harmonic and
+    /// plane wave by plane wave. In a cycle with superposed core densities it is the core density of all atoms.
     pub semicore: Option<&'a str>,
+    /// Whether the file `.lcore` exists: `case.clmsc` then holds the superposed core densities, and its
+    /// spherical part is reported as the core charge of each sphere.
+    pub superposed_core: bool,
     /// `case.clmsum_old`: the density this iteration started from, if there is one.
     pub old: Option<&'a str>,
     /// `case.broyd1`: the state of the multisecant schemes, if the file exists.
@@ -138,11 +142,6 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     warning |= summary.warning;
     info |= summary.info;
     let input = input::read(files.inm)?;
-    if files.semicore.is_some_and(files::present) {
-        return Err(Error::Invalid(
-            "case.clmsc holds a density: a separate semicore density is not available".into(),
-        ));
-    }
     if !files::present(files.valence) {
         return Err(Error::Invalid("case.clmval is empty".into()));
     }
@@ -152,6 +151,16 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         .filter(|t| files::present(t))
         .map(|t| files::read(t, &points, "case.clmcor"))
         .transpose()?;
+    let semicore = files
+        .semicore
+        .filter(|t| files::present(t))
+        .map(|t| files::read(t, &points, "case.clmsc"))
+        .transpose()?;
+    if semicore.as_ref().is_some_and(|s| s.lm != valence.lm) {
+        return Err(Error::Invalid(
+            "the lattice harmonics of case.clmsc and case.clmval differ: such files cannot be added".into(),
+        ));
+    }
     let old = files
         .old
         .filter(|t| files::present(t))
@@ -173,6 +182,28 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     for (jatom, site) in structure.sites.iter().enumerate() {
         let r0 = site.r0;
         let valence_at = clm[jatom][0][0] / r0.powi(2) / sqfp;
+        let mut semicore_at = 0.0;
+        if let Some(semicore) = &semicore {
+            let rho = &semicore.values[jatom];
+            semicore_at = rho[0][0] / r0.powi(2) / sqfp;
+            if files.superposed_core {
+                let scaled: Vec<f64> = rho[0].iter().map(|v| sqfp * v).collect();
+                let (r, dx) = charges::mesh(r0, site.rmt, site.mesh_points);
+                let q = integrate(&r, dx, &scaled);
+                let _ = writeln!(
+                    w,
+                    ":CINT{:03} Core Integral Atom {:3} {}",
+                    jatom + 1,
+                    jatom + 1,
+                    fixed_or_stars(q, 13, 8)
+                );
+            }
+            for (sum, part) in clm[jatom].iter_mut().zip(rho) {
+                for (a, b) in sum.iter_mut().zip(part) {
+                    *a += b;
+                }
+            }
+        }
         for v in &mut clm[jatom][0] {
             *v *= sqfp;
         }
@@ -193,7 +224,12 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                 *a += b;
             }
         }
-        nucleus.push([valence_at, 0.0, core_at, clm[jatom][0][0] / r0.powi(2) / 4.0 / PI]);
+        nucleus.push([
+            valence_at,
+            semicore_at,
+            core_at,
+            clm[jatom][0][0] / r0.powi(2) / 4.0 / PI,
+        ]);
         if old.as_ref().is_some_and(|o| o.lm[jatom] != valence.lm[jatom]) {
             return Err(Error::Invalid(format!(
                 "the lattice harmonics of atom {} differ between case.clmval and case.clmsum_old: a change of the \
@@ -243,6 +279,21 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         return Err(Error::Invalid(
             "case.clmval: all plane-wave coefficients are zero".into(),
         ));
+    }
+    if let Some(semicore) = &semicore {
+        // the list is cut by the valence density alone, as in the original ("core with .lcore converges badly")
+        let (k, c) = semicore
+            .waves
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("case.clmsc has no plane waves".into()))?;
+        if k.len() > count || k[..] != vectors[..k.len()] {
+            return Err(Error::Invalid(
+                "the lists of plane waves of case.clmsc and case.clmval differ: such files cannot be added".into(),
+            ));
+        }
+        for (a, b) in new.iter_mut().zip(c) {
+            *a += b;
+        }
     }
     for v in new[used..].iter_mut().chain(&mut before[used..]) {
         *v = Complex64::new(0.0, 0.0);

@@ -85,18 +85,19 @@ const USAGE: &str = "usage:
                                     (without the lines on memory and timing)
                                     not available: spin polarization, orbital potentials, meta-GGA,
                                     iterative diagonalization, printed wave functions (WFPRI), MPI
-  wienx lapw2 CASE [-c] [-fermi]    Fermi energy and weights by the tetrahedron method (TETRA) and the valence
-                                    density (TOT), without spin polarization; -fermi or FERMI in CASE.in2: only
-                                    the first part
+  wienx lapw2 CASE [-c] [-fermi]    Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
+                                    function (TEMP, TEMPS), and the valence density (TOT), without spin
+                                    polarization; -fermi or FERMI in CASE.in2: only the first part
                                     reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen, and for
                                     the density CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vector
                                     writes CASE.scf2, CASE.weight, CASE.clmval
-                                    not available: GAUSS, TEMP, ROOT, ALL; QTL, EFG, forces (FOR), CASE.output2
+                                    not available: GAUSS, ROOT, ALL; QTL, EFG, forces (FOR), CASE.output2
   wienx mixer CASE                  the density for the next iteration and the total energy, by straight
                                     mixing (PRATT in CASE.inm) or the multisecant scheme MSR1 with the
                                     settings of the template (factor 0.20), without spin polarization
                                     reads CASE.struct, CASE.inm, CASE.inc, CASE.scf, CASE.clmval, and if present
-                                    CASE.clmcor, CASE.clmsc (must be empty), CASE.clmsum_old; for MSR1 also
+                                    CASE.clmcor, CASE.clmsc (added to the valence density; with the file
+                                    .lcore it holds the superposed core densities), CASE.clmsum_old; for MSR1 also
                                     CASE.in1 (CASE.in1c without inversion) and its state CASE.broyd*, with
                                     the files .BLim and .Restart that a restart from a converged density
                                     leaves for the next call
@@ -105,7 +106,7 @@ const USAGE: &str = "usage:
                                     the second step on, the first line of CASE.in1 (CASE.in1c)
                                     not available: MSEC3 and the other schemes, the options of MSR1 in
                                     CASE.inm, the files that steer single steps (.pratt, .msec, ...)
-                                    (.pratt, .msec and so on), semicore density, density matrices, orbital
+                                    (.pratt, .msec and so on), density matrices, orbital
                                     potentials, moving atoms
   wienx init CASE [-prec 0|1[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
              [-ecut RY] [-rkmax X] [-lvns L] [-lmax L] [-gmax G] [-fftfac F] [-fft N1 N2 N3] [-autofft]
@@ -118,7 +119,8 @@ const USAGE: &str = "usage:
                                     spin polarisation (-sp), reduction of the spheres (-red), the day file
   wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
-                                    mixer in turn until the total energy (-ec, default 0.0001 Ry; not tested
+                                    mixer in turn (with the file .lcore, which the initialisation leaves when
+                                    core charge leaks out of a sphere, also dstart -lcore after lcore) until the total energy (-ec, default 0.0001 Ry; not tested
                                     if only -cc is given) and the charge distance (-cc, default not tested)
                                     have settled, at most N iterations (default 40); a file .stop next to
                                     the case ends the run after the current iteration

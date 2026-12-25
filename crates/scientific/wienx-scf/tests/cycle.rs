@@ -45,7 +45,14 @@ impl Programs for Fake {
                 "scf2",
                 format!("lapw2 {n}\n:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.{n}000000000\n"),
             )?,
-            Step::Lcore => write("scfc", format!("lcore {n}\n"))?,
+            Step::Lcore => {
+                write("scfc", format!("lcore {n}\n"))?;
+                write("clmcor", "core in its sphere\n".into())?;
+            }
+            Step::CoreSuperposition => write(
+                "clmsc",
+                format!("spheres {n}\n    0    0    0 0.{n}00E+01\n    1    1    1 0.5\n   10    0    0 0.{n}00E-09\n"),
+            )?,
             Step::Mixer => {
                 let old = std::fs::read_to_string(format!("{case}.clmsum_old"))?;
                 assert_eq!(
@@ -259,4 +266,31 @@ fn starts_from_the_kept_density_and_refuses_without_any() {
     assert!(error.to_string().contains("clmsum"));
     assert!(fake.calls.is_empty());
     assert!(run(&case, &settings(Some("1e-5"), None, 1), &mut fake, &mut |_| {}).is_err());
+}
+
+/// With the file `.lcore` the core densities are superposed after `lcore` in every iteration: `case.clmcor` is
+/// gone before the mixer runs, and the record notes the first and the last plane wave of `case.clmsc`.
+#[test]
+fn core_densities_are_superposed_when_the_mark_is_there() {
+    let case = case("superposed", false);
+    std::fs::write(PathBuf::from(&case).parent().unwrap().join(".lcore"), "").unwrap();
+    let mut fake = Fake::new(&ENERGIES, &DISTANCES);
+    let summary = run(&case, &settings(None, None, 2), &mut fake, &mut |_| ()).unwrap();
+    assert_eq!(summary.iterations.len(), 2);
+    let order = [
+        Step::Lapw0,
+        Step::Lapw1,
+        Step::Lapw2,
+        Step::Lcore,
+        Step::CoreSuperposition,
+        Step::Mixer,
+    ];
+    assert!(fake.calls.chunks(6).all(|c| c.iter().map(|x| x.0).eq(order)));
+    assert!(!PathBuf::from(format!("{case}.clmcor")).exists());
+    let scf = std::fs::read_to_string(format!("{case}.scf")).unwrap();
+    let note = "lcore 2\n:LCORE   core superposition due to .lcore file\n         First and last fourier coefficient \
+                of PW representation:\n    0    0    0 0.200E+01\n   10    0    0 0.200E-09\n:DIS";
+    assert!(scf.contains(note), "{scf}");
+    let dayfile = std::fs::read_to_string(format!("{case}.dayfile")).unwrap();
+    assert!(dayfile.contains(">   dstart -lcore\t("), "{dayfile}");
 }
