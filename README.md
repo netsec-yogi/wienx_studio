@@ -3,7 +3,7 @@
 A Rust electronic-structure platform with the scientific scope of WIEN2k (LAPW/APW+lo) as its goal, and
 WienX Studio as its interface. The permanent instructions for the project are in [MASTER_PROMPT.md](MASTER_PROMPT.md).
 
-**Status: v0.1 in progress.** WienX runs a self-consistent calculation, without spin polarization or with it (collinear; command line only), from the
+**Status: v0.1 in progress.** WienX runs a self-consistent calculation, without spin polarization or with it (collinear, ferromagnetic start), from the
 structure of a project or a WIEN2k struct file, on the command line (`wienx init`, `wienx scf`) and from the application (Job Manager), and
 reproduces WIEN2k 24.1 on the cases it was compared on. It computes nothing beyond that cycle yet: no
 spin-orbit coupling, forces, band structures or densities of states. What exists:

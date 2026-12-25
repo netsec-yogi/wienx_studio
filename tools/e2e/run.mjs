@@ -352,6 +352,36 @@ try {
     await page.getByText(cpu.model).first().waitFor();
   });
 
+  await step("a spin-polarized calculation of bcc iron runs in the real engine and shows its moment", async () => {
+    const project = (await api("POST", "/projects", { name: "Iron run" })).body;
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Iron run" });
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/golden/msr1_fe_sp/in.struct"));
+    await dialog.getByText(/in\.struct \(/).waitFor();
+    await dialog.getByLabel("Name").fill("iron");
+    await dialog.getByLabel("Magnetism").selectOption({ label: "Spin-polarized (collinear)" });
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("100");
+    await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "iron" }).waitFor();
+    // iterations, energy and moment as init_lapw -b -sp -prec 1 -numk 100 and runsp_lapw -ec 0.001 of WIEN2k 24.1
+    // give them (compared by hand on 2026-12-25; a loose limit, so the numbers are those of this short run)
+    await page.getByText("Converged after 10 iterations").waitFor({ timeout: 180000 });
+    await page.getByText("-2545.59815276 Ry").waitFor();
+    await page.getByText("2.21235 μB").waitFor();
+    await page.getByRole("columnheader", { name: "Spin moment (μB)" }).waitFor();
+    const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
+    assert.deepEqual(job.job.init_options, ["-prec", "1", "-numk", "100", "-vxc", "PBE", "-sp"]);
+    assert.deepEqual(job.job.scf_options, ["-ec", "0.001", "-i", "40", "-sp"]);
+    const detail = (await api("GET", `/jobs/${job.job.id}`)).body;
+    assert.equal(detail.end.moment, "2.21235");
+    assert.equal(detail.iteration_records.length, 10);
+    assert.ok(detail.iteration_records.every((record) => /^\d\.\d{5}$/.test(record.moment)), JSON.stringify(detail.iteration_records));
+  });
+
   assert.deepEqual(errors, [], "uncaught errors in the page");
   console.log(`\n${steps.length} steps passed`);
 } catch (e) {

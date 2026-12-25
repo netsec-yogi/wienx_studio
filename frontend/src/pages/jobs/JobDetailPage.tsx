@@ -81,6 +81,8 @@ function Convergence({ detail }: { detail: JobDetail }) {
       </p>
     );
   }
+  // only a spin-polarized calculation records a moment
+  const magnetic = records.some((record) => record.moment != null);
   return (
     <div className="stack">
       <DistanceChart records={records} />
@@ -101,6 +103,11 @@ function Convergence({ detail }: { detail: JobDetail }) {
               <th scope="col" className="table__num">
                 Fermi energy (Ry)
               </th>
+              {magnetic && (
+                <th scope="col" className="table__num">
+                  Spin moment (μB)
+                </th>
+              )}
               <th scope="col">Energy converged</th>
               <th scope="col">Charge converged</th>
               <th scope="col" className="table__num">
@@ -117,6 +124,7 @@ function Convergence({ detail }: { detail: JobDetail }) {
                 <td className="table__num num">{record.energy ?? "–"}</td>
                 <td className="table__num num">{record.distance ?? "–"}</td>
                 <td className="table__num num">{record.fermi_energy ?? "–"}</td>
+                {magnetic && <td className="table__num num">{record.moment ?? "–"}</td>}
                 <td>
                   <Flag value={record.energy_converged} />
                 </td>
@@ -373,6 +381,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
                   { label: "Total energy", value: end.energy == null ? "–" : <span className="num">{end.energy} Ry</span> },
                   { label: "Fermi energy", value: end.fermi_energy == null ? "–" : <span className="num">{end.fermi_energy} Ry</span> },
                   { label: "Band gap", value: end.gap_ev == null ? "–" : <span className="num">{end.gap_ev} eV</span> },
+                  ...(end.moment == null ? [] : [{ label: "Spin moment of the cell", value: <span className="num">{end.moment} μB</span> }]),
                   { label: "Iterations", value: <span className="num">{data.iterations}</span> },
                 ]}
               />

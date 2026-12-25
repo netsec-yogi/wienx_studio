@@ -39,6 +39,10 @@ pub struct CalculationSettings {
     /// Largest number of iterations (default 40).
     #[serde(default)]
     pub max_iterations: Option<u32>,
+    /// A spin-polarized calculation (collinear), as `init_lapw -sp` and `runsp_lapw`: every atom starts with
+    /// the moment of its free atom, all in the same direction (default: without spin polarization).
+    #[serde(default)]
+    pub spin_polarized: bool,
     /// Set the sphere radii from the distances to the nearest neighbours before the initialisation, as
     /// `setrmt_lapw` does (default: the radii of the struct file are used).
     #[serde(default)]
@@ -136,6 +140,11 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
         None => {}
         Some(i @ 1..=500) => add(&mut scf, "-i", i.to_string()),
         Some(i) => return Err(format!("the number of iterations must be between 1 and 500, got {i}")),
+    }
+    if s.spin_polarized {
+        // the cycle would find the two densities by itself; with the option it stops if they are missing
+        init.push("-sp".to_string());
+        scf.push("-sp".to_string());
     }
     Ok((init, scf))
 }
@@ -238,6 +247,14 @@ mod tests {
             ["-prec", "0", "-numk", "200", "-vxc", "LDA", "-rkmax", "6.5", "-fermit", "0.004"]
         );
         assert_eq!(scf, ["-ec", "0.00001", "-cc", "0.001", "-i", "30"]);
+        let (init, scf) = options(Some(&settings(json!({ "spin_polarized": true, "kpoints": 100 })))).unwrap();
+        assert_eq!(
+            (init, scf),
+            (
+                vec!["-numk".to_string(), "100".into(), "-sp".into()],
+                vec!["-sp".to_string()]
+            )
+        );
     }
 
     #[test]

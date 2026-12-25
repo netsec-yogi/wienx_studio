@@ -178,10 +178,10 @@ pub enum Event<'a> {
         /// Iterations that the run may still take.
         left: u32,
     },
-    /// A program starts.
-    Started(Step),
+    /// A program starts; in a spin-polarized cycle the programs that run once for each spin name it.
+    Started(Step, Option<Spin>),
     /// A program has ended without error after this time.
-    Finished(Step, Duration),
+    Finished(Step, Option<Spin>, Duration),
     /// An iteration is complete and tested.
     Iteration(&'a Iteration),
 }
@@ -261,7 +261,7 @@ impl Run<'_> {
     }
 
     fn step_of(&mut self, step: Step, spin: Option<Spin>) -> Result<()> {
-        (self.observe)(&Event::Started(step));
+        (self.observe)(&Event::Started(step, spin));
         let mut version = String::new();
         if step == Step::CoreSuperposition {
             version.push_str(" -lcore");
@@ -285,7 +285,7 @@ impl Run<'_> {
         }
         append(&self.dayfile, &format!("{:.3} s\n", time.as_secs_f64()))?;
         self.times.push((step, time));
-        (self.observe)(&Event::Finished(step, time));
+        (self.observe)(&Event::Finished(step, spin, time));
         Ok(())
     }
 }

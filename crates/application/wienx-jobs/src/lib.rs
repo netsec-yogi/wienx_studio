@@ -813,7 +813,8 @@ fn progress_of(dir: &Path) -> Progress {
             Some("cycle") => progress.cycle = event.get("number").and_then(Value::as_u64),
             Some("program") => {
                 progress.program = if word("state").as_deref() == Some("started") {
-                    word("name")
+                    // of a spin-polarized cycle: "lapw1 -up", as the program is called
+                    word("name").map(|name| word("spin").map_or(name.clone(), |spin| format!("{name} -{spin}")))
                 } else {
                     None
                 };

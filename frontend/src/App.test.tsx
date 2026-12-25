@@ -186,13 +186,14 @@ describe("calculations", () => {
     fireEvent.change(within(dialog).getByLabelText("k-points in the whole Brillouin zone"), { target: { value: "200" } });
     fireEvent.change(within(dialog).getByLabelText("Exchange-correlation functional"), { target: { value: "LDA" } });
     fireEvent.change(within(dialog).getByLabelText("Sphere radii"), { target: { value: "set" } });
+    fireEvent.change(within(dialog).getByLabelText("Magnetism"), { target: { value: "yes" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
       project_id: "p1",
       name: "si",
       struct_file: "struct text\n",
-      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true },
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true },
     });
 
     // The page of the new job says what the engine is doing and invents no numbers.
@@ -272,6 +273,8 @@ describe("calculations", () => {
     expect(table.getByText("0.0456789")).toBeTruthy();
     expect(table.getAllByText("not tested")).toHaveLength(2);
     expect(screen.getByRole("img", { name: /Charge distance per iteration/ })).toBeTruthy();
+    // a calculation without spin polarization has no moment, and none is shown
+    expect(screen.queryByText(/Spin moment/)).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "Output" }));
     expect(await screen.findByText(/converged after 2 iterations/)).toBeTruthy();
@@ -308,6 +311,19 @@ describe("calculations", () => {
     expect(await screen.findByText("once")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  });
+
+  it("shows the spin moment of a spin-polarized calculation as the engine recorded it", async () => {
+    const records = JOB.iteration_records.map((record, index) => ({ ...record, moment: index === 0 ? "2.31012" : "2.21450" }));
+    const magnetic = { ...JOB, job: { ...JOB.job, id: "j-fe", name: "iron" }, iteration_records: records, end: { result: "converged" as const, energy: "-2545.59418775", gap_ev: "0.0", moment: "2.21450" } };
+    installFakeBackend({ jobs: [magnetic] });
+    window.location.hash = "#/jobs/j-fe";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "iron" })).toBeTruthy();
+    expect(screen.getByText("2.21450 μB")).toBeTruthy();
+    const table = within(screen.getByRole("table", { name: "SCF iterations" }));
+    expect(table.getByRole("columnheader", { name: "Spin moment (μB)" })).toBeTruthy();
+    expect(table.getByText("2.31012")).toBeTruthy();
   });
 
   it("lists the calculations of a project on its page", async () => {

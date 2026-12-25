@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 use wienx_core::{Error, Result};
-use wienx_scf::cycle::{End, Event};
+use wienx_scf::cycle::{End, Event, Spin};
 
 /// The file of events: one JSON object per line, written out at once.
 struct Record(Option<std::fs::File>);
@@ -42,10 +42,34 @@ fn last(case: &str, label: &str) -> Option<String> {
     line.split_whitespace().last().map(str::to_string)
 }
 
-/// The band gap in eV from the last `:GAP` line of `case.scf`, as printed there.
+/// The event of a program, with `"spin": "up"` or `"dn"` if the program runs for one spin.
+fn of_spin(mut event: Value, spin: Option<Spin>) -> Value {
+    if let Some(spin) = spin {
+        event["spin"] = json!(spin.ending());
+    }
+    event
+}
+
+/// The spin moment of the cell in Bohr magnetons from the `:MMTOT` line of the last iteration in `case.scf`,
+/// as printed there; none without spin polarization, or if both spins hold the same density.
+fn moment(case: &str) -> Option<String> {
+    let scf = std::fs::read_to_string(format!("{case}.scf")).ok()?;
+    let line = scf
+        .lines()
+        .rev()
+        .take_while(|l| !l.starts_with(":ITE"))
+        .find(|l| l.starts_with(":MMTOT"))?;
+    line.split_whitespace().last().map(str::to_string)
+}
+
+/// The band gap in eV from the last `:GAP` line of `case.scf`, as printed there; of a spin-polarized
+/// calculation the gap of all states (`:GAP (global)`), not that of one spin.
 fn gap(case: &str) -> Option<String> {
     let scf = std::fs::read_to_string(format!("{case}.scf")).ok()?;
-    let line = scf.lines().rev().find(|l| l.starts_with(":GAP"))?;
+    let line = scf
+        .lines()
+        .rev()
+        .find(|l| l.starts_with(":GAP") && !l.starts_with(":GAP (this spin)"))?;
     let words: Vec<&str> = line.split_whitespace().collect();
     let at = words.iter().position(|w| *w == "eV")?;
     words.get(at.checked_sub(1)?).map(|w| (*w).to_string())
@@ -127,7 +151,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 End::EnergyNotConverged | End::ChargeNotConverged => "not_converged",
             };
             record.add(json!({ "event": "end", "result": result, "energy": last(case, ":ENE"),
-                "fermi_energy": last(case, ":FER"), "gap_ev": gap(case) }));
+                "fermi_energy": last(case, ":FER"), "gap_ev": gap(case), "moment": moment(case) }));
         }
         Err(e) => record.add(json!({ "event": "end", "result": "failed", "message": e.to_string() })),
     }
@@ -192,13 +216,16 @@ fn stages(
     let mut report = |event: &Event| {
         match event {
         Event::Cycle { number, left } => record.add(json!({ "event": "cycle", "number": before + number, "left": left })),
-        Event::Started(step) => record.add(json!({ "event": "program", "name": step.name(), "state": "started" })),
-        Event::Finished(step, time) => record.add(
+        Event::Started(step, spin) => {
+            record.add(of_spin(json!({ "event": "program", "name": step.name(), "state": "started" }), *spin));
+        }
+        Event::Finished(step, spin, time) => record.add(of_spin(
             json!({ "event": "program", "name": step.name(), "state": "finished", "seconds": time.as_secs_f64() }),
-        ),
+            *spin,
+        )),
         Event::Iteration(i) => record.add(json!({
             "event": "iteration", "number": before + i.number, "energy": i.energy, "distance": i.distance,
-            "fermi_energy": last(case, ":FER"),
+            "fermi_energy": last(case, ":FER"), "moment": moment(case),
             "energy_converged": energy_tested.then_some(i.energy_test.converged), "energy_change": i.energy_test.difference,
             "charge_converged": charge_tested.then_some(i.charge_test.converged),
             "seconds": i.times.iter().map(|(_, t)| t.as_secs_f64()).sum::<f64>(),

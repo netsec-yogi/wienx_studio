@@ -168,6 +168,9 @@ CalculationSettings   all optional; unknown entries are refused
   energy_limit: string             decimal number in Ry (default "0.0001")
   charge_limit: string             decimal number in electrons (default: the charge is not tested)
   max_iterations: int 1..500       (default 40)
+  spin_polarized: bool             a collinear spin-polarized calculation, as init_lapw -sp and runsp_lapw:
+                                   every atom starts with the moment of its free atom, all in one direction
+                                   (default false); becomes the option -sp of the initialisation and the cycle
   set_radii: bool                  set the sphere radii from the neighbour distances first, as setrmt_lapw
                                    (default false: the radii of the struct file)
   find_symmetry: bool              find space group, conventional cell and equivalent atoms first, as x sgroup, and
@@ -202,9 +205,11 @@ JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or
               estimated_memory_bytes: int | null (what the engine expects the cycle to hold at most) }
 JobDetail   JobSummary and { iteration_records: [Iteration], end?: End }
 Iteration   { number: int, energy?: string (Ry), distance?: string (electrons), fermi_energy?: string (Ry),
+              moment?: string (spin moment of the cell in Bohr magnetons, as printed in :MMTOT; null without
+              spin polarization and when both spins hold the same density),
               energy_converged?: bool, charge_converged?: bool (null: not tested), energy_change?: string,
               seconds: f64, time: f64 (seconds since 1970) }
-End         { result, energy?, fermi_energy?, gap_ev?, message?, time }
+End         { result, energy?, fermi_energy?, gap_ev? (spin-polarized: the gap of all states), moment?, message?, time }
 ```
 
 State `completed` means that the engine ran to its end; whether the calculation converged is `result`.
@@ -246,8 +251,8 @@ record of the job (`k_points_at_once`: how many k-points `lapw1` is expected to 
 the threads of the job and the memory that is free; its memory grows with it)
 (`wienx estimate CASE` prints the same for a directory). `spin_polarized`: the directory holds the densities of
 both spins; the cycle then runs `lapw1`, `lapw2` and `lcore` once for each spin, and the record names each of
-these programs twice in an iteration (DECISIONS D-042). A spin-polarized calculation cannot be started through
-the API yet (no setting for it); on the command line `wienx calculate CASE -init -sp` runs one. `estimated_memory_bytes` of `JobSummary` is its
+these programs twice in an iteration, with `spin: "up"` or `"dn"` in the event `program` (DECISIONS D-042);
+`program` of `JobSummary` is then for instance `lapw1 -up`. `estimated_memory_bytes` of `JobSummary` is its
 `memory_bytes`, of the last run; null before the initialisation has finished and for an engine that gives
 none. The engine of a job is started with `WIENX_MEMORY_LIMIT` (bytes) in its environment when a memory limit
 is set, and with `MALLOC_MMAP_THRESHOLD_=1048576` unless the

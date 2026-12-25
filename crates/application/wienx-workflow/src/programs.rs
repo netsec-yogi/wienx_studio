@@ -1166,7 +1166,7 @@ pub(crate) fn scf_reporting(
                 i.energy_test.words(),
                 i.charge_test.words()
             ),
-            Event::Started(_) | Event::Finished(..) => {}
+            Event::Started(..) | Event::Finished(..) => {}
         }
     };
     let summary = cycle::run(case, &settings, &mut Cycle, &mut observe)?;

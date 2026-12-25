@@ -339,6 +339,8 @@ export interface IterationRecord {
   energy: string | null;
   distance: string | null;
   fermi_energy?: string | null;
+  /** Spin moment of the cell in Bohr magnetons; only of a spin-polarized calculation. */
+  moment?: string | null;
   /** null: this test was not asked for. */
   energy_converged?: boolean | null;
   charge_converged?: boolean | null;
@@ -351,6 +353,8 @@ export interface JobEnd {
   energy?: string | null;
   fermi_energy?: string | null;
   gap_ev?: string | null;
+  /** Spin moment of the cell in Bohr magnetons; only of a spin-polarized calculation. */
+  moment?: string | null;
   message?: string;
 }
 
@@ -369,6 +373,8 @@ export interface CalculationSettings {
   charge_limit?: string;
   max_iterations?: number;
   set_radii?: boolean;
+  /** Collinear spin polarization; every atom starts with the moment of its free atom. */
+  spin_polarized?: boolean;
   /** Absent: looked for in the structure of a project, not in a struct file. */
   find_symmetry?: boolean;
   /** For rounded positions: the symmetry is found with this tolerance and the structure made exact for it. */

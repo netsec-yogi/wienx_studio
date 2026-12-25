@@ -2,7 +2,7 @@
 
 Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
-WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), without spin polarization and, from the command line, with it (`wienx init -sp`; collinear, as `runsp_lapw`), with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at precision 0 and 1. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin-orbit coupling). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
+WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), without spin polarization and with it (`wienx init -sp`; collinear with a ferromagnetic start, as `init_lapw -sp` and `runsp_lapw`), with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at precision 0 and 1. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin-orbit coupling). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
 ## What works, and the evidence
 
@@ -25,8 +25,8 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 | Suite | Result |
 |---|---|
 | `cargo test --workspace` | 313 passed, 0 failed (2026-12-25, with the spin-polarized mixer and cycle) |
-| `npm test` (frontend unit tests) | 63 passed, 0 failed (2026-12-25) |
-| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 15 steps passed (2026-12-25; eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
+| `npm test` (frontend unit tests) | 64 passed, 0 failed (2026-12-25) |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 16 steps passed (2026-12-25; one spin-polarized calculation of bcc Fe and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
@@ -331,7 +331,12 @@ without symmetry, 7 in which the original fails.
     bcc Fe against `runsp_lapw` from the same files (1000 k-points, `MSR1`, `-ec 1e-6 -cc 1e-5`): 17
     iterations in both, `:MMTOT` and `:DIS` identical in every iteration, `:ENE` as printed in all but one
     (1e-8 Ry), final −2545.59418775 Ry and 2.21450 μB; the same from `wienx init -sp`. Further cases in
-    SCIENTIFIC_VALIDATION. The events of a job name `lapw1`, `lapw2` and `lcore` twice in an iteration.
+    SCIENTIFIC_VALIDATION. The events of a job name `lapw1`, `lapw2` and `lcore` twice in an iteration, with
+    the spin; the events of an iteration and of the end carry the spin moment of the cell. In the
+    application: the choice "Magnetism" of a new calculation (API setting `spin_polarized`), a column with
+    the moment in the table of iterations and the moment in the result. End-to-end step 16 starts bcc Fe
+    from the dialog (100 k-points, energy limit 0.001 Ry): 10 iterations, −2545.59815276 Ry, 2.21235 μB on
+    the page, which is what `init_lapw -b -sp -prec 1 -numk 100` and `runsp_lapw -ec 0.001` give.
   - **Not migrated:** all other options of `run_lapw` and `runsp_lapw` (spin-orbit coupling, fixed spin
     moment, orbital potentials, forces, moving atoms, k-points in parallel, hybrid functionals, iterative
     diagonalization).

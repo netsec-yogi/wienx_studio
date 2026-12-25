@@ -37,6 +37,11 @@ const RADII = [
   { value: "set", label: "Set from the neighbour distances (setrmt)" },
 ] as const;
 
+const SPIN = [
+  { value: "no", label: "Without spin polarization" },
+  { value: "yes", label: "Spin-polarized (collinear)" },
+] as const;
+
 const PRECISIONS = [
   { value: "1", label: "1: standard (WIEN2k default)" },
   { value: "0", label: "0: coarse, fast" },
@@ -66,6 +71,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [radii, setRadii] = useState<"file" | "set">("file");
   const [precision, setPrecision] = useState<"0" | "1">("1");
   const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
+  const [spin, setSpin] = useState<"no" | "yes">("no");
   const [kpoints, setKpoints] = useState("");
   const [rkmax, setRkmax] = useState("");
   const [broadening, setBroadening] = useState("");
@@ -116,6 +122,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (energyLimit.trim() !== "") settings.energy_limit = energyLimit.trim();
     if (chargeLimit.trim() !== "") settings.charge_limit = chargeLimit.trim();
     if (iterations.trim() !== "") settings.max_iterations = Number(iterations);
+    if (spin === "yes") settings.spin_polarized = true;
     if (source === "file" && radii === "set") settings.set_radii = true;
     if (symmetry !== null) settings.find_symmetry = symmetry !== "given";
     const tolerance = symmetry === null ? undefined : ROUNDED[symmetry];
@@ -215,6 +222,13 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             hint="Sets RKmax, the k-mesh and the Fourier cut-offs unless given below."
           />
           <SelectField label="Exchange-correlation functional" value={functional} options={FUNCTIONALS} onChange={setFunctional} />
+          <SelectField
+            label="Magnetism"
+            value={spin}
+            options={SPIN}
+            onChange={setSpin}
+            hint="Spin-polarized: every atom starts with the moment of its free atom, all in the same direction, as init_lapw -sp of WIEN2k does. An antiferromagnetic start cannot be set. Takes about twice the time."
+          />
           <TextField
             label="k-points in the whole Brillouin zone"
             value={kpoints}
