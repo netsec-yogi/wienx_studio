@@ -40,6 +40,7 @@ fn valence_density_of_silicon_agrees_with_the_original() {
         vns: &reference("reference/si/si.vns"),
         klist: &reference("reference/si/si.klist"),
         nohns: false,
+        above: None,
         at_once: wienx_electronic_structure::lapw::run::AtOnce::ONE,
     };
     let bands = run(&request, false).expect("lapw1");

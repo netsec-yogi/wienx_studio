@@ -467,8 +467,29 @@ describe("calculations", () => {
     expect(screen.getByText(/in states\/eV per spin, against the energy in eV relative to the Fermi energy \(0\.29928 Ry/)).toBeTruthy();
     expect(screen.getByText(/Tetrahedron method on 84 inequivalent k-points \(a mesh for the densities of states alone\)/)).toBeTruthy();
 
+    // every curve reaches what was asked for: nothing more to say
+    expect(screen.queryByRole("note")).toBeNull();
+
+    // a curve that ends early says where and why: here the one of spin up, on the mesh of the cycle
+    cleanup();
+    const cut = {
+      ...dos,
+      own_mesh: false,
+      window: [-2, 2] as [number, number],
+      spins: [{ ...dos.spins[0], spin: "up" as const, energies: [-2, -1.5, -1, -0.5], columns: [column(0, "total", 1, [0, 2, 4, 1])] }, { ...dos.spins[1], spin: "dn" as const, energies: [-2, -1, 0, 1, 2], columns: [column(0, "total", 1, [0, 1, 2, 3, 0])] }],
+    };
+    installFakeBackend({ jobs: [withDos], dos: cut });
+    window.location.hash = "#/jobs/j-d";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Densities of states" }));
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toContain("The curve of spin up ends at -0.50 eV, below the 2 eV asked for.");
+    expect(note.textContent).toContain("ask for the densities of states again with k-points of their own");
+    expect(note.textContent).not.toContain("spin down");
+
     // a calculation for which none were asked has no such tab
     cleanup();
+    installFakeBackend({ jobs: [withDos, JOB], dos });
     window.location.hash = `#/jobs/${JOB.job.id}`;
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();

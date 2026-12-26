@@ -337,7 +337,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               value={dosKpoints}
               onChange={setDosKpoints}
               error={shown(errors.dosKpoints)}
-              hint="Empty: the k-mesh of the cycle. A number: a mesh of this many k-points in the whole Brillouin zone for the densities of states alone (kgen and lapw1 once more); smooth curves need a dense mesh."
+              hint="Empty: the k-mesh of the cycle. A number: a mesh of this many k-points in the whole Brillouin zone for the densities of states alone (kgen and lapw1 once more, with as many bands as the curves need up to 8 eV); smooth curves need a dense mesh, and on the mesh of the cycle a curve can end below 8 eV."
               numeric
             />
           )}

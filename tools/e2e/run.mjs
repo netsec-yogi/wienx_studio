@@ -506,15 +506,18 @@ try {
     const dos = (await api("GET", `/jobs/${iron.job.id}/dos`)).body;
     assert.equal(dos.own_mesh, true);
     assert.deepEqual(dos.spins.map((s) => s.spin), ["up", "dn"]);
-    // iron: more states of the majority spin than of the minority spin up to the energy where the shorter curve
-    // ends (tetra ends a curve where the highest band that every k-point has begins, as in WIEN2k; with the
-    // case.in1 of the initialisation that is below the Fermi energy for the majority spin)
-    const end = Math.min(...dos.spins.map((s) => s.energies.at(-1)));
+    // iron: with the eigenvalues of case.in1 the curve of the majority spin would end below the Fermi energy
+    // (only nine bands at every k-point); the engine asked lapw1 for more, both curves reach the 8 eV asked for,
+    // and the states below the Fermi energy differ by the moment of the cycle
+    assert.ok(dos.eigenvalues_above_fermi_ry > 1.5, `eigenvalues up to ${dos.eigenvalues_above_fermi_ry} Ry`);
+    for (const spin of dos.spins) assert.ok(spin.energies.at(-1) > 7.9, `spin ${spin.spin} ends at ${spin.energies.at(-1)} eV`);
     const filled = (spin) => {
       const width = spin.energies[1] - spin.energies[0];
-      return spin.energies.reduce((sum, e, i) => (e <= end ? sum + spin.columns[0].density[i] * width : sum), 0);
+      return spin.energies.reduce((sum, e, i) => (e < 0 ? sum + spin.columns[0].density[i] * width : sum), 0);
     };
-    assert.ok(filled(dos.spins[0]) > filled(dos.spins[1]) + 0.5, `${filled(dos.spins[0])} up, ${filled(dos.spins[1])} down, to ${end} eV`);
+    const moment = filled(dos.spins[0]) - filled(dos.spins[1]);
+    assert.ok(Math.abs(moment - 2.21235) < 0.1, `moment from the densities of states ${moment}`);
+    assert.equal(await page.getByRole("note").count(), 0);
     // the files of the k-mesh of the cycle are back, and none is left under the name it waited with
     const files = (await api("GET", `/jobs/${iron.job.id}/files`)).body.map((f) => f.name);
     for (const name of ["case.vectorup", "case.vectordn", "case.energyup", "case.klist", "case.qtlup_band", "case.qtldn_dos", "case.bands.json", "case.dos.json"]) assert.ok(files.includes(name), name);

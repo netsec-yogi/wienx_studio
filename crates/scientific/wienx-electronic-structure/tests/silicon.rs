@@ -226,6 +226,7 @@ fn complete_run_agrees<T: wienx_electronic_structure::lapw::element::Element>(go
         klist: "GAMMA              0         0         0         1  1.0\n\
                 GENERAL            1         2         3         7  1.0\nEND\n",
         nohns: false,
+        above: None,
         at_once: wienx_electronic_structure::lapw::run::AtOnce::ONE,
     };
     let out = run(&request, T::COMPLEX).expect("lapw1");

@@ -83,7 +83,7 @@ const USAGE: &str = "usage:
                                     not available: other functionals, EECE/HYBR, electric and magnetic
                                     fields, stress, CASE.output0
   wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul
-  wienx lapw1 CASE [-c] [-nohns] [-up|-dn] [-band]
+  wienx lapw1 CASE [-c] [-nohns] [-up|-dn] [-band] [-de E]
                                     eigenvalues and eigenvectors of every k-point; -c for structures without
                                     inversion symmetry; -up or -dn for one spin of a spin-polarized
                                     calculation: reads CASE.vspup, CASE.vnsup and writes CASE.energyup,
@@ -91,6 +91,8 @@ const USAGE: &str = "usage:
                                     several k-points at the same time: one for each thread (OMP_NUM_THREADS,
                                     else the cores of the machine) while their matrices fit into half of
                                     the free memory; the files do not depend on it
+                                    -de E: eigenvalues up to E Ry above the Fermi energy, in place of the
+                                    limit in the last line of CASE.in1 (as changed there for empty bands)
                                     reads CASE.struct, CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vns, CASE.klist
                                     writes CASE.energy, CASE.vector, CASE.scf1, CASE.nsh, CASE.output1
                                     (without the lines on memory and timing)
@@ -140,7 +142,7 @@ const USAGE: &str = "usage:
                                     PX or DZ2), -size: the factor of spaghetti for the size of a point (0.2)
                                     CASE.energy, CASE.vector and the other files of lapw1 for the k-mesh
                                     are set aside and brought back: the cycle can continue afterwards
-  wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int] [-numk N [-shift]]
+  wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int] [-numk N [-shift] [-de E]]
                                     the densities of states of a converged calculation in one step: for each
                                     spin lapw2 -qtl and tetra, with a CASE.int for the total and the total, s,
                                     p and d parts of every atom (only the totals of the atoms if there are
@@ -153,6 +155,10 @@ const USAGE: &str = "usage:
                                     mesh of its own of N k-points in the whole zone (kgen, -shift: shifted;
                                     lapw1 on it): its files are CASE.klist_dos, CASE.kgen_dos, CASE.qtl_dos,
                                     those of the mesh of the cycle stay as they are
+                                    tetra ends a curve where the highest band that every k-point has begins;
+                                    on a mesh of its own lapw1 therefore runs again with eigenvalues 1.5 Ry
+                                    further up (at most three times) while the curves would end below -emax;
+                                    -de E: instead once, up to E Ry above the Fermi energy
   wienx lapw2 CASE [-c] [-fermi] [-qtl] [-band] [-up|-dn]
                                     Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
                                     function (TEMP, TEMPS), and the valence density (TOT); -fermi or FERMI in

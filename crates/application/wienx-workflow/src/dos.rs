@@ -1,7 +1,8 @@
 //! The densities of states of a converged calculation in one step: the partial charges of every state
 //! (`lapw2 -qtl`) and `tetra` for every spin, with a `case.int` that asks for the total and for the s, p and d
 //! parts of every atom. With `-numk` on a k-mesh of its own, denser than the one of the cycle, whose files are
-//! left as they are.
+//! left as they are. On that mesh `lapw1` is asked for more eigenvalues if the curves would otherwise end
+//! below the energy asked for: `tetra` ends them where the highest band that every k-point has begins.
 
 use crate::programs::{self, read, write, Flags};
 use serde_json::{json, Value};
@@ -15,6 +16,12 @@ const RYDBERG_EV: f64 = 13.605698;
 const MESH_FILES: [&str; 6] = ["energy", "vector", "output1", "scf1", "nsh", "qtl"];
 /// Most densities of one run of `tetra`.
 const MOST: usize = 51;
+/// By how much the upper limit of the eigenvalues is raised when the curves would end too early, in Ry, and
+/// how many times at most.
+const RAISE: (f64, usize) = (1.5, 3);
+/// How far above the upper end of the curves the highest common band must begin, in Ry: the Fermi energy of
+/// the new mesh is not known before `lapw2` has run on it.
+const MARGIN: f64 = 0.02;
 
 fn filled(case: &str, extension: &str) -> bool {
     std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0)
@@ -31,6 +38,9 @@ struct Asked {
     /// k-points in the whole zone of a mesh for the densities of states alone, and whether it is shifted.
     dense: Option<u64>,
     shift: bool,
+    /// The upper limit of the eigenvalues of `lapw1` on that mesh in Ry above the Fermi energy; without it
+    /// the one of `case.in1`, raised as far as the curves need it.
+    above: Option<f64>,
 }
 
 fn asked(options: &[&str]) -> Result<Asked> {
@@ -42,7 +52,18 @@ fn asked(options: &[&str]) -> Result<Asked> {
     let keep_int = flags.switch("-int");
     let dense: Option<u64> = flags.value("-numk")?;
     let shift = flags.switch("-shift");
+    let above: Option<f64> = flags.value("-de")?;
     flags.finish()?;
+    if above.is_some() && dense.is_none() {
+        return Err(Error::Invalid(
+            "-de belongs to -numk: only on a mesh of its own does dos run lapw1".into(),
+        ));
+    }
+    if above.is_some_and(|de| de.is_nan() || de <= 0.0 || de > 100.0) {
+        return Err(Error::Invalid(
+            "-de: the upper limit of the eigenvalues in Ry above the Fermi energy, such as 3.0".into(),
+        ));
+    }
     if dense.is_some_and(|n| !(1..=10_000_000).contains(&n)) {
         return Err(Error::Invalid(
             "-numk: between 1 and 10000000 k-points in the whole zone".into(),
@@ -73,6 +94,25 @@ fn asked(options: &[&str]) -> Result<Asked> {
         keep_int,
         dense,
         shift,
+        above,
+    })
+}
+
+/// The upper limit of the eigenvalues above the Fermi energy in the last line of `case.in1`.
+fn limit_of(in1: &str) -> Option<f64> {
+    let line = in1.lines().find(|l| l.starts_with("K-VECTORS FROM UNIT"))?;
+    line.get(20..)?.split_whitespace().nth(2)?.parse().ok()
+}
+
+/// Where `tetra` will end the curves of this spin: the lowest energy of the highest band that every k-point
+/// has, in Ry.
+fn end_of_curves(case: &str, spin: &str, atoms: usize) -> Result<f64> {
+    let bands = wienx_electronic_structure::valence::bands::read(&read(case, &format!("energy{spin}"))?, atoms)?;
+    let common = bands.counts.iter().copied().min().unwrap_or(0);
+    Ok(if common == 0 {
+        f64::NEG_INFINITY
+    } else {
+        bands.lowest[common - 1]
     })
 }
 
@@ -161,6 +201,7 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
         keep_int,
         dense,
         shift,
+        above,
     } = asked(options)?;
     crate::bands::bring_back(case)?;
     let spin_polarized = filled(case, "vspup") && filled(case, "vspdn");
@@ -200,6 +241,7 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
     // a mesh of its own: the files of the mesh of the cycle are set aside and brought back at the end, also
     // after an error; what the densities of states are made from gets names that end in _dos
     let mesh = dense.map(|_| "dos");
+    let mut limit: Option<f64> = None;
     let aside = match dense {
         None => None,
         Some(points) => {
@@ -217,8 +259,47 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
                 options.push("-shift");
             }
             programs::kgen(case, &options)?;
-            for spin in spins {
-                run(programs::lapw1, of(None, spin))?;
+            // the Fermi energy of the cycle tells how far up the eigenvalues must reach
+            let level = read(case, "scf").ok().and_then(|scf| {
+                let line = scf.lines().rev().find(|l| l.starts_with(":FER"))?;
+                line.split_whitespace().last()?.parse::<f64>().ok()
+            });
+            let in1 = read(case, if complex { "in1c" } else { "in1" })?;
+            let in_file = limit_of(&in1);
+            // without a cycle in this directory: the Fermi energy lapw1 itself counts from
+            let level = level.or_else(|| {
+                let first = in1.lines().next()?;
+                let after = &first[first.find("EF=")? + 3..];
+                after.split_whitespace().next()?.parse::<f64>().ok()
+            });
+            limit = above.or(in_file);
+            let mut raised = 0;
+            loop {
+                for spin in spins {
+                    let mut options = of(None, spin);
+                    if let Some(de) = limit.filter(|de| Some(*de) != in_file) {
+                        options.extend(["-de".to_string(), de.to_string()]);
+                    }
+                    run(programs::lapw1, options)?;
+                }
+                let (Some(level), Some(now), None) = (level, limit, above) else {
+                    break;
+                };
+                let mut end = f64::INFINITY;
+                for spin in spins {
+                    end = end.min(end_of_curves(case, spin, structure.sites.len())?);
+                }
+                if end >= level + high / RYDBERG_EV + MARGIN || raised == RAISE.1 {
+                    break;
+                }
+                raised += 1;
+                limit = Some(now + RAISE.0);
+                println!(
+                    "dos: with eigenvalues up to {now} Ry above the Fermi energy the curves would end at {:.2} eV \
+                     (there the highest band that every k-point has begins): lapw1 once more, up to {} Ry",
+                    (end - level) * RYDBERG_EV,
+                    now + RAISE.0
+                );
             }
             Some(aside)
         }
@@ -299,9 +380,23 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
         "fermi_energy_ry": level,
         "k_points": k_points,
         "own_mesh": dense.is_some(),
+        "window": [low, high],
+        "eigenvalues_above_fermi_ry": limit,
         "spins": drawn,
     });
     write(case, "dos.json", &format!("{all}\n"))?;
     println!("dos: {case}.dos.json holds the densities of states for a plot (eV relative to the Fermi energy)");
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_limit_of_the_eigenvalues_is_read_from_the_last_line_of_case_in1() {
+        let in1 =
+            "WFFIL  EF=0.5   (WFFIL, WFPRI, ENFIL, SUPWF)\n  7.00       10    4 (R-MT*K-MAX; MAX L IN WF, V-NMT\n\
+                   K-VECTORS FROM UNIT:4   -9.0       1.5    10   emin / de (emax=Ef+de) / nband\n";
+        assert_eq!(super::limit_of(in1), Some(1.5));
+        assert_eq!(super::limit_of("WFFIL\n"), None);
+    }
 }

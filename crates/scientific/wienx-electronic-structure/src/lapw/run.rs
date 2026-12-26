@@ -40,6 +40,9 @@ pub struct Request<'a> {
     pub klist: &'a str,
     /// Leave out the non-spherical matrix elements inside the spheres (the option `-nohns`).
     pub nohns: bool,
+    /// The upper limit of the eigenvalues in Ry above the Fermi energy of `case.in1`, in place of the one in
+    /// its last line (as a user of WIEN2k changes it there, for densities of states of empty bands).
+    pub above: Option<f64>,
     /// How many k-points are worked on at the same time.
     pub at_once: AtOnce,
 }
@@ -552,7 +555,7 @@ pub fn run_into(request: &Request, complex: bool, vector: &mut dyn std::io::Writ
     if points[0].window[0] != points[0].window[1] {
         window = (points[0].window[0], points[0].window[1]);
     }
-    let upper = given.emax + given.fermi;
+    let upper = request.above.unwrap_or(given.emax) + given.fermi;
     if given.emin != upper {
         window = (given.emin, upper);
     }

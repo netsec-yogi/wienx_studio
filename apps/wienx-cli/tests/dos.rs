@@ -126,11 +126,48 @@ fn silicon_as_lapw2_qtl_and_tetra() {
         serde_json::from_str(&std::fs::read_to_string(work.join("si.dos.json")).unwrap()).unwrap();
     assert_eq!(dense["own_mesh"], true);
     assert!(dense["k_points"].as_u64().unwrap() > 10);
+    // lapw1 was asked for the eigenvalues of case.in1, 1.5 Ry above the Fermi energy: they reach 6 eV
+    assert_eq!(dense["window"], serde_json::json!([-13.0, 6.0]));
+    assert_eq!(dense["eigenvalues_above_fermi_ry"], 1.5);
     // the single step on that mesh gives the same files again
     let first = std::fs::read(work.join("si.dos1")).unwrap();
     std::fs::remove_file(work.join("si.dos1")).unwrap();
     ok(&["tetra", "si", "-mesh", "dos"]);
     assert!(std::fs::read(work.join("si.dos1")).unwrap() == first);
+
+    // curves up to 25 eV need more bands than 1.5 Ry above the Fermi energy give at every k-point: tetra would
+    // end them where the highest band that all k-points have begins, so lapw1 runs again with a higher limit
+    let end = |work: &std::path::Path| {
+        let plot: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(work.join("si.dos.json")).unwrap()).unwrap();
+        let last = plot["spins"][0]["energies"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_f64()
+            .unwrap();
+        (last, plot["eigenvalues_above_fermi_ry"].as_f64().unwrap())
+    };
+    ok(&["dos", "si", "-numk", "30", "-emax", "25", "-step", "0.1"]);
+    let (last, limit) = end(&work);
+    assert!(
+        (last - 25.0).abs() < 0.11 && limit > 1.5,
+        "ends at {last} eV with {limit} Ry"
+    );
+    // with the limit given it runs once, and the curve ends where it must
+    ok(&["dos", "si", "-numk", "30", "-emax", "25", "-step", "0.1", "-de", "1.5"]);
+    let (last, limit) = end(&work);
+    assert!(last < 24.0 && limit == 1.5, "ends at {last} eV with {limit} Ry");
+    let (success, errors) = wienx(&["dos", "si", "-de", "3"]);
+    assert!(!success && errors.contains("-de belongs to -numk"), "{errors}");
+    // the files of the mesh of the cycle are still as they were
+    for (name, bytes) in kept.iter().zip(&before) {
+        assert!(
+            std::fs::read(work.join(format!("si.{name}"))).unwrap() == *bytes,
+            "si.{name}"
+        );
+    }
 
     // a file of one's own is kept, and what cannot be done is said
     ok(&["dos", "si", "-int"]);

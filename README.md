@@ -77,7 +77,8 @@ wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEs
 # weighted by a partial charge ("fat bands"): wienx bands CASE -atom 1 -part p (also runs wienx lapw2 CASE -band)
 # densities of states of a converged calculation: wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int]
 # (case.int, lapw2 -qtl, tetra; writes CASE.qtl, CASE.dos1, CASE.dos1ev, ..., CASE.dos.json;
-# -numk N: on a k-mesh of its own, the files of the mesh of the cycle stay as they are);
+# -numk N: on a k-mesh of its own, the files of the mesh of the cycle stay as they are; lapw1 is then asked
+# for more eigenvalues than case.in1 says where the curves would end below -emax, or for those of -de E);
 # single steps: wienx lapw2 CASE -qtl [-up|-dn], wienx tetra CASE [-up|-dn]
 # both for a calculation that has converged, with a record of events (what a job runs when it is asked later):
 # wienx calculate CASE [-events FILE] -post [-bands OPTIONS...] [-dos OPTIONS...]

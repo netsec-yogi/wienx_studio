@@ -25,8 +25,10 @@ identical nevertheless is counted (but for the zero bytes of defect D-30), and t
 number is printed. The files of the mesh
 of the cycle must be as before.
 JOBS in the environment: cases at the same time (3).
+DE in the environment: `wienx dos -numk 300 -de DE` instead, a fixed upper limit of the eigenvalues in Ry above the
+Fermi energy for every case (without it wienx dos raises the limit of case.in1 only where the curves need it).
 """
-import os, re, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 here = os.path.dirname(os.path.abspath(__file__)); work = os.path.abspath(sys.argv[1])
@@ -118,8 +120,8 @@ def case(source):
     open(f"{d}/{c}.struct", "w").write(struct)
     kept = [f"{c}.klist", f"{c}.kgen"] + [f"{c}.{e}{spin}" for spin in spins for e in ("energy", "vector")]
     before = {f: open(f"{d}/{f}", "rb").read() for f in kept}
-    code, out = sh(f"{new} dos {c} -numk 300", d)
-    dense = {"same": 0, "close": 0, "delta": 0.0}
+    code, out = sh(f"{new} dos {c} -numk 300" + (f" -de {os.environ['DE']}" if os.environ.get("DE") else ""), d)
+    dense = {"same": 0, "close": 0, "delta": 0.0, "raised": False}
     if code: bad.append(f"wienx dos -numk: {out.strip()[-200:]}")
     else:
         if any(open(f"{d}/{f}", "rb").read() != b for f, b in before.items()): bad.append("wienx dos -numk: the files of the mesh of the cycle are not as before")
@@ -128,6 +130,15 @@ def case(source):
             names += [(f"{c}.qtl{spin}_dos", f"{c}.qtl{spin}")] + [(f, f) for f in sorted(os.listdir(d)) if f.startswith(f"{c}.dos") and f.endswith(spin if spin else ("v", "1", "2", "3", "4", "5", "6", "7", "8", "9", "m")) and not f.endswith("json")]
         mine = {a: open(f"{d}/{a}").read() for a, _ in names}
         code, out = sh(f"printf '300\n0\n' | x kgen", d)
+        # the limit of the eigenvalues that wienx dos chose (raised where the curves would end below 8 eV): the
+        # user of the original writes it into the last line of case.in1
+        limit = json.load(open(f"{d}/{c}.dos.json"))["eigenvalues_above_fermi_ry"]
+        in1 = f"{d}/{c}.in1{'c' if complex_ else ''}"; lines = open(in1).read().split("\n")
+        at = next(i for i, l in enumerate(lines) if l.startswith("K-VECTORS FROM UNIT"))
+        words = lines[at][20:].split()
+        dense["raised"] = float(words[2]) != limit
+        lines[at] = f"{lines[at][:20]}{words[0]}   {words[1]}   {limit}   {words[3]}   emin / de (emax=Ef+de) / nband"
+        open(in1, "w").write("\n".join(lines))
         for spin in spins:
             s = f"-{spin}" if spin else ""
             code, out = sh(f"x lapw1 {complex_} {s}", d)
@@ -152,7 +163,7 @@ def main():
     with ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as pool:
         for name, bad, same, defect, dense in pool.map(case, [os.path.abspath(a) for a in sys.argv[2:]]):
             print(f"{name:<24} {'ok' if not bad else 'DIFFERENT'}  {same} files identical, {defect} but for the heading of defect D-30; "
-                  f"own mesh: {dense['same']} identical, {dense['close']} within {dense['delta']:.1e}", flush=True)
+                  f"own mesh{' (more eigenvalues than case.in1 asks for)' if dense['raised'] else ''}: {dense['same']} identical, {dense['close']} within {dense['delta']:.1e}", flush=True)
             mesh["same"] += dense["same"]; mesh["close"] += dense["close"]; mesh["delta"] = max(mesh["delta"], dense["delta"])
             for b in bad: print("    " + b)
             total += same; failed += bool(bad); defects += defect

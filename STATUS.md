@@ -68,6 +68,20 @@ without symmetry, 7 in which the original fails.
 
 ## Since v0.1
 
+- **Densities of states that reach the energy asked for** (`wienx dos -numk N [-de E]`, `wienx lapw1 -de E`;
+  D-049).
+  - Found with bcc iron: `tetra`, as in WIEN2k, ends every curve at the lowest energy of the highest band
+    that all k-points have. With the eigenvalues that `case.in1` asks for (1.5 Ry above the Fermi energy) some
+    k-points of iron have nine bands, and the curve of the majority spin ended 1 eV below the Fermi energy.
+  - On a mesh of its own `wienx dos` now reads the end of the curves from `case.energy` after `lapw1` and, if
+    it is below the upper energy asked for, runs `lapw1` again with the limit 1.5 Ry higher (at most three
+    times). `case.in1` is not changed. For iron one more run gives both curves up to 8 eV, and the states
+    below the Fermi energy differ by 2.22 between the spins (moment of the cycle: 2.21 μB).
+  - On the k-mesh of the cycle nothing is recomputed; the plot says where a curve ends, why, and that k-points
+    of their own for the densities of states help.
+  - Compared with WIEN2k 24.1 given the same limit in `case.in1` (`compare_tetra.py`, 8 cases): 78 of 78
+    files identical, bcc iron with the raised limit; with the limit forced to 2.5 Ry on 5 cases (complex and
+    spin-polarized among them) 61 of 61.
 - **Bands and densities of states for a calculation that has already converged** (`wienx calculate -post`,
   `POST /jobs/{id}/postprocess`, button "Bands and densities of states" on the page of a job; D-048).
   - The same job goes through the queue once more; its engine makes only what is asked, with the choices of a
@@ -86,9 +100,6 @@ without symmetry, 7 in which the original fails.
     stand-in engine (done, refused, cancelled, application ended, not converged), the API route, the dialog,
     and an end-to-end step in which the converged iron calculation gets bands weighted by its d charge and
     densities of states on 300 k-points from the real engine, then a path that cannot be made.
-  - Known limit, as in WIEN2k: `tetra` ends a curve where the highest band that every k-point has begins.
-    With the `case.in1` of the initialisation bcc iron has nine such bands, and the curve of the majority
-    spin ends 1 eV below the Fermi energy. More bands for the densities of states are the next task.
 - **Densities of states** (`wienx lapw2 -qtl`, `wienx tetra`, `wienx dos`; setting `density_of_states` of the
   API, choice "Densities of states" of a new calculation, tab "Densities of states" of a job).
   `lapw2 -qtl` (mode `QTL`; `psplit`, `outp` of `SRC_lapw2`) writes the charge of every state in the spheres by
@@ -756,6 +767,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-Densities of states that reach above the Fermi energy (more bands in `lapw1` for the mesh of the densities of
-states); usual k-paths for the other lattices; then the remaining pieces for magnetic materials (`runafm`,
-fixed spin moment).
+Usual k-paths for the other lattices; then the remaining pieces for magnetic materials (`runafm`, fixed spin
+moment).

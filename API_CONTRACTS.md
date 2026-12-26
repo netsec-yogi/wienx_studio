@@ -341,6 +341,14 @@ density_unit: string               "states/eV", or "states/eV per spin" for a sp
 fermi_energy_ry: number            the Fermi energy of case.qtl (five decimals)
 k_points: int                      inequivalent k-points of the mesh
 own_mesh: bool                     whether the mesh was made for the densities of states alone (dos_kpoints)
+window: [number, number]           lower and upper end asked for, eV relative to the Fermi energy. The energies
+                                   of a spin can end below the upper end: tetra ends a curve where the highest
+                                   band that every k-point has begins
+eigenvalues_above_fermi_ry: number | null
+                                   on a mesh of its own: up to how many Ry above the Fermi energy lapw1
+                                   computed eigenvalues (the limit of case.in1, raised by 1.5 Ry up to three
+                                   times while the curves would end below the upper end); null on the mesh
+                                   of the cycle
 spins: [{
   spin: "up" | "dn" | null         null without spin polarization
   energies: [number]               the mesh; it ends at the bottom of the highest band computed, as tetra cuts it

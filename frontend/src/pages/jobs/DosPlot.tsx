@@ -45,6 +45,10 @@ function Plot({ dos }: { dos: DensityOfStates }) {
   const densities = energyTicks(bottom, top);
   const energies = energyTicks(low, high);
   const label = columnLabel(column);
+  // tetra ends a curve where the highest band that every k-point has begins; say so where that is below what was asked
+  const asked = dos.window?.[1];
+  const step = (first.energies[1] ?? 0) - (first.energies[0] ?? 0);
+  const short = asked === undefined ? [] : dos.spins.filter((spin) => (spin.energies.at(-1) ?? asked) < asked - 2 * step);
   return (
     <div className="stack">
       <SelectField label="Density shown" value={String(which)} options={first.columns.map((entry, index) => ({ value: String(index), label: columnLabel(entry) }))} onChange={setShown} />
@@ -94,6 +98,18 @@ function Plot({ dos }: { dos: DensityOfStates }) {
           )}
         </figcaption>
       </figure>
+      {short.length > 0 && asked !== undefined && (
+        <div className="notice notice--warning" role="note">
+          <div>
+            {short.map((spin) => `The curve${spin.spin === null ? "" : ` of spin ${spin.spin === "up" ? "up" : "down"}`} ends at ${(spin.energies.at(-1) ?? 0).toFixed(2)} eV`).join("; ")}, below the{" "}
+            {asked} eV asked for. Above that energy not every k-point has the next band, and the tetrahedron method (tetra, as in WIEN2k) ends a curve where the highest band that
+            all k-points have begins.{" "}
+            {dos.own_mesh === true
+              ? `lapw1 computed eigenvalues up to ${dos.eigenvalues_above_fermi_ry ?? "?"} Ry above the Fermi energy, the most it is asked for by itself.`
+              : "On the k-mesh of the cycle the eigenvalues are those of the cycle; ask for the densities of states again with k-points of their own, and lapw1 computes as many bands as the curves need."}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

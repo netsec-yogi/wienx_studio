@@ -753,6 +753,13 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
         (false, true) => "dn",
         (false, false) => "",
     };
+    // The upper limit of the eigenvalues above the Fermi energy, in place of the one in case.in1.
+    let above: Option<f64> = flags.value("-de")?;
+    if above.is_some_and(|de| de.is_nan() || de <= 0.0 || de > 100.0) {
+        return Err(Error::Invalid(
+            "-de: the upper limit of the eigenvalues in Ry above the Fermi energy, such as 3.0".into(),
+        ));
+    }
     flags.finish()?;
     let there = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
     for (extension, what) in [("vorbup", "orbital potentials"), ("vtau", "meta-GGA potentials")] {
@@ -783,6 +790,7 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
         vns: &vns,
         klist: &read(case, if band { "klist_band" } else { "klist" })?,
         nohns,
+        above,
         at_once: crate::estimate::at_once(),
     };
     // The eigenvectors go to the file k-point by k-point: in memory they would be the largest thing lapw1

@@ -440,6 +440,10 @@ export interface DensityOfStates {
   /** Inequivalent k-points of the mesh, and whether it was made for the densities of states alone. Absent in files of older versions. */
   k_points?: number;
   own_mesh?: boolean;
+  /** Lower and upper end asked for, in eV relative to the Fermi energy. Absent in files of older versions. */
+  window?: [number, number];
+  /** On a mesh of its own: up to how many Ry above the Fermi energy lapw1 computed eigenvalues. */
+  eigenvalues_above_fermi_ry?: number | null;
   spins: { spin: "up" | "dn" | null; /** eV relative to the Fermi energy. */ energies: number[]; columns: DensityColumn[] }[];
 }
 
