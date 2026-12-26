@@ -111,6 +111,7 @@ fn request(name: &str, what: &str) -> Request {
         from_structure: false,
         set_radii: false,
         threads: Some(3),
+        bands_options: None,
     }
 }
 

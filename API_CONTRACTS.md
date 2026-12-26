@@ -147,6 +147,7 @@ and queued jobs become `interrupted`.
 | POST | `/jobs/{id}/stop` | – | `JobSummary`. A running job is asked to end after the iteration it is in (the file `.stop` of WIEN2k): it stays `running` with `stop_requested: true` until the engine has ended by itself, then is `completed` with the result `stopped` and can be continued without loss. A job still in its initialisation stops after its first iteration. A queued job leaves the queue (`cancelled`); 400 if the job has ended |
 | POST | `/jobs/{id}/continue` | – | `JobSummary` of the job, queued again with `continued` raised by one. Allowed where `can_continue` is true: the job was cancelled, interrupted, failed, or completed without converging. The engine goes on as described below; 400 if the job is queued, running or converged; 503 `unavailable` without an engine |
 | DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
+| GET | `/jobs/{id}/bands` | – | `BandStructure`: what the engine wrote into `case.bands.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet) |
 | GET | `/jobs/{id}/log` | – | `{ text: string }`: the end of the engine's output, at most 256 KiB |
 | GET | `/jobs/{id}/files` | – | `[{ name: string, size: int }]`: the files of the calculation |
 | GET | `/jobs/{id}/files/{name}` | – | `{ name, size, truncated: bool, text: string }`: the end of one file, at most 256 KiB |
@@ -176,6 +177,15 @@ CalculationSettings   all optional; unknown entries are refused
                                    works on (after the symmetry search, if there is one): u up, d down, n none,
                                    as the answers to instgen_lapw -ask; becomes -moments of the initialisation.
                                    A wrong count ends the job with a message that lists the atoms
+  band_structure: bool             after a cycle that converged also the band structure along a path through
+                                   the Brillouin zone (wienx bands: lapw1 on the k-points of the path and
+                                   spaghetti, for each spin); default false
+  band_path: string                only with band_structure: the corners of the path, "NAME x y z" separated
+                                   by commas, "|" where the path jumps; coordinates as in case.klist, as
+                                   fractions (1/3) or decimals. Default: the usual path of the lattice (cubic
+                                   F, B, P; H; tetragonal P). For another lattice without band_path the job
+                                   fails after the initialisation, before the cycle, and says so
+  band_points: int 10..2000        only with band_structure: about how many k-points the path has (default 100)
   set_radii: bool                  set the sphere radii from the neighbour distances first, as setrmt_lapw
                                    (default false: the radii of the struct file)
   find_symmetry: bool              find space group, conventional cell and equivalent atoms first, as x sgroup, and
@@ -264,3 +274,26 @@ is set, and with `MALLOC_MMAP_THRESHOLD_=1048576` unless the
 variable is set already (D-038).
 
 Not available yet: pause, priorities, results beyond the files of the calculation.
+
+### BandStructure
+
+```
+unit: "eV" | "Ry"                  eV: energies relative to the Fermi energy of the cycle
+fermi_level: number                where the Fermi energy lies on the energy axis (0 with eV)
+fermi_energy_ry: number            the Fermi energy of the last iteration, as in case.scf
+window: [number, number]           range of the energy axis, as in case.insp
+spins: [{
+  spin: "up" | "dn" | null         null without spin polarization
+  distance: [number]               of every k-point from the first one along the path, 1/bohr; a jump counts as
+                                   three steps, as spaghetti of WIEN2k draws it
+  ticks: [{ distance, label }]     the ends of the straight lines of the path; label is the name of the k-point
+  jumps: [int]                     indices (from 0) of the k-points after which the path jumps
+  first_band: int                  number of the first band given, counted from 1
+  bands: [[number]]                energy of every band at every k-point; bands are numbered by energy at each
+                                   k-point and are not followed through crossings
+}]
+```
+
+The job carries `bands_options` (the options of `wienx bands`, or null), and `stage` of a job summary is
+`"bands"` while the band structure is made. The record of events has `{"event":"stage","stage":"bands"}` and
+`{"event":"bands","seconds":…}` before the event `end`.

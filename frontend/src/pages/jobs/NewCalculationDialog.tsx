@@ -42,6 +42,11 @@ const SPIN = [
   { value: "yes", label: "Spin-polarized (collinear)" },
 ] as const;
 
+const BANDS = [
+  { value: "no", label: "No" },
+  { value: "yes", label: "After the cycle has converged" },
+] as const;
+
 const PRECISIONS = [
   { value: "1", label: "1: standard (WIEN2k default)" },
   { value: "0", label: "0: coarse, fast" },
@@ -75,6 +80,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
   const [spin, setSpin] = useState<"no" | "yes">("no");
   const [moments, setMoments] = useState("");
+  const [bands, setBands] = useState<"no" | "yes">("no");
+  const [bandPath, setBandPath] = useState("");
   const [kpoints, setKpoints] = useState("");
   const [rkmax, setRkmax] = useState("");
   const [broadening, setBroadening] = useState("");
@@ -98,6 +105,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     moments:
       spin === "yes" && moments.trim() !== "" && !/^[udn]+$/.test(moments.trim())
         ? "The starting moments are one letter for each atom: u, d or n."
+        : null,
+    bandPath:
+      bands === "yes" && bandPath.trim() !== "" && !/^[A-Za-z0-9_'+]+(\s+[-+]?[0-9./]+){3}(\s*[,|]\s*[A-Za-z0-9_'+]+(\s+[-+]?[0-9./]+){3})+\s*$/.test(bandPath.trim())
+        ? "The path is a list of corners, each a name and three coordinates, such as: GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0"
         : null,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),
     rkmax: decimalError(rkmax, "RKmax") ?? rkmaxRange,
@@ -131,6 +142,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (iterations.trim() !== "") settings.max_iterations = Number(iterations);
     if (spin === "yes") settings.spin_polarized = true;
     if (spin === "yes" && moments.trim() !== "") settings.moments = moments.trim();
+    if (bands === "yes") settings.band_structure = true;
+    if (bands === "yes" && bandPath.trim() !== "") settings.band_path = bandPath.trim();
     if (source === "file" && radii === "set") settings.set_radii = true;
     if (symmetry !== null) settings.find_symmetry = symmetry !== "given";
     const tolerance = symmetry === null ? undefined : ROUNDED[symmetry];
@@ -275,6 +288,22 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             numeric
           />
           <TextField label="Largest number of iterations" value={iterations} onChange={setIterations} error={shown(errors.iterations)} numeric />
+          <SelectField
+            label="Band structure"
+            value={bands}
+            options={BANDS}
+            onChange={setBands}
+            hint="Eigenvalues along a path through the Brillouin zone with the converged potential (lapw1 on the path, spaghetti), about 100 k-points."
+          />
+          {bands === "yes" && (
+            <TextField
+              label="Path of the bands"
+              value={bandPath}
+              onChange={setBandPath}
+              error={shown(errors.bandPath)}
+              hint="Empty: the usual path of the lattice, which exists for cubic F, B and P lattices, hexagonal and simple tetragonal ones; other lattices need the corners, and the calculation ends after the initialisation without them. Corners as in case.klist: name and three coordinates, commas between corners, | where the path jumps, such as GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0."
+            />
+          )}
         </div>
         <div className="row row--end">
           <Button onClick={onClose}>Cancel</Button>

@@ -74,6 +74,9 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Engine: `lapw2` with a mesh of one k-point refuses CoS2 and Fe4N ("the tetrahedron integration gives 53.0 states instead of 54.0") | no defect: the original `lapw2` stops on the same files with the same numbers (states 54 and 55 are degenerate at the only k-point); the message now says so and asks for more k-points. Fe4N with one k-point the same: 29.0 states instead of 30.5 in both programs |
 | Engine: the example `al2o3.struct` (old format without the labels `ATOM`, `RMT=`) is refused by the initialisation | no defect: `init_lapw -b` of WIEN2k stops on the same file with the same message ("no atoms found ... you need RMT= lines") |
 | Engine: a file that cannot be read or written is reported with its name and what was tried (`wienx_core::files`, 45 places in the workflow and the cycle) | done |
+| Band structure: `lapw1 -band`, `spaghetti` (data files), k-paths (`wienx kpath`), the whole after a converged cycle (`wienx bands`, `wienx calculate -bands`, setting `band_structure`, plot on the page of a job; D-044) | done: 232 files byte-identical to `x lapw1 -band` and `x spaghetti` on 16 cases of all lattice types |
+| Band structure: bands weighted by partial charges (needs `lapw2 -qtl`), irreducible representations, usual paths for the other lattices (orthorhombic, centred tetragonal, rhombohedral, monoclinic), a band structure for a calculation that has already ended | – |
+| Density of states (`lapw2 -qtl`, `tetra`) | – |
 | SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel | spin done |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |

@@ -68,6 +68,32 @@ without symmetry, 7 in which the original fails.
 
 ## Since v0.1
 
+- **Band structure** (`wienx lapw1 -band`, `wienx spaghetti`, `wienx kpath`, `wienx bands`; setting
+  `band_structure` of the API, choice "Band structure" of a new calculation, tab "Band structure" of a job).
+  `lapw1 -band` takes the k-points of `case.klist_band`; `spaghetti` (crate `wienx-electronic-structure::bands`,
+  from `SRC_spaghetti`: `spag.f`, `get_k`, `get_ei`, `cartco`, `bz_lin`, `inview`, `con_ev`) reads `case.insp`,
+  `case.struct` and `case.output1`, brings the k-points to Cartesian coordinates, cuts the path into its lines
+  and writes `case.spaghetti_ene` and the xmgrace file `case.bands.agr`. `kpath` writes `case.klist_band` for
+  the usual path of the lattice (cubic F, B and P, hexagonal, tetragonal P) or for corners given as fractions,
+  with `|` where the path jumps, the k-points shared among the lines by their length. `bands` does the whole
+  for a converged calculation and each spin, writes `case.bands.json` for the plot, and sets the files of
+  `lapw1` for the k-mesh aside and brings them back, so that the cycle can continue (DECISIONS D-044).
+  - Against `x lapw1 -band` and `x spaghetti` of WIEN2k 24.1 (`validation/compare_bands.py`; run on
+    2026-12-26): 16 cases — eleven crystals of the lattices H, B, F, P (cubic, tetragonal, triclinic), R, CXY,
+    CYZ and CXZ with an oblique angle, with the potential of the starting density, and five converged
+    calculations (Si; FeF2, Fe2P with the complex programs, antiferromagnetic Cr, all three spin-polarized;
+    bcc Fe) — each on a path with a jump and, where WIEN2k has one, on its template path, with two versions of
+    `case.insp` (eV relative to the Fermi energy; Ry with a range of bands, another length of the break and
+    no title). `wienx spaghetti` on the `case.output1` of the original: **108 of 108 files byte-identical**.
+    After `wienx lapw1 -band` as well: **108 of 108 byte-identical** (the last digits in which the eigenvalues
+    of the two `lapw1` differ do not reach the four or five decimals of these files). `wienx bands` with its
+    own path and `case.insp`, then the original on these two files: **16 of 16 files identical**, and the
+    files of the k-mesh unchanged.
+  - Not taken over: bands weighted by partial charges (an atom in `case.insp` is refused with a message),
+    irreducible representations (`case.irrep`), the PostScript drawing (`case.spaghetti_ps`) and the report
+    `case.outputsp`. Usual paths exist for five kinds of lattice only; others need the corners.
+  - In the application the plot draws only the eigenvalues, joined in the order of their energy, with the
+    Fermi energy and the corners of the path; an end-to-end step runs silicon with bands in the real engine.
 - `dstart` migrated and validated: 110 cases (312 runs) give the same density files as the original
   (`validation/compare_dstart.py`). Three defects of the original were found on the way
   (docs/NUMERICAL_ALGORITHMS.md, D-17 to D-19).
@@ -662,5 +688,6 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`sgroup` (primitive cell, lattice type and equivalent atoms of any structure, validated against the original), so that a calculation starts from the structure of a project; the six materials of the roadmap
-(Fe needs spin polarization).
+Density of states: partial charges of `lapw2` (`-qtl`) and `tetra`, validated against the original; with the
+partial charges also bands weighted by them. Then the remaining pieces for magnetic materials (`runafm`, fixed
+spin moment) and usual k-paths for the other lattices.

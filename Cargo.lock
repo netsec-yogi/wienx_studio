@@ -4661,6 +4661,7 @@ dependencies = [
 name = "wienx-cli"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "wienx-workflow",
 ]
 

@@ -283,7 +283,7 @@ pub fn kgen(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
-fn read(case: &str, extension: &str) -> Result<String> {
+pub(crate) fn read(case: &str, extension: &str) -> Result<String> {
     let path = format!("{case}.{extension}");
     std::fs::read_to_string(&path).map_err(|e| Error::Invalid(format!("{path}: {e}")))
 }
@@ -744,6 +744,8 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let complex = flags.switch("-c");
     let nohns = flags.switch("-nohns");
+    // The k-points of a path through the Brillouin zone instead of those of the mesh, as `x lapw1 -band`.
+    let band = flags.switch("-band");
     // The potential of one spin and the files named after it, as `x lapw1 -up` and `-dn` name them.
     let spin = match (flags.switch("-up"), flags.switch("-dn")) {
         (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
@@ -779,7 +781,7 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
         in1: &in1,
         vsp: &read(case, &name("vsp"))?,
         vns: &vns,
-        klist: &read(case, "klist")?,
+        klist: &read(case, if band { "klist_band" } else { "klist" })?,
         nohns,
         at_once: crate::estimate::at_once(),
     };
@@ -809,6 +811,46 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
         out.eigenvalues.iter().max().copied().unwrap_or(0)
     );
     Ok(true)
+}
+
+/// `spaghetti`: the band structure along the path of `CASE.klist_band`, from the output of `lapw1 -band`.
+/// Writes `CASE.spaghetti_ene` and `CASE.bands.agr` (with `-up` or `-dn`: `CASE.spaghettiup_ene`,
+/// `CASE.bandsup.agr` from `CASE.output1up`).
+pub fn spaghetti(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    flags.finish()?;
+    spaghetti_of(case, spin).map(|_| true)
+}
+
+/// The band structure of one spin (`"up"`, `"dn"` or `""`): writes its two files and returns what they hold.
+pub(crate) fn spaghetti_of(case: &str, spin: &str) -> Result<wienx_electronic_structure::bands::Files> {
+    let output1 = format!("output1{spin}");
+    let name = Path::new(case).file_name().and_then(|n| n.to_str()).unwrap_or(case);
+    let files = in_file(
+        case,
+        &output1,
+        wienx_electronic_structure::bands::spaghetti(
+            &read(case, "struct")?,
+            &read(case, "insp")?,
+            &read(case, &output1)?,
+            name,
+        ),
+    )?;
+    write(case, &format!("spaghetti{spin}_ene"), &files.energies)?;
+    write(case, &format!("bands{spin}.agr"), &files.xmgrace)?;
+    println!(
+        "spaghetti: {} bands at {} k-points on {} lines of the path",
+        files.bands.len(),
+        files.distance.len(),
+        files.ticks.len().saturating_sub(1 + files.jumps.len())
+    );
+    Ok(files)
 }
 
 /// `lapw2`: so far the part that ends with the Fermi energy and the weights of the states (`-fermi`, the mode

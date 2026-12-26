@@ -8,6 +8,7 @@ import type {
   Health,
   ImportRequest,
   ImportResult,
+  BandStructure,
   JobDetail,
   JobFile,
   JobFileText,
@@ -251,6 +252,7 @@ export const api = {
   cancelJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/cancel`, undefined, "Cancel the calculation"),
   deleteJob: (jobId: string) => request<{ deleted: boolean }>("DELETE", `/jobs/${id(jobId)}`, undefined, "Delete the calculation"),
   jobLog: (jobId: string) => request<{ text: string }>("GET", `/jobs/${id(jobId)}/log`, undefined, "Read the output of the calculation"),
+  jobBands: (jobId: string) => request<BandStructure>("GET", `/jobs/${id(jobId)}/bands`, undefined, "Read the band structure"),
   jobFiles: (jobId: string) => request<JobFile[]>("GET", `/jobs/${id(jobId)}/files`, undefined, "List the files of the calculation"),
   jobFile: (jobId: string, name: string) =>
     request<JobFileText>("GET", `/jobs/${id(jobId)}/files/${id(name)}`, undefined, `Read ${name}`),

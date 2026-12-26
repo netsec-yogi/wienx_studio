@@ -112,6 +112,9 @@ pub struct Request {
     pub set_radii: bool,
     /// Number of threads of the engine; `None` leaves the choice to it.
     pub threads: Option<u32>,
+    /// With it the band structure follows a cycle that converged: the options of `wienx bands`.
+    #[serde(default)]
+    pub bands_options: Option<Vec<String>>,
 }
 
 /// The manifest of a job, `job.json`.
@@ -151,6 +154,9 @@ pub struct Job {
     pub set_radii: bool,
     /// Threads given to the engine.
     pub threads: Option<u32>,
+    /// The options of the band structure that follows the cycle, if one was asked for.
+    #[serde(default)]
+    pub bands_options: Option<Vec<String>>,
     /// Process identifier while running.
     pub pid: Option<u32>,
     /// Exit code of the engine, once it has ended by itself.
@@ -261,7 +267,7 @@ impl Job {
 /// What the record of events says about a job.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Progress {
-    /// `init` or `scf`: the stage that began last.
+    /// `init`, `scf` or `bands`: the stage that began last.
     pub stage: Option<String>,
     /// The program of the cycle that runs now.
     pub program: Option<String>,
@@ -630,6 +636,11 @@ impl Inner {
             .args(&job.init_options)
             .arg("-scf")
             .args(&job.scf_options)
+            .args(
+                job.bands_options
+                    .iter()
+                    .flat_map(|o| std::iter::once("-bands").chain(o.iter().map(String::as_str))),
+            )
             .current_dir(dir.join("case"))
             .stdin(Stdio::null())
             .stdout(log)
@@ -943,6 +954,7 @@ impl Manager {
             from_structure: request.from_structure,
             set_radii: request.set_radii,
             threads: request.threads,
+            bands_options: request.bands_options.clone(),
             pid: None,
             exit_code: None,
             continued: 0,

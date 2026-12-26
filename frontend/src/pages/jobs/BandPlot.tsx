@@ -1,0 +1,126 @@
+import { useCallback } from "react";
+import { ErrorState, LoadingState } from "../../components/ui/States";
+import { useAsyncData } from "../../lib/useAsyncData";
+import { api, ApiError } from "../../services/api";
+import type { BandStructure, BandsOfSpin } from "../../types/api";
+
+const WIDTH = 600;
+const HEIGHT = 380;
+const GREEK: Record<string, string> = { GAMMA: "Γ", DELTA: "Δ", LAMBDA: "Λ", SIGMA: "Σ" };
+
+/** Round steps of the energy axis: 1, 2 or 5 times a power of ten, about six of them. */
+export function energyTicks(low: number, high: number): number[] {
+  const span = high - low;
+  if (!(span > 0)) return [];
+  const rough = span / 6;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((factor) => factor * power).find((candidate) => candidate >= rough) ?? 10 * power;
+  const ticks: number[] = [];
+  for (let n = Math.ceil(low / step); n * step <= high + step * 1e-9; n += 1) ticks.push(Number((n * step).toPrecision(12)));
+  return ticks;
+}
+
+/** One SVG path for a band: a new stroke begins after every k-point at which the path jumps. */
+export function bandLine(energies: readonly number[], x: (index: number) => number, y: (energy: number) => number, jumps: readonly number[]): string {
+  return energies.map((energy, index) => `${index === 0 || jumps.includes(index - 1) ? "M" : "L"}${x(index).toFixed(1)},${y(energy).toFixed(1)}`).join("");
+}
+
+/** The corners of the path with their positions; the two ends of a jump share one label. */
+export function cornerLabels(spin: BandsOfSpin): { distance: number; label: string }[] {
+  const jumpEnds = new Set(spin.jumps.map((index) => spin.distance[index]));
+  const labels: { distance: number; label: string }[] = [];
+  const name = (label: string) => GREEK[label.toUpperCase()] ?? label;
+  for (let i = 0; i < spin.ticks.length; i += 1) {
+    const tick = spin.ticks[i];
+    const next = spin.ticks[i + 1];
+    if (tick === undefined) continue;
+    if (next !== undefined && jumpEnds.has(tick.distance)) {
+      labels.push({ distance: (tick.distance + next.distance) / 2, label: `${name(tick.label)} | ${name(next.label)}` });
+      i += 1;
+    } else {
+      labels.push({ distance: tick.distance, label: name(tick.label) });
+    }
+  }
+  return labels;
+}
+
+function Plot({ bands }: { bands: BandStructure }) {
+  const first = bands.spins[0];
+  if (first === undefined || first.distance.length < 2) return <p className="muted">The engine wrote no bands.</p>;
+  const [low, high] = bands.window;
+  const end = first.distance.at(-1) ?? 1;
+  const y = (energy: number) => ((high - energy) / (high - low)) * HEIGHT;
+  const percentY = (energy: number) => `${(((high - energy) / (high - low)) * 100).toFixed(2)}%`;
+  const percentX = (distance: number) => `${((distance / end) * 100).toFixed(2)}%`;
+  const ticks = energyTicks(low, high);
+  const count = first.bands.length;
+  return (
+    <figure className="chart">
+      <div className="bands">
+        <div className="bands__axis" style={{ height: HEIGHT }} aria-hidden>
+          {ticks.map((tick) => (
+            <span key={tick} className="bands__energy num" style={{ top: percentY(tick) }}>
+              {tick}
+            </span>
+          ))}
+        </div>
+        <div className="chart__plot" style={{ height: HEIGHT }}>
+          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={`Band structure: ${count} bands along the path, energies in ${bands.unit}`}>
+            {ticks.map((tick) => (
+              <line key={tick} className="chart__grid" x1={0} x2={WIDTH} y1={y(tick)} y2={y(tick)} />
+            ))}
+            {first.ticks.map((tick, index) => (
+              <line key={index} className="chart__grid bands__corner" x1={(tick.distance / end) * WIDTH} x2={(tick.distance / end) * WIDTH} y1={0} y2={HEIGHT} />
+            ))}
+            {bands.spins.map((spin, which) =>
+              spin.bands.map((energies, band) => (
+                <path
+                  key={`${which}-${band}`}
+                  className={`chart__line bands__band ${which === 0 ? "chart__line--primary" : "chart__line--secondary"}`}
+                  d={bandLine(energies, (index) => ((spin.distance[index] ?? 0) / end) * WIDTH, y, spin.jumps)}
+                />
+              )),
+            )}
+            <line className="bands__fermi" x1={0} x2={WIDTH} y1={y(bands.fermi_level)} y2={y(bands.fermi_level)} />
+          </svg>
+        </div>
+        <div className="bands__corners" aria-hidden>
+          {cornerLabels(first).map((corner, index) => (
+            <span key={index} className="bands__label" style={{ left: percentX(corner.distance) }}>
+              {corner.label}
+            </span>
+          ))}
+        </div>
+      </div>
+      <figcaption className="chart__caption">
+        <span className="muted">
+          {count} bands at {first.distance.length} k-points, bands {first.first_band} to {first.first_band + count - 1}. Energies in {bands.unit}
+          {bands.unit === "eV" ? `, relative to the Fermi energy of the cycle (${bands.fermi_energy_ry} Ry, thin line)` : "; the thin line is the Fermi energy"}. Only
+          computed eigenvalues are drawn, joined by straight lines in the order of their energy.
+        </span>
+        {bands.spins.length > 1 && (
+          <span className="chart__legend">
+            <span className="chart__key">spin up</span>
+            <span className="chart__key chart__key--secondary">spin down</span>
+          </span>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The band structure of a calculation, as the engine wrote it into case.bands.json. */
+export function BandPlot({ jobId, done }: { jobId: string; done: boolean }) {
+  const load = useCallback(() => api.jobBands(jobId), [jobId]);
+  const bands = useAsyncData(load);
+  if (bands.data !== null) return <Plot bands={bands.data} />;
+  if (bands.loading) return <LoadingState label="Reading the band structure…" />;
+  if (bands.error instanceof ApiError && bands.error.status === 404) {
+    return (
+      <p className="muted">
+        {done ? "This calculation left no band structure: the bands are made only after a cycle that converged." : "The band structure is made after the cycle has converged."}
+      </p>
+    );
+  }
+  return <ErrorState title="The band structure could not be read" error={bands.error} onRetry={bands.reload} />;
+}

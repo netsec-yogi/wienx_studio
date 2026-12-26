@@ -75,10 +75,14 @@ fn gap(case: &str) -> Option<String> {
     words.get(at.checked_sub(1)?).map(|w| (*w).to_string())
 }
 
-/// `wienx calculate CASE [-events FILE] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]`: with `-sgroup`
+/// `wienx calculate CASE [-events FILE] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
+/// [-bands OPTIONS...]`: with `-sgroup`
 /// first the struct file that `wienx sgroup` writes (conventional cell, equivalent atoms), with `-setrmt` the
 /// sphere radii as `wienx setrmt` chooses them (the file given is kept as `CASE.struct_given`), then
 /// `wienx init` with its options, then `wienx scf` with its options, in the current directory.
+///
+/// With `-bands` the band structure follows a cycle that converged, as `wienx bands` with these options
+/// makes it; whether its path can be made is tested right after the initialisation.
 ///
 /// With `-continue` a calculation that was ended before its time goes on, as a user of WIEN2k continues by
 /// starting `run_lapw` again: if the initialisation had finished (the file `.initialised` says so) it is not
@@ -91,6 +95,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut find_symmetry, mut set_radii) = (false, false);
     let mut exact: Option<&str> = None;
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    let mut for_bands: Option<Vec<&str>> = None;
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -114,9 +119,14 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             ("-setrmt", 0) => set_radii = true,
             ("-init", 0) => target = 1,
             ("-scf", 0 | 1) => target = 2,
+            ("-bands", 0..=2) => {
+                target = 3;
+                for_bands = Some(Vec::new());
+            }
             (other, 0) => return Err(Error::Invalid(format!("unknown option {other} of calculate"))),
             (other, 1) => for_init.push(other),
-            (other, _) => for_scf.push(other),
+            (other, 2) => for_scf.push(other),
+            (other, _) => for_bands.get_or_insert_with(Vec::new).push(other),
         }
     }
     // what an earlier run recorded: its iterations are counted on, and its start of the cycle tells that the
@@ -135,14 +145,23 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         Earlier::default()
     };
     let mut record = Record::open(events)?;
-    let outcome = stages(
+    let mut outcome = stages(
         case,
         go_on.then_some(earlier),
         (find_symmetry, exact, set_radii),
         &for_init,
-        &for_scf,
+        (&for_scf, for_bands.as_deref()),
         &mut record,
     );
+    // the band structure of the converged calculation, if asked for
+    if let (Ok(End::Converged), Some(options)) = (&outcome, &for_bands) {
+        record.add(json!({ "event": "stage", "stage": "bands" }));
+        let started = std::time::Instant::now();
+        match crate::bands::bands(case, options) {
+            Ok(_) => record.add(json!({ "event": "bands", "seconds": started.elapsed().as_secs_f64() })),
+            Err(e) => outcome = Err(Error::Invalid(format!("the band structure: {e}"))),
+        }
+    }
     match &outcome {
         Ok(end) => {
             let result = match end {
@@ -179,7 +198,7 @@ fn stages(
     earlier: Option<Earlier>,
     (find_symmetry, exact, set_radii): (bool, Option<&str>, bool),
     for_init: &[&str],
-    for_scf: &[&str],
+    (for_scf, for_bands): (&[&str], Option<&[&str]>),
     record: &mut Record,
 ) -> Result<End> {
     let (given, structure) = (format!("{case}.struct_given"), format!("{case}.struct"));
@@ -200,6 +219,10 @@ fn stages(
         }
         prepare(case, (find_symmetry, exact, set_radii), for_init)?;
         wienx_core::files::write(initialised(case), "")?;
+    }
+    // a path that cannot be made is refused now and not after the cycle
+    if let Some(options) = for_bands {
+        crate::bands::check(case, options).map_err(|e| Error::Invalid(format!("the band structure: {e}")))?;
     }
     // what the cycle will hold, for the memory check of the job manager; a calculation does not depend on it
     match crate::estimate::memory(case) {

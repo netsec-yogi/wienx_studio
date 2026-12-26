@@ -24,6 +24,7 @@ export function activity(summary: JobSummary): string {
       return job.message.startsWith("waits ") ? `Waiting ${job.message.slice("waits ".length)}` : job.message;
     case "running":
       if (stage === "scf") return `SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}${job.stop_requested ? "; stops when it is finished" : ""}`;
+      if (stage === "bands") return "Band structure along the path";
       return stage === "init" ? "Initialisation" : "Starting";
     case "completed":
       if (result === "converged") return `Converged after ${iterations} iteration${iterations === 1 ? "" : "s"}`;

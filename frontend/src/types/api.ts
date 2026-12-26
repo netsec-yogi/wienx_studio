@@ -285,6 +285,8 @@ export interface Job {
   started_at: string | null;
   finished_at: string | null;
   init_options: string[];
+  /** Options of the band structure that follows the cycle; null if none was asked for. Absent in jobs of older versions. */
+  bands_options?: string[] | null;
   scf_options: string[];
   set_radii: boolean;
   find_symmetry: boolean;
@@ -322,7 +324,7 @@ export interface JobSummary {
   can_continue: boolean;
   /** What the engine expects the cycle to hold at most, estimated after the initialisation; null before. */
   estimated_memory_bytes: number | null;
-  stage: "init" | "scf" | null;
+  stage: "init" | "scf" | "bands" | null;
   /** Program of the cycle that runs now. */
   program: string | null;
   /** Iteration that began last. */
@@ -381,6 +383,36 @@ export interface CalculationSettings {
   find_symmetry?: boolean;
   /** For rounded positions: the symmetry is found with this tolerance and the structure made exact for it. */
   symmetry_tolerance?: string;
+  /** After a cycle that converged also the band structure along a path through the Brillouin zone. */
+  band_structure?: boolean;
+  /** Corners of the path: "NAME x y z" separated by commas, "|" where the path jumps. Absent: the usual path of the lattice. */
+  band_path?: string;
+  /** About how many k-points the path has, 10 to 2000. */
+  band_points?: number;
+}
+
+/** The bands of one spin along the path, as the engine wrote them. */
+export interface BandsOfSpin {
+  spin: "up" | "dn" | null;
+  /** Distance of every k-point from the first one along the path, in 1/bohr. */
+  distance: number[];
+  /** Ends of the straight lines of the path. */
+  ticks: { distance: number; label: string }[];
+  /** Indices of the k-points after which the path jumps. */
+  jumps: number[];
+  first_band: number;
+  /** Energy of every band at every k-point. */
+  bands: number[][];
+}
+
+export interface BandStructure {
+  unit: "eV" | "Ry";
+  /** Where the Fermi energy lies on the energy axis: 0 if the energies are relative to it. */
+  fermi_level: number;
+  fermi_energy_ry: number;
+  /** Range of the energy axis. */
+  window: [number, number];
+  spins: BandsOfSpin[];
 }
 
 export interface NewCalculation {

@@ -208,7 +208,7 @@ try {
     await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
     await page.getByRole("button", { name: "New calculation" }).first().click();
     await dialog.getByLabel("Project").selectOption({ label: "Silicon cell" });
-    await dialog.getByLabel("Structure").selectOption("project");
+    await dialog.getByLabel("Structure", { exact: true }).selectOption("project");
     assert.equal(await dialog.getByLabel("Symmetry").inputValue(), "find");
     await dialog.getByLabel("Name").fill("cell");
     await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
@@ -380,6 +380,51 @@ try {
     assert.equal(detail.end.moment, "2.21235");
     assert.equal(detail.iteration_records.length, 10);
     assert.ok(detail.iteration_records.every((record) => /^\d\.\d{5}$/.test(record.moment)), JSON.stringify(detail.iteration_records));
+  });
+
+  await step("a silicon calculation with a band structure: the bands of the real engine are drawn along the path", async () => {
+    const project = (await api("POST", "/projects", { name: "Silicon bands" })).body;
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Silicon bands" });
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/reference/si/si.struct"));
+    await dialog.getByText(/si\.struct \(/).waitFor();
+    await dialog.getByLabel("Name").fill("si bands");
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
+    await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
+    await dialog.getByLabel("Band structure").selectOption({ label: "After the cycle has converged" });
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "si bands" }).waitFor();
+    // the cycle is the one of the calculation without bands above: same iterations, same energy
+    await page.getByText("Converged after 7 iterations").waitFor({ timeout: 180000 });
+    await page.getByText("-1159.95529945 Ry").waitFor();
+    await page.getByRole("tab", { name: "Band structure" }).click();
+    const plot = page.getByRole("img", { name: /^Band structure: \d+ bands along the path, energies in eV$/ });
+    await plot.waitFor();
+    const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
+    assert.deepEqual(job.job.bands_options, []);
+    const bands = (await api("GET", `/jobs/${job.job.id}/bands`)).body;
+    const [spin] = bands.spins;
+    // the usual path of the fcc lattice, about 100 k-points, no jump
+    assert.deepEqual(spin.ticks.map((t) => t.label), ["W", "L", "GAMMA", "X", "W", "K"]);
+    assert.equal(spin.distance.length, 101);
+    assert.deepEqual(spin.jumps, []);
+    assert.equal(await plot.locator("path").count(), spin.bands.length);
+    // silicon: four valence bands, their top at GAMMA and near the Fermi energy of the cycle, and a gap above
+    const gamma = spin.distance.indexOf(spin.ticks[2].distance);
+    const top = Math.max(...spin.bands[3]);
+    assert.equal(spin.bands[3][gamma], top);
+    assert.ok(Math.abs(top) < 0.2, `valence band maximum at ${top} eV`);
+    const gap = Math.min(...spin.bands[4]) - top;
+    assert.ok(gap > 0.3 && gap < 0.9, `gap on the path ${gap} eV`);
+    // the k-mesh files of the cycle are as before: the list of files still holds them
+    const files = (await api("GET", `/jobs/${job.job.id}/files`)).body.map((f) => f.name);
+    for (const name of ["case.energy", "case.vector", "case.bands.agr", "case.spaghetti_ene", "case.klist_band", "case.bands.json"]) assert.ok(files.includes(name), name);
+    // a calculation without a band structure answers that it has none
+    const without = (await api("GET", "/jobs")).body.find((j) => (j.job.bands_options ?? null) === null);
+    assert.equal((await api("GET", `/jobs/${without.job.id}/bands`)).status, 404);
   });
 
   assert.deepEqual(errors, [], "uncaught errors in the page");

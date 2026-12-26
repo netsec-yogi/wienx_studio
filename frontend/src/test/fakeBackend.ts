@@ -2,7 +2,7 @@
 // fixed, contract-shaped fixtures and records every request. Used by tests only.
 
 import { vi } from "vitest";
-import type { Checked, Feature, JobDetail, NewCalculation, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
+import type { BandStructure, Checked, Feature, JobDetail, NewCalculation, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
 
 export const STRUCTURE: Structure = {
   name: "rock salt",
@@ -140,6 +140,8 @@ export interface FakeBackendOptions {
   settings?: Settings;
   projects?: Project[];
   jobs?: JobDetail[];
+  /** What GET /jobs/{id}/bands answers; without it there is no band structure. */
+  bands?: BandStructure;
   /** When true every request fails as if nothing were listening. */
   down?: boolean;
 }
@@ -247,6 +249,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       const rest = jobPath[2] ?? "";
       if (method === "GET" && rest === "") return json(200, found);
       if (method === "GET" && rest === "/log") return json(200, { text: "cycle 2: energy -1160.14339288 Ry\n\nconverged after 2 iterations\n" });
+      if (method === "GET" && rest === "/bands") return options.bands === undefined ? notFound("The band structure") : json(200, options.bands);
       if (method === "GET" && rest === "/files") return json(200, [{ name: "case.scf", size: 2048 }, { name: "case.struct", size: 900 }]);
       if (method === "GET" && rest === "/files/case.scf") return json(200, { name: "case.scf", size: 2048, truncated: false, text: ":ENE  : -1160.14339288\n" });
       if (method === "POST" && rest === "/cancel") {

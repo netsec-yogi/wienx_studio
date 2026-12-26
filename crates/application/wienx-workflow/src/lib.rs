@@ -4,6 +4,7 @@
 //! function, and the applications call it in a process of its own for every calculation
 //! (`wienx-jobs`), so a calculation has its own directory, memory and life time.
 
+mod bands;
 mod calculate;
 mod estimate;
 mod init;
@@ -81,7 +82,7 @@ const USAGE: &str = "usage:
                                     not available: other functionals, EECE/HYBR, electric and magnetic
                                     fields, stress, CASE.output0
   wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul
-  wienx lapw1 CASE [-c] [-nohns] [-up|-dn]
+  wienx lapw1 CASE [-c] [-nohns] [-up|-dn] [-band]
                                     eigenvalues and eigenvectors of every k-point; -c for structures without
                                     inversion symmetry; -up or -dn for one spin of a spin-polarized
                                     calculation: reads CASE.vspup, CASE.vnsup and writes CASE.energyup,
@@ -94,6 +95,33 @@ const USAGE: &str = "usage:
                                     (without the lines on memory and timing)
                                     not available: orbital potentials, meta-GGA, iterative diagonalization,
                                     printed wave functions (WFPRI), MPI
+                                    -band: the k-points of CASE.klist_band (a path through the Brillouin
+                                    zone) instead of CASE.klist; run it after the cycle has converged, and
+                                    lapw1 without -band again before the cycle continues
+  wienx spaghetti CASE [-up|-dn]    band structure along the path: reads CASE.insp, CASE.struct and
+                                    CASE.output1 of lapw1 -band; writes CASE.spaghetti_ene (k, distance
+                                    along the path, energy for every band) and CASE.bands.agr (xmgrace)
+                                    not available: bands weighted by partial charges, irreducible
+                                    representations, the PostScript drawing, CASE.outputsp
+  wienx kpath CASE [-points N] [-corners 'NAME x y z, NAME x y z | NAME x y z, ...']
+                                    writes CASE.klist_band: about N k-points (100) on a path through the
+                                    Brillouin zone, with steps of about the same length on every line
+                                    without -corners the usual path of the lattice: cubic F (W L GAMMA X W K),
+                                    cubic B (GAMMA H N GAMMA P), H (GAMMA M K GAMMA A), cubic P (R GAMMA X M
+                                    GAMMA), tetragonal P (GAMMA X M GAMMA Z R A Z)
+                                    -corners: coordinates as in CASE.klist (fractions such as 1/3 or 0.25;
+                                    for F, B and C lattices in the reciprocal vectors of the conventional
+                                    cell); '|' where the path jumps
+  wienx bands CASE [-points N] [-corners '...'] [-klist] [-insp] [-emin E] [-emax E]
+                                    the band structure of a converged calculation in one step: the path (as
+                                    kpath; -klist keeps CASE.klist_band), CASE.insp with the Fermi energy of
+                                    CASE.scf and the range -emin..-emax in eV around it (-14..8; -insp keeps
+                                    the file), lapw1 -band and spaghetti for each spin
+                                    writes CASE.spaghetti_ene, CASE.bands.agr (spin-polarized:
+                                    spaghettiup_ene, bandsup.agr and dn), CASE.output1_band and
+                                    CASE.bands.json (distances, ticks and energies for a plot)
+                                    CASE.energy, CASE.vector and the other files of lapw1 for the k-mesh
+                                    are set aside and brought back: the cycle can continue afterwards
   wienx lapw2 CASE [-c] [-fermi] [-up|-dn]
                                     Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
                                     function (TEMP, TEMPS), and the valence density (TOT); -fermi or FERMI in
@@ -172,6 +200,7 @@ const USAGE: &str = "usage:
                                     moment, orbital potentials, k-points in
                                     parallel, forces, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
+                  [-bands OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
                                     cell and the equivalent atoms of wienx sgroup (-exact T: of wienx sgroup
                                     -tol T -exact), with -setrmt the sphere
@@ -184,6 +213,9 @@ const USAGE: &str = "usage:
                                     run_lapw started again does: an initialisation that had finished is kept
                                     (else everything starts again from CASE.struct_given), the cycle starts
                                     from the density of the last finished iteration, and FILE is continued.
+                                    -bands: after a cycle that converged the band structure, as wienx bands
+                                    with these options; a path that cannot be made (a lattice without a usual
+                                    path and no -corners) is refused right after the initialisation.
                                     The history of the mixer is kept (as with -NI) if the cycle had ended by
                                     itself, stopped by .stop or out of iterations; else it starts anew
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
@@ -264,6 +296,9 @@ pub fn run(args: &[String]) -> ExitCode {
         ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
+        ["spaghetti", case, ref options @ ..] => programs::spaghetti(case, options),
+        ["kpath", case, ref options @ ..] => bands::kpath(case, options),
+        ["bands", case, ref options @ ..] => bands::bands(case, options),
         ["mixer", case, ref options @ ..] => programs::mixer(case, options),
         ["instgen", case, ref options @ ..] => init::instgen(case, options),
         ["init", case, ref options @ ..] => init::init(case, options),

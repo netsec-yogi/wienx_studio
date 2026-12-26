@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
+import type { BandStructure } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -192,13 +193,20 @@ describe("calculations", () => {
     expect(await within(dialog).findByText("The starting moments are one letter for each atom: u, d or n.")).toBeTruthy();
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
     fireEvent.change(within(dialog).getByLabelText("Starting moments"), { target: { value: "ud" } });
+    // a band structure with a path of one's own: what is not a list of corners is not sent
+    fireEvent.change(within(dialog).getByLabelText("Band structure"), { target: { value: "yes" } });
+    fireEvent.change(within(dialog).getByLabelText("Path of the bands"), { target: { value: "GAMMA to X" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    expect(await within(dialog).findByText(/The path is a list of corners/)).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText("Path of the bands"), { target: { value: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
       project_id: "p1",
       name: "si",
       struct_file: "struct text\n",
-      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud" },
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud", band_structure: true, band_path: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0" },
     });
 
     // The page of the new job says what the engine is doing and invents no numbers.
@@ -329,6 +337,56 @@ describe("calculations", () => {
     const table = within(screen.getByRole("table", { name: "SCF iterations" }));
     expect(table.getByRole("columnheader", { name: "Spin moment (μB)" })).toBeTruthy();
     expect(table.getByText("2.31012")).toBeTruthy();
+  });
+
+  it("draws the band structure the engine wrote, and offers it only where one was asked for", async () => {
+    const bands: BandStructure = {
+      unit: "eV",
+      fermi_level: 0,
+      fermi_energy_ry: 0.3923813137,
+      window: [-14, 8],
+      spins: [
+        {
+          spin: null,
+          distance: [0, 0.5, 1.0, 1.5, 2.0],
+          ticks: [
+            { distance: 0, label: "L" },
+            { distance: 0.5, label: "GAMMA" },
+            { distance: 1.0, label: "X" },
+            { distance: 1.5, label: "K" },
+            { distance: 2.0, label: "W" },
+          ],
+          jumps: [2],
+          first_band: 1,
+          bands: [
+            [-9.6, -11.2, -11.9, -7.8, -9.0],
+            [-1.2, -0.6, 0, -2.8, -1.9],
+          ],
+        },
+      ],
+    };
+    const withBands = { ...JOB, job: { ...JOB.job, id: "j-b", name: "silicon bands", bands_options: [] } };
+    installFakeBackend({ jobs: [withBands, JOB], bands });
+    window.location.hash = "#/jobs/j-b";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "silicon bands" })).toBeTruthy();
+    expect(screen.getByText("after the cycle, on the usual path of the lattice")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Band structure" }));
+    const plot = await screen.findByRole("img", { name: "Band structure: 2 bands along the path, energies in eV" });
+    // one line for each band, broken where the path jumps; nothing but the eigenvalues given
+    const lines = plot.querySelectorAll("path");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]?.getAttribute("d")).toBe("M0.0,158.9L150.0,148.5L300.0,138.2M450.0,186.5L600.0,171.0");
+    expect(screen.getByText("Γ")).toBeTruthy();
+    expect(screen.getByText("X | K")).toBeTruthy();
+    expect(screen.getByText(/2 bands at 5 k-points, bands 1 to 2\. Energies in eV, relative to the Fermi energy of the cycle \(0\.3923813137 Ry/)).toBeTruthy();
+
+    // a calculation for which none was asked has no such tab
+    cleanup();
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Band structure" })).toBeNull();
   });
 
   it("lists the calculations of a project on its page", async () => {

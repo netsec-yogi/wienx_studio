@@ -61,6 +61,18 @@ pub struct CalculationSettings {
     /// before anything else (not a step of WIEN2k). Only where the symmetry is looked for.
     #[serde(default)]
     pub symmetry_tolerance: Option<String>,
+    /// After a cycle that converged also the band structure along a path through the Brillouin zone
+    /// (`wienx bands`: `lapw1` on the k-points of the path and `spaghetti`).
+    #[serde(default)]
+    pub band_structure: bool,
+    /// The corners of the path, as `wienx kpath -corners` takes them: `NAME x y z` separated by commas, `|`
+    /// where the path jumps. Without it the usual path of the lattice, which exists for cubic F, B and P, for
+    /// H and for tetragonal P; for other lattices the corners are needed. Only with `band_structure`.
+    #[serde(default)]
+    pub band_path: Option<String>,
+    /// About how many k-points the path has, 10 to 2000 (default 100). Only with `band_structure`.
+    #[serde(default)]
+    pub band_points: Option<u32>,
 }
 
 /// Body of `POST /jobs`.
@@ -166,6 +178,39 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
     Ok((init, scf))
 }
 
+/// The options of `wienx bands` if the settings ask for a band structure.
+///
+/// # Errors
+/// A message if the path or the number of its k-points cannot be used, or is given without `band_structure`.
+pub fn band_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
+    let Some(s) = settings else { return Ok(None) };
+    if !s.band_structure {
+        if s.band_path.is_some() || s.band_points.is_some() {
+            return Err(
+                "a path or a number of k-points for the bands was given, but no band structure is asked for".into(),
+            );
+        }
+        return Ok(None);
+    }
+    let mut options = Vec::new();
+    match s.band_points {
+        None => {}
+        Some(n @ 10..=2000) => options.extend(["-points".to_string(), n.to_string()]),
+        Some(n) => return Err(format!("the path has between 10 and 2000 k-points, got {n}")),
+    }
+    if let Some(path) = s.band_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        let known = |c: char| c.is_ascii_alphanumeric() || " ,|/.-+_'".contains(c);
+        if path.len() > 2000 || !path.chars().all(known) || path.starts_with('-') {
+            return Err(
+                "the path of the bands is a list of corners such as 'GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0'"
+                    .into(),
+            );
+        }
+        options.extend(["-corners".to_string(), path.to_string()]);
+    }
+    Ok(Some(options))
+}
+
 /// Whether the symmetry is looked for first: as asked, else for the structure of a project only.
 pub fn finds_symmetry(new: &NewCalculation) -> bool {
     let asked = new.settings.as_ref().and_then(|s| s.find_symmetry);
@@ -185,6 +230,7 @@ pub fn request(
     threads: Option<u32>,
 ) -> Result<Request, String> {
     let (init_options, scf_options) = options(new.settings.as_ref())?;
+    let bands_options = band_options(new.settings.as_ref())?;
     let symmetry_tolerance = match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
         None => None,
         Some(_) if !finds_symmetry(&new) => {
@@ -211,6 +257,7 @@ pub fn request(
         init_options,
         scf_options,
         threads,
+        bands_options,
     })
 }
 
@@ -274,6 +321,37 @@ mod tests {
         );
         let (init, _) = options(Some(&settings(json!({ "spin_polarized": true, "moments": "udn" })))).unwrap();
         assert_eq!(init, ["-sp", "-moments", "udn"]);
+    }
+
+    #[test]
+    fn a_band_structure_becomes_the_options_of_wienx_bands() {
+        assert_eq!(band_options(None).unwrap(), None);
+        assert_eq!(band_options(Some(&settings(json!({ "kpoints": 100 })))).unwrap(), None);
+        assert_eq!(
+            band_options(Some(&settings(json!({ "band_structure": true })))).unwrap(),
+            Some(vec![])
+        );
+        let s = settings(
+            json!({ "band_structure": true, "band_points": 60, "band_path": " GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0 " }),
+        );
+        assert_eq!(
+            band_options(Some(&s)).unwrap().unwrap(),
+            [
+                "-points",
+                "60",
+                "-corners",
+                "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0"
+            ]
+        );
+        for bad in [
+            json!({ "band_points": 60 }),
+            json!({ "band_path": "GAMMA 0 0 0, X 1 0 0" }),
+            json!({ "band_structure": true, "band_points": 5 }),
+            json!({ "band_structure": true, "band_path": "-klist" }),
+            json!({ "band_structure": true, "band_path": "GAMMA 0 0 0; X 1 0 0" }),
+        ] {
+            assert!(band_options(Some(&settings(bad.clone()))).is_err(), "{bad}");
+        }
     }
 
     #[test]

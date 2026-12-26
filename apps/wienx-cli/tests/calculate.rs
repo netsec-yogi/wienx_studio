@@ -25,6 +25,9 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
             "0.001",
             "-i",
             "20",
+            "-bands",
+            "-points",
+            "30",
         ])
         .current_dir(&work)
         .output()
@@ -56,6 +59,13 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
     );
     let finished = |e: &&&str| e.contains(r#""name":"lapw1""#) && e.contains(r#""state":"finished""#);
     assert_eq!(events.iter().filter(finished).count(), 7);
+    // the band structure follows the converged cycle, before the end is recorded; the files of the k-mesh stay
+    let n = events.len();
+    assert!(events[n - 3].contains(r#""stage":"bands""#), "{}", events[n - 3]);
+    assert!(events[n - 2].contains(r#""event":"bands""#), "{}", events[n - 2]);
+    let plot = std::fs::read_to_string(work.join("c.bands.json")).unwrap();
+    assert!(plot.contains(r#""label":"GAMMA""#) && plot.contains(r#""unit":"eV""#));
+    assert!(work.join("c.energy").exists() && work.join("c.vector").exists() && work.join("c.spaghetti_ene").exists());
     let end = events.last().unwrap();
     assert!(
         end.contains(r#""result":"converged""#) && end.contains(r#""gap_ev":"0.603""#),
@@ -70,5 +80,20 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
     assert_eq!(run.status.code(), Some(2));
     let text = std::fs::read_to_string(work.join("refused.jsonl")).unwrap();
     assert!(text.lines().last().unwrap().contains(r#""result":"failed""#), "{text}");
+    // a path that cannot be made is refused after the initialisation, before the cycle
+    let run = Command::new(env!("CARGO_BIN_EXE_wienx"))
+        .args(["calculate", "c", "-events", "path.jsonl", "-init", "-numk", "10"])
+        .args(["-scf", "-i", "1", "-bands", "-corners", "GAMMA 0 0 0"])
+        .current_dir(&work)
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(2));
+    let text = std::fs::read_to_string(work.join("path.jsonl")).unwrap();
+    assert!(!text.contains(r#""stage":"scf""#), "{text}");
+    let last = text.lines().last().unwrap();
+    assert!(
+        last.contains(r#""result":"failed""#) && last.contains("the band structure: "),
+        "{text}"
+    );
     std::fs::remove_dir_all(&work).unwrap();
 }

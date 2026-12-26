@@ -1,0 +1,11 @@
+### Figure configuration
+ 5.0   3.0                         # paper offset of plot
+10.0  15.0   3.0                   # xsize,ysize [cm], linebreak-parameter
+ 1.0   4                           # major ticks, minor ticks
+ 1.0   1    1                      # character height, font switch, header (0/1)
+ 1.1   2    4                      # line width, line switch, color switch
+### Data configuration
+-13.000 7.000 2                # energy range, energy switch (1:Ry, 2:eV)
+1      0.3923813137                     # Fermi switch,  Fermi-level (in Ry units)
+1   999                            # number of bands for heavier plotting   1,1
+0      1    0.2                    # jatom, jcol, size  of heavier plotting

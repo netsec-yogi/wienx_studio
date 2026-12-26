@@ -516,6 +516,15 @@ impl App {
                 tracing::info!(id, "job deleted");
                 ok(&json!({ "deleted": true }))
             }
+            ("GET", ["jobs", id, "bands"]) => {
+                // what the engine wrote for a plot; nothing is computed here
+                let file = self.jobs.case_dir(id)?.join(format!("{}.bands.json", wienx_jobs::CASE));
+                let text = std::fs::read_to_string(&file)
+                    .map_err(|_| Failure::not_found("this calculation has no band structure"))?;
+                let bands: Value = serde_json::from_str(&text)
+                    .map_err(|_| Failure::not_found("the band structure of this calculation cannot be read"))?;
+                ok(&bands)
+            }
             ("GET", ["jobs", id, "log"]) => ok(&json!({ "text": self.jobs.log(id, jobs::TEXT_LIMIT)? })),
             ("GET", ["jobs", id, "files"]) => ok(&self.jobs.files(id)?),
             ("GET", ["jobs", id, "files", name]) => {

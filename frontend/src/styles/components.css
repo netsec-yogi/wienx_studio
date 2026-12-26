@@ -1050,3 +1050,53 @@
   padding: 2px 0;
   break-inside: avoid;
 }
+
+/* ---------- band structure ---------- */
+
+.bands {
+  display: grid;
+  grid-template-columns: 3.2em 1fr;
+  column-gap: 4px;
+}
+
+.bands__axis {
+  position: relative;
+}
+
+.bands__energy {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+
+.bands__corners {
+  grid-column: 2;
+  position: relative;
+  height: 1.6em;
+}
+
+.bands__label {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.bands__corner {
+  stroke: var(--fg-faint);
+}
+
+.bands__band {
+  stroke-width: 1.25;
+}
+
+.bands__fermi {
+  stroke: var(--fg-muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
