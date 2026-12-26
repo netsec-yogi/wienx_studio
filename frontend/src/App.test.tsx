@@ -311,6 +311,7 @@ describe("calculations", () => {
       ...JOB,
       job: { ...JOB.job, id: "j-stopped", name: "stopped", state: "interrupted" as const, message: "the application ended while the job was running", exit_code: null },
       can_continue: true,
+      can_post_process: false,
       result: null,
       end: null,
     };
@@ -374,7 +375,7 @@ describe("calculations", () => {
     window.location.hash = "#/jobs/j-b";
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "silicon bands" })).toBeTruthy();
-    expect(screen.getByText("after the cycle, on the usual path of the lattice")).toBeTruthy();
+    expect(screen.getByText("on the usual path of the lattice")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Band structure" }));
     const plot = await screen.findByRole("img", { name: "Band structure: 2 bands along the path, energies in eV" });
     // one line for each band, broken where the path jumps; nothing but the eigenvalues given
@@ -472,6 +473,65 @@ describe("calculations", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Densities of states" })).toBeNull();
+  });
+
+  it("asks for bands and densities of states of a calculation that has converged, and only of such a one", async () => {
+    const open = { ...JOB, job: { ...JOB.job, id: "j-open", name: "not converged", exit_code: 1 }, can_continue: true, can_post_process: false, result: "not_converged" as const };
+    const backend = installFakeBackend({ jobs: [JOB, open] });
+    window.location.hash = "#/jobs/j-open";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "not converged" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Bands and densities of states" })).toBeNull();
+
+    cleanup();
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Densities of states" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Bands and densities of states" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    // nothing chosen: nothing is sent
+    fireEvent.click(dialog.getByRole("button", { name: "Start" }));
+    expect(await dialog.findByText("Choose the band structure, the densities of states or both.")).toBeTruthy();
+    expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Band structure"), { target: { value: "yes" } });
+    fireEvent.change(dialog.getByLabelText("Atom that weights the bands"), { target: { value: "1" } });
+    fireEvent.change(dialog.getByLabelText("Part of its charge"), { target: { value: "p" } });
+    fireEvent.change(dialog.getByLabelText("Densities of states"), { target: { value: "yes" } });
+    fireEvent.change(dialog.getByLabelText("k-points for the densities of states"), { target: { value: "800" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(1));
+    expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)[0]?.body).toEqual({
+      band_structure: true,
+      band_weight_atom: 1,
+      band_weight_part: "p",
+      density_of_states: true,
+      dos_kpoints: 800,
+    });
+    // the job runs once more, for that alone: its plots get their tabs, and there is no iteration to stop after
+    expect(await screen.findByText("Band structure along the path")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Band structure" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Densities of states" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Stop after this iteration" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bands and densities of states" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    // the result of the cycle stays on the page
+    expect(screen.getByText("Converged")).toBeTruthy();
+  });
+
+  it("says what is missing when the step asked for afterwards was not done", async () => {
+    const refused = {
+      ...JOB,
+      job: { ...JOB.job, message: "after the calculation had ended, the band structure was not made: the band structure: there is no usual path for this lattice", post_runs: 1 },
+    };
+    installFakeBackend({ jobs: [refused] });
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
+    const notice = within(screen.getByRole("alert"));
+    expect(notice.getByText("The calculation itself is as it was.")).toBeTruthy();
+    expect(notice.getByText(/the band structure was not made: the band structure: there is no usual path for this lattice/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bands and densities of states" })).toBeTruthy();
   });
 
   it("lists the calculations of a project on its page", async () => {

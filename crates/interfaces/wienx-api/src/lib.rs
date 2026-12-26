@@ -511,6 +511,23 @@ impl App {
                 tracing::info!(id, times = job.continued, "calculation continued");
                 ok(&jobs::summary(&job, &self.jobs.progress(id)?))
             }
+            ("POST", ["jobs", id, "postprocess"]) => {
+                self.jobs.get(id)?;
+                if !self.jobs.has_engine() {
+                    return Err(Failure::new(
+                        503,
+                        "unavailable",
+                        "this installation has no engine to run calculations",
+                    ));
+                }
+                let asked: jobs::PostProcessing = parse(body, "request for a band structure or densities of states")?;
+                let job = self.jobs.post_process(id, jobs::post(asked).map_err(Failure::bad)?)?;
+                tracing::info!(
+                    id,
+                    "band structure or densities of states asked for a finished calculation"
+                );
+                ok(&jobs::summary(&job, &self.jobs.progress(id)?))
+            }
             ("DELETE", ["jobs", id]) => {
                 self.jobs.delete(id)?;
                 tracing::info!(id, "job deleted");

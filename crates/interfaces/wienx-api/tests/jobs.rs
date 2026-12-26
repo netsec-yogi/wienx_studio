@@ -10,6 +10,12 @@ use wienx_api::{App, Engine};
 const SCRIPT: &str = r#"#!/bin/sh
 events=$5
 echo "engine called with: $*"
+case "$*" in *" -post "*)
+  echo '{"event":"post","state":"started"}' >> "$events"
+  echo '{"event":"stage","stage":"dos"}' >> "$events"
+  case "$*" in *"-dos"*) echo '{"unit":"eV","own_mesh":true,"spins":[]}' > case.dos.json;; esac
+  echo '{"event":"post","state":"finished"}' >> "$events"; exit 0;;
+esac
 echo '{"event":"stage","stage":"init"}' >> "$events"
 echo '{"event":"estimate","memory_bytes":123456789,"largest":"lapw0"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
@@ -241,6 +247,77 @@ fn a_running_calculation_is_cancelled_and_the_next_one_starts() {
         log["text"].as_str().unwrap().trim(),
         "engine called with: engine calculate case -events ../events.jsonl -setrmt -init -scf"
     );
+    // a calculation that has converged is given more to do: bands and densities of states, nothing else
+    let before = f.ok("GET", &format!("/jobs/{id}"), Value::Null);
+    assert_eq!(
+        (&before["can_post_process"], &before["post_processing"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(f.call("GET", &format!("/jobs/{id}/dos"), Value::Null).0, 404);
+    let path = format!("/jobs/{id}/postprocess");
+    let body = json!({ "band_structure": true, "band_weight_atom": 1, "density_of_states": true, "dos_kpoints": 500 });
+    let asked = f.ok("POST", &path, body);
+    assert_eq!(
+        (
+            &asked["can_post_process"],
+            &asked["post_processing"],
+            &asked["can_continue"]
+        ),
+        (&json!(false), &json!(true), &json!(false))
+    );
+    assert_ne!(asked["job"]["state"], "completed");
+    let after = f.wait(id, "completed");
+    assert_eq!(
+        (
+            &after["result"],
+            &after["iterations"],
+            &after["energy"],
+            &after["stage"]
+        ),
+        (&json!("converged"), &json!(2), &json!("-10.6"), &json!("dos"))
+    );
+    assert_eq!(
+        (
+            &after["can_post_process"],
+            &after["post_processing"],
+            &after["job"]["message"]
+        ),
+        (&json!(true), &json!(false), &json!(""))
+    );
+    assert_eq!(after["job"]["dos_options"], json!(["-numk", "500"]));
+    assert_eq!(after["job"]["bands_options"], json!(["-atom", "1", "-part", "total"]));
+    assert_eq!(f.ok("GET", &format!("/jobs/{id}/dos"), Value::Null)["own_mesh"], true);
+    let log = f.ok("GET", &format!("/jobs/{id}/log"), Value::Null);
+    assert_eq!(
+        log["text"].as_str().unwrap().lines().last().unwrap(),
+        "engine called with: engine calculate case -events ../events.jsonl -post -bands -atom 1 -part total -dos -numk 500"
+    );
+    // nothing asked for, something of the calculation itself, no such job, a calculation that did not converge
+    assert_eq!(f.call("POST", &path, json!({})).0, 400);
+    assert_eq!(
+        f.call("POST", &path, json!({ "density_of_states": true, "kpoints": 500 }))
+            .0,
+        400
+    );
+    assert_eq!(
+        f.call(
+            "POST",
+            "/jobs/nothing/postprocess",
+            json!({ "density_of_states": true })
+        )
+        .0,
+        404
+    );
+    let body = json!({ "project_id": project, "name": "stopped", "struct_file": silicon(), "settings": { "max_iterations": 7 } });
+    let open = f.ok("POST", "/jobs", body)["job"]["id"].as_str().unwrap().to_string();
+    f.wait(&open, "running");
+    f.ok("POST", &format!("/jobs/{open}/cancel"), Value::Null);
+    let refused = f.call(
+        "POST",
+        &format!("/jobs/{open}/postprocess"),
+        json!({ "density_of_states": true }),
+    );
+    assert_eq!(refused.0, 400, "{}", refused.1);
 }
 
 #[test]

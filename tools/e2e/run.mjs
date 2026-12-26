@@ -460,6 +460,81 @@ try {
     assert.equal((await api("GET", `/jobs/${without.job.id}/dos`)).status, 404);
   });
 
+  await step("the iron calculation that has converged is asked for bands and densities of states afterwards; its cycle stays as it was", async () => {
+    const iron = (await api("GET", "/jobs")).body.find((j) => j.job.name === "iron");
+    assert.equal(iron.can_post_process, true);
+    assert.equal(iron.job.bands_options ?? null, null);
+    const before = (await api("GET", `/jobs/${iron.job.id}`)).body;
+    await page.goto(`${base}/#/jobs/${iron.job.id}`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "iron" }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Band structure" }).count(), 0);
+    await page.getByRole("button", { name: "Bands and densities of states" }).click();
+    await dialog.getByLabel("Band structure").selectOption({ label: "Yes" });
+    await dialog.getByLabel("Atom that weights the bands").fill("1");
+    await dialog.getByLabel("Part of its charge").selectOption({ label: "d" });
+    await dialog.getByLabel("Densities of states").selectOption({ label: "Yes" });
+    await dialog.getByLabel("k-points for the densities of states").fill("300");
+    await dialog.getByRole("button", { name: "Start" }).click();
+    const finished = async (runs) => {
+      for (let n = 0; n < 1200; n += 1) {
+        const now = (await api("GET", `/jobs/${iron.job.id}`)).body;
+        if (now.job.post_runs === runs && now.job.state === "completed") return now;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw new Error("the job does not come back");
+    };
+    const after = await finished(1);
+    assert.equal(after.job.message, "");
+    assert.deepEqual(after.job.bands_options, ["-atom", "1", "-part", "d"]);
+    assert.deepEqual(after.job.dos_options, ["-numk", "300"]);
+    assert.deepEqual([after.can_post_process, after.post_processing, after.can_continue], [true, false, false]);
+    // the cycle was not run again: the same iterations and the same end
+    assert.deepEqual(after.iteration_records, before.iteration_records);
+    assert.deepEqual(after.end, before.end);
+    await page.getByText("Converged after 10 iterations").waitFor();
+    await page.getByText("-2545.59815276 Ry").waitFor();
+    // both spins of the bcc lattice on its usual path, weighted by the d charge of the atom
+    await page.getByRole("tab", { name: "Band structure" }).click();
+    await page.getByRole("img", { name: /^Band structure/ }).first().waitFor();
+    const bands = (await api("GET", `/jobs/${iron.job.id}/bands`)).body;
+    assert.deepEqual(bands.spins.map((s) => s.spin), ["up", "dn"]);
+    assert.deepEqual(bands.weight, { atoms: [1], part: "d" });
+    assert.equal(bands.spins[0].ticks[0].label, "GAMMA");
+    await page.getByRole("tab", { name: "Densities of states" }).click();
+    await page.getByRole("img", { name: /^Density of states, Total: / }).waitFor();
+    const dos = (await api("GET", `/jobs/${iron.job.id}/dos`)).body;
+    assert.equal(dos.own_mesh, true);
+    assert.deepEqual(dos.spins.map((s) => s.spin), ["up", "dn"]);
+    // iron: more states of the majority spin than of the minority spin up to the energy where the shorter curve
+    // ends (tetra ends a curve where the highest band that every k-point has begins, as in WIEN2k; with the
+    // case.in1 of the initialisation that is below the Fermi energy for the majority spin)
+    const end = Math.min(...dos.spins.map((s) => s.energies.at(-1)));
+    const filled = (spin) => {
+      const width = spin.energies[1] - spin.energies[0];
+      return spin.energies.reduce((sum, e, i) => (e <= end ? sum + spin.columns[0].density[i] * width : sum), 0);
+    };
+    assert.ok(filled(dos.spins[0]) > filled(dos.spins[1]) + 0.5, `${filled(dos.spins[0])} up, ${filled(dos.spins[1])} down, to ${end} eV`);
+    // the files of the k-mesh of the cycle are back, and none is left under the name it waited with
+    const files = (await api("GET", `/jobs/${iron.job.id}/files`)).body.map((f) => f.name);
+    for (const name of ["case.vectorup", "case.vectordn", "case.energyup", "case.klist", "case.qtlup_band", "case.qtldn_dos", "case.bands.json", "case.dos.json"]) assert.ok(files.includes(name), name);
+    assert.deepEqual(files.filter((name) => name.endsWith(".of_the_mesh")), []);
+
+    // a path that cannot be made: the job is completed as before, says what is missing, and keeps its plot
+    const asked = await api("POST", `/jobs/${iron.job.id}/postprocess`, { band_structure: true, band_path: "GAMMA 0 0 0" });
+    assert.equal(asked.status, 200, JSON.stringify(asked.body));
+    const refused = await finished(2);
+    assert.match(refused.job.message, /^after the calculation had ended, the band structure was not made: the band structure: /);
+    assert.deepEqual(refused.job.bands_options, ["-atom", "1", "-part", "d"]);
+    assert.deepEqual(refused.end, before.end);
+    await page.reload();
+    await page.getByText("The calculation itself is as it was.").waitFor();
+    assert.deepEqual((await api("GET", `/jobs/${iron.job.id}/bands`)).body, bands);
+    // only a calculation that has converged can be asked
+    const open = (await api("GET", "/jobs")).body.find((j) => !j.can_post_process && j.job.state !== "running" && j.job.state !== "queued");
+    if (open !== undefined) assert.equal((await api("POST", `/jobs/${open.job.id}/postprocess`, { density_of_states: true })).status, 400);
+  });
+
   assert.deepEqual(errors, [], "uncaught errors in the page");
   console.log(`\n${steps.length} steps passed`);
 } catch (e) {

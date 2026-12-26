@@ -16,6 +16,7 @@ import type {
   JobSummary,
   NewCalculation,
   Operation,
+  PostProcessing,
   Project,
   ProjectCreate,
   ProjectPatch,
@@ -248,6 +249,8 @@ export const api = {
   projectJobs: (projectId: string) => request<JobSummary[]>("GET", `/projects/${id(projectId)}/jobs`, undefined, "List the calculations of the project"),
   job: (jobId: string) => request<JobDetail>("GET", `/jobs/${id(jobId)}`, undefined, "Read the calculation"),
   submitJob: (body: NewCalculation) => request<JobSummary>("POST", "/jobs", body, "Start the calculation"),
+  postProcessJob: (jobId: string, asked: PostProcessing) =>
+    request<JobSummary>("POST", `/jobs/${id(jobId)}/postprocess`, asked, "Ask for the band structure or the densities of states"),
   continueJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/continue`, undefined, "Continue the calculation"),
   stopJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/stop`, undefined, "Stop the calculation after its iteration"),
   cancelJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/cancel`, undefined, "Cancel the calculation"),

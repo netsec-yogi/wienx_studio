@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, Check, CircleStop, Minus, Play, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, ChartLine, Check, CircleStop, Minus, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Facts, PageHeader, Panel } from "../../components/ui/Panel";
@@ -14,6 +14,7 @@ import type { IterationRecord, JobDetail } from "../../types/api";
 import { BandPlot } from "./BandPlot";
 import { DosPlot } from "./DosPlot";
 import { JobActionDialog, JobStateBadge } from "./JobsPage";
+import { PostProcessDialog } from "./PostProcessDialog";
 
 const WIDTH = 600;
 const HEIGHT = 120;
@@ -224,6 +225,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   const [tab, setTab] = useState<Tab>("convergence");
   const [pending, setPending] = useState<{ kind: "cancel" | "delete"; job: JobDetail } | null>(null);
   const [continuing, setContinuing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const reload = detail.reload;
   const stop = async () => {
     try {
@@ -270,6 +272,9 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   const live = !isFinal(job.state);
   const project = projects?.find((entry) => entry.id === job.project_id);
   const options = [...job.init_options, ...job.scf_options].join(" ");
+  // what the calculation has, or is making now because it was asked for afterwards
+  const bandsOptions = job.post?.bands_options ?? job.bands_options ?? null;
+  const dosOptions = job.post?.dos_options ?? job.dos_options ?? null;
   const usage = job.usage;
   const busy = usage !== null && data.elapsed_seconds !== null && data.elapsed_seconds >= 1 ? usage.cpu_seconds / data.elapsed_seconds : null;
   return (
@@ -289,7 +294,12 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
                 Continue
               </Button>
             )}
-            {live && (
+            {data.can_post_process && (
+              <Button icon={<ChartLine size={15} aria-hidden />} onClick={() => setAsking(true)}>
+                Bands and densities of states
+              </Button>
+            )}
+            {live && !data.post_processing && (
               <Button
                 icon={<CircleStop size={15} aria-hidden />}
                 onClick={() => void stop()}
@@ -318,6 +328,13 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
           </div>
         </div>
       )}
+      {job.state === "completed" && job.message !== "" && (
+        <div className="notice notice--warning" role="alert">
+          <div>
+            <strong>The calculation itself is as it was.</strong> What was asked for afterwards is missing: {job.message}. The Output tab has everything the engine wrote.
+          </div>
+        </div>
+      )}
       <div className="grid grid--2">
         <Panel title="Calculation">
           <Facts
@@ -341,10 +358,9 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
                 ? [{ label: "Put back for memory", value: `${job.displaced === 1 ? "once" : `${job.displaced} times`}: ended because the memory did not suffice, and continued later` }]
                 : []),
               { label: "Engine options", value: options === "" ? "defaults" : <code>{options}</code> },
-              ...((job.bands_options ?? null) === null
-                ? []
-                : [{ label: "Band structure", value: (job.bands_options ?? []).length === 0 ? "after the cycle, on the usual path of the lattice" : <code>{(job.bands_options ?? []).join(" ")}</code> }]),
-              ...((job.dos_options ?? null) === null ? [] : [{ label: "Densities of states", value: "after the cycle, from its k-mesh" }]),
+              ...(bandsOptions === null ? [] : [{ label: "Band structure", value: bandsOptions.length === 0 ? "on the usual path of the lattice" : <code>{bandsOptions.join(" ")}</code> }]),
+              ...(dosOptions === null ? [] : [{ label: "Densities of states", value: dosOptions.length === 0 ? "from the k-mesh of the cycle" : <code>{dosOptions.join(" ")}</code> }]),
+              ...((job.post_runs ?? 0) > 0 ? [{ label: "Asked for afterwards", value: job.post_runs === 1 ? "once" : `${job.post_runs ?? 0} times` }] : []),
               { label: "Structure", value: job.from_structure ? "of the project, written atom by atom" : "struct file" },
               {
                 label: "Symmetry",
@@ -403,7 +419,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
       </div>
       <Panel title="Details">
         <div className="tabs" role="tablist" aria-label="Details of the calculation">
-          {TABS.filter((entry) => (entry.id !== "bands" || (job.bands_options ?? null) !== null) && (entry.id !== "dos" || (job.dos_options ?? null) !== null)).map((entry) => (
+          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null)).map((entry) => (
             <button
               key={entry.id}
               type="button"
@@ -420,12 +436,22 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
         </div>
         <div role="tabpanel" id="job-tabpanel" aria-labelledby={`job-tab-${tab}`} className="tabs__panel">
           {tab === "convergence" && <Convergence detail={data} />}
-          {tab === "bands" && <BandPlot key={job.state} jobId={job.id} done={!live} />}
-          {tab === "dos" && <DosPlot key={job.state} jobId={job.id} done={!live} />}
+          {tab === "bands" && <BandPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
+          {tab === "dos" && <DosPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
           {tab === "output" && <Log jobId={job.id} live={live} />}
           {tab === "files" && <Files jobId={job.id} live={live} />}
         </div>
       </Panel>
+      {asking && (
+        <PostProcessDialog
+          job={data}
+          onClose={() => setAsking(false)}
+          onAsked={(asked) => {
+            notify("success", `“${asked.job.name}” makes what was asked for`);
+            reload();
+          }}
+        />
+      )}
       <JobActionDialog
         pending={pending}
         onClose={() => setPending(null)}

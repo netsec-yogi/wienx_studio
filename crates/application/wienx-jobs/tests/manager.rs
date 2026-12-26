@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use wienx_jobs::{admit, exceeded, floor, Engine, Held, Manager, Request, State};
+use wienx_jobs::{admit, exceeded, floor, Engine, Held, Manager, Post, Request, State};
 
 /// Called as `engine calculate case -events FILE -init ... -scf WHAT`: writes two iterations and ends as
 /// `WHAT` says (`ok`, `unconverged`, `fail`, `slow`).
@@ -12,6 +12,18 @@ const SCRIPT: &str = r#"#!/bin/sh
 events=$4
 what=$(echo "$@" | sed 's/.*-scf //')
 echo "started in $(pwd) with $OMP_NUM_THREADS threads, blocks above $MALLOC_MMAP_THRESHOLD_ bytes from the system"
+case "$*" in *" -post "*)
+  echo "after the calculation: $*"
+  echo '{"event":"post","state":"started"}' >> "$events"
+  case "$*" in *"-corners nowhere"*)
+    echo '{"event":"post","state":"failed","message":"the band structure: no such path"}' >> "$events"; exit 2;;
+  esac
+  case "$*" in *"-numk 999"*) sleep 30;; esac
+  echo '{"event":"stage","stage":"dos"}' >> "$events"
+  echo "a plot" > case.dos.json
+  echo '{"event":"post","state":"finished"}' >> "$events"
+  exit 0;;
+esac
 case "$*" in *" -continue "*)
   echo "continuing"
   echo '{"event":"continued","iterations_before":2,"initialisation":"kept"}' >> "$events"
@@ -348,6 +360,92 @@ fn a_job_that_ended_before_its_time_is_continued() {
     manager.continue_job(&slow.id).unwrap();
     assert_eq!(wait(&manager, &slow.id, State::is_final), State::Completed);
     assert!(manager.continue_job("no-such-job").is_err());
+}
+
+#[test]
+fn a_calculation_that_converged_is_given_more_to_do_and_stays_completed() {
+    let fixture = Fixture::new("post");
+    let manager = fixture.manager(1);
+    let dos = |options: &[&str]| Post {
+        bands_options: None,
+        dos_options: Some(options.iter().map(|o| (*o).to_string()).collect()),
+    };
+    let job = manager.submit(&request("a", "ok")).unwrap();
+    wait(&manager, &job.id, State::is_final);
+    assert!(manager.get(&job.id).unwrap().can_post_process());
+    // densities of states afterwards: through the queue once more, with the engine started for that alone
+    let asked = manager.post_process(&job.id, dos(&["-smooth", "0.1"])).unwrap();
+    assert!(!asked.state.is_final() && asked.post.is_some() && !asked.can_post_process());
+    wait(&manager, &job.id, State::is_final);
+    let done = manager.get(&job.id).unwrap();
+    assert_eq!(
+        (done.state, done.exit_code, done.message.as_str()),
+        (State::Completed, Some(0), "")
+    );
+    assert_eq!((done.post.clone(), done.post_runs, done.continued), (None, 1, 0));
+    assert_eq!(done.dos_options, Some(vec!["-smooth".to_string(), "0.1".into()]));
+    assert!(!done.can_continue() && done.can_post_process());
+    let log = manager.log(&job.id, 10_000).unwrap();
+    assert!(
+        log.contains("started in")
+            && log.contains("after the calculation: calculate case -events ../events.jsonl -post -dos -smooth 0.1"),
+        "{log}"
+    );
+    // the record of the cycle is what it was
+    let progress = manager.progress(&job.id).unwrap();
+    assert_eq!(progress.iterations.len(), 2);
+    assert_eq!(progress.end.unwrap()["result"], "converged");
+    assert_eq!(manager.file(&job.id, "case.dos.json", 100).unwrap(), "a plot\n");
+
+    // what the engine refuses leaves the job completed, with the reason; the options of before stay
+    let bands = Post {
+        bands_options: Some(vec!["-corners".into(), "nowhere".into()]),
+        dos_options: None,
+    };
+    manager.post_process(&job.id, bands).unwrap();
+    wait(&manager, &job.id, State::is_final);
+    let refused = manager.get(&job.id).unwrap();
+    assert_eq!((refused.state, refused.exit_code), (State::Completed, Some(0)));
+    assert_eq!(
+        refused.message,
+        "after the calculation had ended, the band structure was not made: the band structure: no such path"
+    );
+    assert_eq!((refused.bands_options.clone(), refused.post_runs), (None, 2));
+    assert!(refused.can_post_process() && !refused.can_continue());
+
+    // while it runs: not twice, no stop after an iteration; cancelled, the job is completed as before
+    manager.post_process(&job.id, dos(&["-numk", "999"])).unwrap();
+    wait(&manager, &job.id, |s| s == State::Running);
+    assert!(manager.post_process(&job.id, dos(&[])).is_err());
+    assert!(manager.stop(&job.id).is_err());
+    let cancelled = manager.cancel(&job.id).unwrap();
+    assert_eq!((cancelled.state, cancelled.exit_code), (State::Completed, Some(0)));
+    assert_eq!(cancelled.message, "the densities of states were cancelled");
+    assert_eq!(cancelled.dos_options, Some(vec!["-smooth".to_string(), "0.1".into()]));
+
+    // the application ends while it runs: the next one finds the calculation completed
+    manager.post_process(&job.id, dos(&["-numk", "999"])).unwrap();
+    wait(&manager, &job.id, |s| s == State::Running);
+    drop(manager);
+    let manager = fixture.manager(1);
+    let found = manager.get(&job.id).unwrap();
+    assert_eq!((found.state, found.exit_code), (State::Completed, Some(0)));
+    assert_eq!(
+        found.message,
+        "the densities of states were not made: the application ended first"
+    );
+    assert!(found.post.is_none() && found.can_post_process());
+
+    // only for a calculation that converged, and only with something to do
+    let open = manager.submit(&request("b", "unconverged")).unwrap();
+    wait(&manager, &open.id, State::is_final);
+    assert!(manager.post_process(&open.id, dos(&[])).is_err());
+    let nothing = Post {
+        bands_options: None,
+        dos_options: None,
+    };
+    assert!(manager.post_process(&job.id, nothing).is_err());
+    assert!(manager.post_process("no-such-job", dos(&[])).is_err());
 }
 
 #[test]

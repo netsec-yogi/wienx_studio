@@ -85,6 +85,9 @@ fn gap(case: &str) -> Option<String> {
 /// makes it; whether its path can be made is tested right after the initialisation. With `-dos` the densities
 /// of states follow, as `wienx dos` with these options makes them.
 ///
+/// With `-post` nothing but `-bands` and `-dos` is done, for a calculation in this directory that has
+/// converged before.
+///
 /// With `-continue` a calculation that was ended before its time goes on, as a user of WIEN2k continues by
 /// starting `run_lapw` again: if the initialisation had finished (the file `.initialised` says so) it is not
 /// repeated, and the cycle starts from the density of the last finished iteration, with a new history of the
@@ -92,7 +95,7 @@ fn gap(case: &str) -> Option<String> {
 /// from the struct file given (`CASE.struct_given`).
 pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut events = None;
-    let mut go_on = false;
+    let (mut go_on, mut post) = (false, false);
     let (mut find_symmetry, mut set_radii) = (false, false);
     let mut exact: Option<&str> = None;
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
@@ -110,6 +113,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 );
             }
             ("-continue", 0) => go_on = true,
+            ("-post", 0) => post = true,
             ("-sgroup", 0) => find_symmetry = true,
             ("-exact", 0) => {
                 // -exact T: as -sgroup, with positions and cell made exact for the group found with tolerance T
@@ -154,6 +158,15 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     if let Some(options) = &for_dos {
         crate::dos::check(options).map_err(|e| Error::Invalid(format!("the densities of states: {e}")))?;
     }
+    if post {
+        return after(
+            case,
+            events,
+            for_bands.as_deref(),
+            for_dos.as_deref(),
+            go_on || target == 1 || target == 2,
+        );
+    }
     let mut record = Record::open(events)?;
     let mut outcome = stages(
         case,
@@ -194,6 +207,70 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         Err(e) => record.add(json!({ "event": "end", "result": "failed", "message": e.to_string() })),
     }
     outcome.map(|end| end == End::Converged)
+}
+
+/// `calculate -post`: only what follows the cycle, for a calculation that has converged. Nothing of the
+/// calculation itself is touched: no initialisation, no iteration. The record of events gets the stages and a
+/// `post` event at the beginning and at the end; the `end` event of the cycle stays the last word about the
+/// calculation.
+fn after(
+    case: &str,
+    events: Option<&str>,
+    for_bands: Option<&[&str]>,
+    for_dos: Option<&[&str]>,
+    more: bool,
+) -> Result<bool> {
+    if more {
+        return Err(Error::Invalid(
+            "-post makes only the band structure and the densities of states: do not give -continue, -init or -scf"
+                .into(),
+        ));
+    }
+    if for_bands.is_none() && for_dos.is_none() {
+        return Err(Error::Invalid("-post needs -bands or -dos".into()));
+    }
+    let mut record = Record::open(events)?;
+    record.add(json!({ "event": "post", "state": "started", "bands": for_bands.is_some(), "dos": for_dos.is_some() }));
+    let outcome = (|| {
+        if !std::path::Path::new(&format!("{case}.scf")).exists() {
+            return Err(Error::Invalid(format!(
+                "{case} holds no calculation that ran its cycle: -post follows a calculation that converged"
+            )));
+        }
+        // both are tested before either runs
+        if let Some(options) = for_bands {
+            crate::bands::check(case, options)
+                .map_err(|e| Error::Invalid(format!("the band structure: {}", plain(&e))))?;
+        }
+        if let Some(options) = for_bands {
+            record.add(json!({ "event": "stage", "stage": "bands" }));
+            let started = std::time::Instant::now();
+            crate::bands::bands(case, options)
+                .map_err(|e| Error::Invalid(format!("the band structure: {}", plain(&e))))?;
+            record.add(json!({ "event": "bands", "seconds": started.elapsed().as_secs_f64() }));
+        }
+        if let Some(options) = for_dos {
+            record.add(json!({ "event": "stage", "stage": "dos" }));
+            let started = std::time::Instant::now();
+            crate::dos::dos(case, options)
+                .map_err(|e| Error::Invalid(format!("the densities of states: {}", plain(&e))))?;
+            record.add(json!({ "event": "dos", "seconds": started.elapsed().as_secs_f64() }));
+        }
+        Ok(true)
+    })();
+    match &outcome {
+        Ok(_) => record.add(json!({ "event": "post", "state": "finished" })),
+        Err(e) => record.add(json!({ "event": "post", "state": "failed", "message": plain(e) })),
+    }
+    outcome
+}
+
+/// The message of an error without the words that say its kind: what a job shows as its reason.
+fn plain(e: &Error) -> String {
+    match e {
+        Error::Invalid(message) => message.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// What a run that is continued left in the record of events.

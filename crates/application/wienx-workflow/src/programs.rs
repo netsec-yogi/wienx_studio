@@ -1235,6 +1235,8 @@ pub(crate) fn scf_reporting(
     let keep_history = flags.switch("-NI");
     let asked_for_spins = flags.switch("-sp");
     flags.finish()?;
+    // a band structure or densities of states that were ended from outside left the files of the k-mesh aside
+    crate::bands::bring_back(case)?;
     // The calculation is spin-polarized if the densities of both spins are there (as lapw0 and mixer decide).
     let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
     let spin_polarized = filled("clmup") && filled("clmdn");

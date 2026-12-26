@@ -240,6 +240,7 @@ const USAGE: &str = "usage:
                                     parallel, forces, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
                   [-bands OPTIONS...] [-dos OPTIONS...]
+  wienx calculate CASE [-events FILE] -post [-bands OPTIONS...] [-dos OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
                                     cell and the equivalent atoms of wienx sgroup (-exact T: of wienx sgroup
                                     -tol T -exact), with -setrmt the sphere
@@ -256,6 +257,8 @@ const USAGE: &str = "usage:
                                     with these options; a path that cannot be made (a lattice without a usual
                                     path and no -corners) is refused right after the initialisation.
                                     -dos: after that the densities of states, as wienx dos with these options.
+                                    -post: only -bands and -dos, for a calculation that has converged; no
+                                    initialisation and no iteration, FILE is continued.
                                     The history of the mixer is kept (as with -NI) if the cycle had ended by
                                     itself, stopped by .stop or out of iterations; else it starts anew
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the

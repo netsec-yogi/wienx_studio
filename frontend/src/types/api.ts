@@ -279,7 +279,10 @@ export interface Job {
   project_id: string;
   name: string;
   state: JobState;
-  /** Why the job failed or was interrupted, or why it waits in the queue for memory; empty otherwise. */
+  /**
+   * Why the job failed or was interrupted, or why it waits in the queue for memory; of a completed job, why a band
+   * structure or densities of states asked for afterwards were not made; empty otherwise.
+   */
   message: string;
   created_at: string;
   started_at: string | null;
@@ -289,6 +292,10 @@ export interface Job {
   bands_options?: string[] | null;
   /** Options of the densities of states that follow the cycle; null if none were asked for. Absent in jobs of older versions. */
   dos_options?: string[] | null;
+  /** While the job is queued or running only for a band structure or densities of states asked for afterwards: their options. */
+  post?: { bands_options: string[] | null; dos_options: string[] | null } | null;
+  /** How many times the engine was started only for what follows the calculation. */
+  post_runs?: number;
   scf_options: string[];
   set_radii: boolean;
   find_symmetry: boolean;
@@ -324,6 +331,10 @@ export interface JobSummary {
   elapsed_seconds: number | null;
   /** Whether the calculation ended before its time, or without converging, and can go on from what it left. */
   can_continue: boolean;
+  /** Whether the calculation has converged, so that a band structure or densities of states can be asked for now. */
+  can_post_process: boolean;
+  /** Whether the job is queued or running only for a band structure or densities of states asked for afterwards. */
+  post_processing: boolean;
   /** What the engine expects the cycle to hold at most, estimated after the initialisation; null before. */
   estimated_memory_bytes: number | null;
   stage: "init" | "scf" | "bands" | "dos" | null;
@@ -400,6 +411,12 @@ export interface CalculationSettings {
   /** k-points in the whole zone of a mesh for the densities of states alone; absent: the mesh of the cycle. */
   dos_kpoints?: number;
 }
+
+/** Body of POST /jobs/{id}/postprocess: what a calculation that has converged is asked to do afterwards. */
+export type PostProcessing = Pick<
+  CalculationSettings,
+  "band_structure" | "band_path" | "band_points" | "band_weight_atom" | "band_weight_part" | "density_of_states" | "dos_kpoints"
+>;
 
 /** One density of states on the energies of its spin. */
 export interface DensityColumn {

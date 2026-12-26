@@ -2,7 +2,7 @@
 // fixed, contract-shaped fixtures and records every request. Used by tests only.
 
 import { vi } from "vitest";
-import type { BandStructure, Checked, DensityOfStates, Feature, JobDetail, NewCalculation, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
+import type { BandStructure, Checked, DensityOfStates, Feature, JobDetail, NewCalculation, PostProcessing, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
 
 export const STRUCTURE: Structure = {
   name: "rock salt",
@@ -115,6 +115,8 @@ export const JOB: JobDetail = {
   },
   elapsed_seconds: 30,
   can_continue: false,
+  can_post_process: true,
+  post_processing: false,
   estimated_memory_bytes: 251658240,
   stage: "scf",
   program: null,
@@ -161,7 +163,8 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
     down: options.down ?? false,
     settings: options.settings ?? SETTINGS,
     projects: options.projects ?? [PROJECT],
-    jobs: options.jobs ?? [],
+    // copies: what a test does to a job does not reach the fixture of the next
+    jobs: (options.jobs ?? []).map((entry) => ({ ...entry })),
     verification: null as Verification | null,
     requests: [] as Recorded[],
   };
@@ -229,6 +232,8 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
         },
         elapsed_seconds: 1,
         can_continue: false,
+        can_post_process: false,
+        post_processing: false,
         estimated_memory_bytes: null,
         stage: "init",
         cycle: null,
@@ -269,6 +274,19 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
         found.job = { ...found.job, state: "queued", message: "", finished_at: null, exit_code: null, continued: found.job.continued + 1 };
         found.can_continue = false;
         found.result = null;
+        return json(200, found);
+      }
+      if (method === "POST" && rest === "/postprocess") {
+        if (!found.can_post_process) return json(400, { error: { code: "bad_request", message: "the calculation has not converged", details: null } });
+        const asked = body as PostProcessing;
+        const post = {
+          bands_options: asked.band_structure === true ? (asked.band_weight_atom === undefined ? [] : ["-atom", String(asked.band_weight_atom), "-part", asked.band_weight_part ?? "total"]) : null,
+          dos_options: asked.density_of_states === true ? (asked.dos_kpoints === undefined ? [] : ["-numk", String(asked.dos_kpoints)]) : null,
+        };
+        found.job = { ...found.job, state: "running", message: "", finished_at: null, exit_code: null, post, post_runs: (found.job.post_runs ?? 0) + 1 };
+        found.can_post_process = false;
+        found.post_processing = true;
+        found.stage = post.bands_options === null ? "dos" : "bands";
         return json(200, found);
       }
       if (method === "DELETE" && rest === "") {

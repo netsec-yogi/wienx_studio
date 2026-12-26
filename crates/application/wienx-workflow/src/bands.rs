@@ -146,13 +146,51 @@ pub(crate) struct Aside {
     pairs: Vec<(String, String)>,
 }
 
+/// Ending of the name under which a file of the k-mesh waits while another run uses its name.
+const KEPT: &str = ".of_the_mesh";
+
+/// Brings back the files of the k-mesh that a run left set aside because it was ended from outside (it could
+/// not bring them back itself); what that run had begun to write under their names is replaced. Returns how
+/// many files came back.
+pub(crate) fn bring_back(case: &str) -> Result<usize> {
+    let path = Path::new(case);
+    let directory = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return Ok(0);
+    };
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Ok(0);
+    };
+    let mut back = 0;
+    for entry in entries.flatten() {
+        let kept = entry.file_name().to_string_lossy().into_owned();
+        let Some(file) = kept.strip_suffix(KEPT) else { continue };
+        if file.strip_prefix(name).is_some_and(|rest| rest.starts_with('.')) {
+            std::fs::rename(directory.join(&kept), directory.join(file))
+                .map_err(|e| Error::Invalid(format!("{kept}: cannot be brought back as {file}: {e}")))?;
+            back += 1;
+        }
+    }
+    if back > 0 {
+        eprintln!("{back} files of the k-mesh that an ended run had set aside were brought back");
+    }
+    Ok(back)
+}
+
 impl Aside {
-    /// Sets these files aside, as far as they exist.
+    /// Sets these files aside, as far as they exist. Files that an ended run left set aside come back first.
     pub(crate) fn files(names: &[String]) -> Result<Self> {
         let mut pairs = Vec::new();
         for file in names {
+            let kept = format!("{file}{KEPT}");
+            if Path::new(&kept).exists() {
+                std::fs::rename(&kept, file)
+                    .map_err(|e| Error::Invalid(format!("{kept}: cannot be brought back as {file}: {e}")))?;
+            }
             if Path::new(file).exists() {
-                let kept = format!("{file}.of_the_mesh");
                 std::fs::rename(file, &kept)
                     .map_err(|e| Error::Invalid(format!("{file}: cannot be set aside: {e}")))?;
                 pairs.push((file.clone(), kept));
@@ -283,6 +321,7 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
         window: (low, high),
         weight,
     } = asked(options)?;
+    bring_back(case)?;
     let spin_polarized = filled(case, "vspup") && filled(case, "vspdn");
     if !spin_polarized && !filled(case, "vsp") {
         return Err(Error::Invalid(format!(

@@ -146,8 +146,9 @@ and queued jobs become `interrupted`.
 | POST | `/jobs/{id}/cancel` | – | `JobSummary`; a queued job leaves the queue, the process of a running one is ended, its files stay; 400 if the job has ended |
 | POST | `/jobs/{id}/stop` | – | `JobSummary`. A running job is asked to end after the iteration it is in (the file `.stop` of WIEN2k): it stays `running` with `stop_requested: true` until the engine has ended by itself, then is `completed` with the result `stopped` and can be continued without loss. A job still in its initialisation stops after its first iteration. A queued job leaves the queue (`cancelled`); 400 if the job has ended |
 | POST | `/jobs/{id}/continue` | – | `JobSummary` of the job, queued again with `continued` raised by one. Allowed where `can_continue` is true: the job was cancelled, interrupted, failed, or completed without converging. The engine goes on as described below; 400 if the job is queued, running or converged; 503 `unavailable` without an engine |
+| POST | `/jobs/{id}/postprocess` | `PostProcessing` | `JobSummary` of the job, queued again with `post_processing: true` and `job.post` set. Allowed where `can_post_process` is true: the job is `completed` and its calculation has converged. The engine does only what is asked (see "After a calculation has converged" below); 400 if nothing is asked for, a value is out of range, a field of the calculation itself is given, or the job is queued, running or has not converged; 404 unknown job; 503 `unavailable` without an engine |
 | DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
-| GET | `/jobs/{id}/bands` | – | `BandStructure`: what the engine wrote into `case.bands.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet) |
+| GET | `/jobs/{id}/bands` | – | `BandStructure`: what the engine wrote into `case.bands.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet). While a band structure asked for afterwards is made, the one of before is answered |
 | GET | `/jobs/{id}/dos` | – | `DensityOfStates`: what the engine wrote into `case.dos.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet) |
 | GET | `/jobs/{id}/log` | – | `{ text: string }`: the end of the engine's output, at most 256 KiB |
 | GET | `/jobs/{id}/files` | – | `[{ name: string, size: int }]`: the files of the calculation |
@@ -210,11 +211,15 @@ CalculationSettings   all optional; unknown entries are refused
                                    its lattice, then sgroup runs as usual (not a step of WIEN2k). Only where the
                                    symmetry is looked for, else 400
 Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted",
-       message: string (why it failed or was interrupted, or, while queued, why it waits for memory), created_at, started_at?, finished_at?,
+       message: string (why it failed or was interrupted, or, while queued, why it waits for memory; of a completed
+                job: why a band structure or densities of states asked for afterwards were not made), created_at, started_at?, finished_at?,
        init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
        find_symmetry: bool, symmetry_tolerance?: string, from_structure: bool (started from the structure of the project),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int,
        continued: int (how many times it was continued),
+       post?: { bands_options?: [string], dos_options?: [string] } (only while the job is queued or running for a
+              band structure or densities of states asked for afterwards: the options of wienx bands and wienx dos),
+       post_runs: int (how many times the engine was started for that alone),
        stop_requested: bool (asked to end after its iteration; only while it runs),
        elapsed_seconds_earlier: f64 (run time of the runs before it was continued),
        usage?: { cpu_seconds: f64 (processor time of all threads of its process, user and system, all runs),
@@ -225,6 +230,8 @@ Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed
 JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or in all, measured by the backend;
               of a continued job: all its runs together),
               can_continue: bool (it ended before its time or without converging, and can go on),
+              can_post_process: bool (completed and converged: a band structure or densities of states can be asked for),
+              post_processing: bool (queued or running only for what was asked afterwards),
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
               cycle?: int (iteration that began last), iterations: int (finished iterations),
               energy?: string, distance?: string (of the last finished iteration, as printed by the engine),
@@ -243,6 +250,45 @@ State `completed` means that the engine ran to its end; whether the calculation 
 Energies and distances are text, exactly as the engine prints them into `case.scf`; the interface does not
 recompute them. There is no percentage of progress: the number of iterations a cycle needs is not known in
 advance.
+
+### After a calculation has converged
+
+```
+PostProcessing {                   all optional, at least band_structure or density_of_states; meaning and ranges
+  band_structure: bool               as the settings of the same names in CalculationSettings
+  band_path: string
+  band_points: int
+  band_weight_atom: int
+  band_weight_part: string
+  density_of_states: bool
+  dos_kpoints: int
+}                                  any other field is refused (400): nothing of the calculation itself changes
+```
+
+The job is the same job: same directory, same record of events, same log (appended). It goes through the queue
+again (`queued`, `running`, with the memory check as for any job) and its engine is started with
+`calculate case -events ../events.jsonl -post [-bands ...] [-dos ...]`, which runs neither the initialisation nor an
+iteration. The record gets `{ event: "post", state: "started", bands: bool, dos: bool }`, the events of the stages
+(`stage` is `"bands"` or `"dos"`), and `{ event: "post", state: "finished" }` or
+`{ event: "post", state: "failed", message }`; the event `end` of the cycle stays the last `end`, so `result`,
+`energy`, `iterations` and `end` of the job do not change.
+
+Afterwards the job is `completed` with `exit_code` 0 again, whatever became of the step:
+
+- done: `message` is empty, and `bands_options` / `dos_options` are those of what was made (what was not asked
+  for this time keeps its options and its plot);
+- refused by the engine (a lattice without a usual path and no corners, an atom that does not exist, ...):
+  `message` is `after the calculation had ended, the band structure was not made: <reason>` (or `the densities of
+  states were`, or both), and the options and plots of before stay;
+- cancelled (`POST /jobs/{id}/cancel`): `message` is `the band structure was cancelled` (and so on);
+- the application ended first: `message` is `... not made: the application ended first`.
+
+`POST /jobs/{id}/stop` answers 400 while such a run is under way: there is no iteration to end after. A run that
+was ended from outside can leave files of the k-mesh of the cycle under names ending in `.of_the_mesh`; the next
+run of the engine in that directory (another request, `wienx bands`, `wienx dos`, the cycle) brings them back
+before it does anything else.
+
+### Continuing
 
 A continued job is the same job: same directory, same record of events, same log (appended). The engine is
 started with `-continue`. If the initialisation had finished it is kept, else everything is done again from

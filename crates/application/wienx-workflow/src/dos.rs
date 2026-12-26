@@ -162,6 +162,7 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
         dense,
         shift,
     } = asked(options)?;
+    crate::bands::bring_back(case)?;
     let spin_polarized = filled(case, "vspup") && filled(case, "vspdn");
     let spins: &[&str] = if spin_polarized { &["up", "dn"] } else { &[""] };
     for spin in spins {

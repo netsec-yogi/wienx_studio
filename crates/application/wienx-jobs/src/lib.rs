@@ -10,6 +10,11 @@
 //! States: `queued` → `running` → `completed` (the engine ended; its result, converged or not, is in the
 //! record of events), `failed` (the engine could not go on), `cancelled` (by the user), `interrupted`
 //! (the application ended first).
+//!
+//! A calculation that converged can be given more to do afterwards: a band structure, densities of states
+//! ([`Manager::post_process`]). The job goes through the queue once more with the engine started as
+//! `calculate case -events ../events.jsonl -post ...`, and is `completed` again whatever became of that step,
+//! because the calculation itself is not touched; if the step was not done, the message of the job says why.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -120,6 +125,26 @@ pub struct Request {
     pub dos_options: Option<Vec<String>>,
 }
 
+/// What a calculation that has converged is asked to do afterwards.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Post {
+    /// The options of `wienx bands`, if a band structure is asked for.
+    pub bands_options: Option<Vec<String>>,
+    /// The options of `wienx dos`, if densities of states are asked for.
+    pub dos_options: Option<Vec<String>>,
+}
+
+impl Post {
+    /// What is asked for, as the subject of a sentence with its verb.
+    fn subject(&self) -> &'static str {
+        match (&self.bands_options, &self.dos_options) {
+            (Some(_), None) => "the band structure was",
+            (None, Some(_)) => "the densities of states were",
+            _ => "the band structure and the densities of states were",
+        }
+    }
+}
+
 /// The manifest of a job, `job.json`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Job {
@@ -157,12 +182,20 @@ pub struct Job {
     pub set_radii: bool,
     /// Threads given to the engine.
     pub threads: Option<u32>,
-    /// The options of the band structure that follows the cycle, if one was asked for.
+    /// The options of the band structure that follows the cycle, if one was asked for; after a band structure
+    /// made later, the options of that one.
     #[serde(default)]
     pub bands_options: Option<Vec<String>>,
-    /// The options of the densities of states that follow the cycle, if they were asked for.
+    /// The options of the densities of states that follow the cycle, if they were asked for; after densities
+    /// of states made later, the options of those.
     #[serde(default)]
     pub dos_options: Option<Vec<String>>,
+    /// While the job is queued or running only for what follows a converged calculation: what was asked for.
+    #[serde(default)]
+    pub post: Option<Post>,
+    /// How many times the engine was started only for what follows the calculation.
+    #[serde(default)]
+    pub post_runs: u32,
     /// Process identifier while running.
     pub pid: Option<u32>,
     /// Exit code of the engine, once it has ended by itself.
@@ -215,11 +248,18 @@ impl Job {
         }
     }
 
+    /// Whether a band structure or densities of states can be made now: the calculation has converged and
+    /// nothing of it is queued or running.
+    #[must_use]
+    pub fn can_post_process(&self) -> bool {
+        self.state == State::Completed && self.exit_code == Some(0) && self.post.is_none()
+    }
+
     /// Seconds the process of the job has run, all its runs together: until now while it runs, until its
     /// end afterwards; `None` if it never started.
     #[must_use]
     pub fn elapsed_seconds(&self) -> Option<f64> {
-        let earlier = (self.continued > 0).then_some(self.elapsed_seconds_earlier);
+        let earlier = (self.continued > 0 || self.post_runs > 0).then_some(self.elapsed_seconds_earlier);
         match self.this_run_seconds() {
             Some(now) => Some(now + earlier.unwrap_or(0.0)),
             None => earlier,
@@ -237,8 +277,8 @@ impl Job {
         Some((end - start).as_seconds_f64().max(0.0))
     }
 
-    /// Back in the queue, to be continued: the figures of the run that ended are kept as those of earlier
-    /// runs.
+    /// Back in the queue, to be continued or for what follows the calculation (`post`): the figures of the
+    /// run that ended are kept as those of earlier runs.
     fn requeue(&mut self) {
         self.elapsed_seconds_earlier += self.this_run_seconds().unwrap_or(0.0);
         if let Some(usage) = self.usage.as_mut() {
@@ -253,7 +293,43 @@ impl Job {
         self.exit_code = None;
         self.pid = None;
         self.stop_requested = false;
-        self.continued += 1;
+        if self.post.is_some() {
+            self.post_runs += 1;
+        } else {
+            self.continued += 1;
+        }
+    }
+
+    /// Record how a run ended. A run for what follows a converged calculation leaves the job `completed`
+    /// as it was, with the reason in its message if that step was not done.
+    fn settled(&mut self, mut state: State, message: &str, mut exit_code: Option<i32>) {
+        let mut message = message.to_string();
+        if let Some(post) = self.post.take() {
+            let subject = post.subject();
+            if state == State::Completed && exit_code == Some(0) {
+                self.bands_options = post.bands_options.or(self.bands_options.take());
+                self.dos_options = post.dos_options.or(self.dos_options.take());
+                message = String::new();
+            } else {
+                message = match state {
+                    State::Cancelled => format!("{subject} cancelled"),
+                    State::Interrupted => format!("{subject} not made: the application ended first"),
+                    _ if message.is_empty() => format!("{subject} not made: the engine ended before its time"),
+                    _ => format!("after the calculation had ended, {subject} not made: {message}"),
+                };
+            }
+            (state, exit_code) = (State::Completed, Some(0));
+        }
+        self.state = state;
+        self.message = message;
+        self.pid = None;
+        self.exit_code = exit_code;
+        self.stop_requested = false;
+        if let Some(usage) = self.usage.as_mut() {
+            usage.memory_bytes = None;
+            usage.live_threads = None;
+        }
+        self.finished_at = Some(now());
     }
 
     /// Take a measurement of the process into the figures of the job.
@@ -283,6 +359,9 @@ pub struct Progress {
     pub iterations: Vec<Value>,
     /// The last event of a calculation that reached its end: result, energy and so on.
     pub end: Option<Value>,
+    /// Why the last run for what follows the calculation did not do it, if the engine recorded that.
+    #[serde(skip)]
+    pub post_error: Option<String>,
     /// Whether the run that began last has finished an iteration: from then on its memory is known, because
     /// every iteration runs the same programs on the same problem.
     #[serde(skip)]
@@ -486,16 +565,7 @@ impl Inner {
     /// Record a new state; a manifest that cannot be written is not allowed to stop the bookkeeping.
     fn settle(&self, table: &mut Table, id: &str, state: State, message: &str, exit_code: Option<i32>) {
         if let Some(job) = table.jobs.get_mut(id) {
-            job.state = state;
-            job.message = message.to_string();
-            job.pid = None;
-            job.exit_code = exit_code;
-            job.stop_requested = false;
-            if let Some(usage) = job.usage.as_mut() {
-                usage.memory_bytes = None;
-                usage.live_threads = None;
-            }
-            job.finished_at = Some(now());
+            job.settled(state, message, exit_code);
             let _ = self.save(job);
         }
     }
@@ -622,36 +692,35 @@ impl Inner {
         let log = std::fs::OpenOptions::new()
             .create(true)
             .write(true)
-            .append(job.continued > 0)
-            .truncate(job.continued == 0)
+            .append(job.continued > 0 || job.post_runs > 0)
+            .truncate(job.continued == 0 && job.post_runs == 0)
             .open(dir.join("log.txt"))
             .map_err(io("creating the log of the job"))?;
         let errors = log.try_clone().map_err(io("creating the log of the job"))?;
         let mut command = Command::new(&engine.program);
         command
             .args(&engine.arguments)
-            .args(["calculate", CASE, "-events", "../events.jsonl"])
-            .args((job.continued > 0).then_some("-continue"))
-            .args(match (&job.symmetry_tolerance, job.find_symmetry) {
-                (Some(tolerance), true) => vec!["-exact", tolerance.as_str()],
-                (None, true) => vec!["-sgroup"],
-                (_, false) => vec![],
-            })
-            .args(job.set_radii.then_some("-setrmt"))
-            .arg("-init")
-            .args(&job.init_options)
-            .arg("-scf")
-            .args(&job.scf_options)
-            .args(
-                job.bands_options
-                    .iter()
-                    .flat_map(|o| std::iter::once("-bands").chain(o.iter().map(String::as_str))),
-            )
-            .args(
-                job.dos_options
-                    .iter()
-                    .flat_map(|o| std::iter::once("-dos").chain(o.iter().map(String::as_str))),
-            )
+            .args(["calculate", CASE, "-events", "../events.jsonl"]);
+        let after = |command: &mut Command, bands: &Option<Vec<String>>, dos: &Option<Vec<String>>| {
+            command
+                .args(
+                    bands
+                        .iter()
+                        .flat_map(|o| std::iter::once("-bands").chain(o.iter().map(String::as_str))),
+                )
+                .args(
+                    dos.iter()
+                        .flat_map(|o| std::iter::once("-dos").chain(o.iter().map(String::as_str))),
+                );
+        };
+        if let Some(post) = &job.post {
+            command.arg("-post");
+            after(&mut command, &post.bands_options, &post.dos_options);
+        } else {
+            whole(&mut command, job);
+            after(&mut command, &job.bands_options, &job.dos_options);
+        }
+        command
             .current_dir(dir.join("case"))
             .stdin(Stdio::null())
             .stdout(log)
@@ -760,7 +829,10 @@ impl Inner {
                 match status {
                     // 0: done; 1: ran to its end without the result asked for (not converged)
                     Ok(s) if matches!(s.code(), Some(0 | 1)) => (State::Completed, String::new(), s.code()),
-                    Ok(s) => (State::Failed, self.reason(id, &s.to_string()), s.code()),
+                    Ok(s) => {
+                        let post = table.jobs.get(id).is_some_and(|j| j.post.is_some());
+                        (State::Failed, self.reason(id, &s.to_string(), post), s.code())
+                    }
                     Err(e) => (
                         State::Failed,
                         format!("the process of the job cannot be watched: {e}"),
@@ -776,10 +848,15 @@ impl Inner {
     }
 
     /// Why a job failed: the message of its last event, else the last line of its log, else its exit status.
-    fn reason(&self, id: &str, status: &str) -> String {
-        let from_events = progress_of(&self.dir(id))
-            .end
-            .and_then(|e| e.get("message").and_then(Value::as_str).map(str::to_string));
+    fn reason(&self, id: &str, status: &str, post: bool) -> String {
+        let progress = progress_of(&self.dir(id));
+        let from_events = if post {
+            progress.post_error
+        } else {
+            progress
+                .end
+                .and_then(|e| e.get("message").and_then(Value::as_str).map(str::to_string))
+        };
         from_events
             .or_else(|| {
                 tail(&self.dir(id).join("log.txt"), 4096)
@@ -790,6 +867,22 @@ impl Inner {
             })
             .unwrap_or_else(|| format!("the engine ended with {status}"))
     }
+}
+
+/// The options of a whole calculation, or of one that is continued.
+fn whole(command: &mut Command, job: &Job) {
+    command
+        .args((job.continued > 0).then_some("-continue"))
+        .args(match (&job.symmetry_tolerance, job.find_symmetry) {
+            (Some(tolerance), true) => vec!["-exact", tolerance.as_str()],
+            (None, true) => vec!["-sgroup"],
+            (_, false) => vec![],
+        })
+        .args(job.set_radii.then_some("-setrmt"))
+        .arg("-init")
+        .args(&job.init_options)
+        .arg("-scf")
+        .args(&job.scf_options);
 }
 
 /// The end of a file as text, at most `limit` bytes, starting at a line if it was cut.
@@ -850,6 +943,13 @@ fn progress_of(dir: &Path) -> Progress {
                 progress.program = None;
                 progress.end = Some(event);
             }
+            // a run for what follows the calculation: the end of the cycle stays what it was
+            Some("post") => {
+                progress.program = None;
+                progress.post_error = (word("state").as_deref() == Some("failed"))
+                    .then(|| word("message"))
+                    .flatten();
+            }
             _ => {}
         }
     }
@@ -909,10 +1009,11 @@ impl Manager {
                 if let Some(pid) = job.pid.filter(|p| works_in(*p, &entry.path().join("case"))) {
                     terminate(pid);
                 }
-                job.state = State::Interrupted;
-                job.message = "the application ended while the job was queued or running".into();
-                job.pid = None;
-                job.finished_at = Some(now());
+                job.settled(
+                    State::Interrupted,
+                    "the application ended while the job was queued or running",
+                    None,
+                );
                 let _ = inner.save(&job);
             }
             table.jobs.insert(job.id.clone(), job);
@@ -967,6 +1068,8 @@ impl Manager {
             threads: request.threads,
             bands_options: request.bands_options.clone(),
             dos_options: request.dos_options.clone(),
+            post: None,
+            post_runs: 0,
             pid: None,
             exit_code: None,
             continued: 0,
@@ -1110,6 +1213,13 @@ impl Manager {
             .ok_or_else(|| Error::NotFound(id.to_string()))?;
         match state {
             State::Queued => self.inner.settle(&mut table, id, State::Cancelled, "", None),
+            State::Running if table.jobs.get(id).is_some_and(|j| j.post.is_some()) => {
+                return Err(Error::Invalid(
+                    "the job makes a band structure or densities of states: there is no iteration to end after; \
+                     cancel it instead"
+                        .into(),
+                ));
+            }
             State::Running => {
                 let file = self.inner.dir(id).join("case").join(STOP);
                 std::fs::write(&file, "").map_err(io(format!("writing {}", file.display())))?;
@@ -1176,6 +1286,46 @@ impl Manager {
                 }));
             }
             let mut next = job.clone();
+            next.requeue();
+            self.inner.save(&next)?;
+            *job = next;
+        }
+        self.inner.schedule();
+        self.get(id)
+    }
+
+    /// Give a calculation that has converged more to do: a band structure, densities of states or both, with
+    /// the options of `wienx bands` and `wienx dos`. The job goes back in the queue; its engine is started
+    /// with `-post` and does only that. Afterwards the job is `completed` again: if the step was not done
+    /// (refused by the engine, cancelled, the application ended), its message says so, and what the job held
+    /// before is still there.
+    ///
+    /// # Errors
+    /// If there is no such job, there is no engine, nothing is asked for, or the job has not converged.
+    pub fn post_process(&self, id: &str, post: Post) -> Result<Job> {
+        if !self.has_engine() {
+            return Err(Error::Invalid(
+                "this installation has no engine to run calculations".into(),
+            ));
+        }
+        if post.bands_options.is_none() && post.dos_options.is_none() {
+            return Err(Error::Invalid(
+                "neither a band structure nor densities of states are asked for".into(),
+            ));
+        }
+        {
+            let mut table = self.inner.table();
+            let job = table.jobs.get_mut(id).ok_or_else(|| Error::NotFound(id.to_string()))?;
+            if !job.can_post_process() {
+                return Err(Error::Invalid(match job.state {
+                    State::Queued | State::Running => "the job has not ended".into(),
+                    _ => "the calculation has not converged: a band structure and densities of states need one \
+                          that has"
+                        .into(),
+                }));
+            }
+            let mut next = job.clone();
+            next.post = Some(post);
             next.requeue();
             self.inner.save(&next)?;
             *job = next;

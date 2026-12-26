@@ -29,6 +29,8 @@ const summary = (change: Partial<JobSummary>, job: Partial<JobSummary["job"]> = 
   },
   elapsed_seconds: null,
   can_continue: false,
+  can_post_process: false,
+  post_processing: false,
   estimated_memory_bytes: null,
   stage: null,
   program: null,

@@ -20,12 +20,13 @@ export function activity(summary: JobSummary): string {
   switch (job.state) {
     case "queued":
       // the backend says so if it is the memory the job waits for
-      if (job.message === "") return "Waiting for a free place";
-      return job.message.startsWith("waits ") ? `Waiting ${job.message.slice("waits ".length)}` : job.message;
+      if (job.message !== "") return job.message.startsWith("waits ") ? `Waiting ${job.message.slice("waits ".length)}` : job.message;
+      return summary.post_processing ? "Waiting for a free place, for what was asked afterwards" : "Waiting for a free place";
     case "running":
       if (stage === "scf") return `SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}${job.stop_requested ? "; stops when it is finished" : ""}`;
       if (stage === "bands") return "Band structure along the path";
       if (stage === "dos") return "Densities of states";
+      if (summary.post_processing) return "Starting what was asked afterwards";
       return stage === "init" ? "Initialisation" : "Starting";
     case "completed":
       if (result === "converged") return `Converged after ${iterations} iteration${iterations === 1 ? "" : "s"}`;
@@ -37,6 +38,24 @@ export function activity(summary: JobSummary): string {
     case "cancelled":
       return iterations > 0 ? `Cancelled after ${iterations} iteration${iterations === 1 ? "" : "s"}` : "Cancelled";
   }
+}
+
+/** The parts of the charge of an atom that can weight the bands. */
+export const PARTS = [
+  { value: "total", label: "Whole charge in the sphere" },
+  { value: "s", label: "s" },
+  { value: "p", label: "p" },
+  { value: "d", label: "d" },
+  { value: "f", label: "f" },
+] as const;
+
+/** Checks the corners of a path of bands the way the backend reads them; returns the message to show, or null. */
+export function bandPathError(text: string): string | null {
+  const value = text.trim();
+  if (value === "") return null;
+  return /^[A-Za-z0-9_'+]+(\s+[-+]?[0-9./]+){3}(\s*[,|]\s*[A-Za-z0-9_'+]+(\s+[-+]?[0-9./]+){3})+\s*$/.test(value)
+    ? null
+    : "The path is a list of corners, each a name and three coordinates, such as: GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0";
 }
 
 export function formatDuration(seconds: number | null): string {

@@ -68,6 +68,27 @@ without symmetry, 7 in which the original fails.
 
 ## Since v0.1
 
+- **Bands and densities of states for a calculation that has already converged** (`wienx calculate -post`,
+  `POST /jobs/{id}/postprocess`, button "Bands and densities of states" on the page of a job; D-048).
+  - The same job goes through the queue once more; its engine makes only what is asked, with the choices of a
+    new calculation (path, atom and part that weight the bands, k-points of a mesh for the densities of
+    states). Neither the initialisation nor an iteration runs; energy, iterations and the end of the cycle in
+    the record stay what they were.
+  - The job is `completed` again in every case. What was not made (refused by the engine, cancelled, the
+    application ended) is said in its message and shown on its page; plots of before stay.
+  - Found and fixed on the way: a band structure or densities of states on a mesh of their own that were ended
+    from outside (cancel, kill, end of the application) left the files of the k-mesh of the cycle under the
+    names they wait with, with half-written files of the other run in their place; a second run would have
+    renamed those over the waiting ones. Now every run of `bands`, `dos`, `scf` and `calculate` first brings
+    back what waits (`*.of_the_mesh`).
+  - Tests: the command on silicon after a converged cycle with a simulated ended run (eigenvectors and
+    eigenvalues of the mesh byte for byte as before, one `end` in the record), the job manager with a
+    stand-in engine (done, refused, cancelled, application ended, not converged), the API route, the dialog,
+    and an end-to-end step in which the converged iron calculation gets bands weighted by its d charge and
+    densities of states on 300 k-points from the real engine, then a path that cannot be made.
+  - Known limit, as in WIEN2k: `tetra` ends a curve where the highest band that every k-point has begins.
+    With the `case.in1` of the initialisation bcc iron has nine such bands, and the curve of the majority
+    spin ends 1 eV below the Fermi energy. More bands for the densities of states are the next task.
 - **Densities of states** (`wienx lapw2 -qtl`, `wienx tetra`, `wienx dos`; setting `density_of_states` of the
   API, choice "Densities of states" of a new calculation, tab "Densities of states" of a job).
   `lapw2 -qtl` (mode `QTL`; `psplit`, `outp` of `SRC_lapw2`) writes the charge of every state in the spheres by
@@ -735,5 +756,6 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-Usual k-paths for the other lattices; then the remaining pieces for magnetic materials (`runafm`, fixed spin
-moment).
+Densities of states that reach above the Fermi energy (more bands in `lapw1` for the mesh of the densities of
+states); usual k-paths for the other lattices; then the remaining pieces for magnetic materials (`runafm`,
+fixed spin moment).

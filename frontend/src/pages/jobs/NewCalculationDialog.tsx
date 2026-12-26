@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { formatBytes } from "../../lib/format";
-import { decimalError, integerError } from "../../lib/jobs";
+import { PARTS, bandPathError, decimalError, integerError } from "../../lib/jobs";
 import { api } from "../../services/api";
 import { useApp } from "../../state/contexts";
 import type { CalculationSettings, JobSummary, NewCalculation, Project } from "../../types/api";
@@ -40,14 +40,6 @@ const RADII = [
 const SPIN = [
   { value: "no", label: "Without spin polarization" },
   { value: "yes", label: "Spin-polarized (collinear)" },
-] as const;
-
-const PARTS = [
-  { value: "total", label: "Whole charge in the sphere" },
-  { value: "s", label: "s" },
-  { value: "p", label: "p" },
-  { value: "d", label: "d" },
-  { value: "f", label: "f" },
 ] as const;
 
 const BANDS = [
@@ -118,10 +110,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       spin === "yes" && moments.trim() !== "" && !/^[udn]+$/.test(moments.trim())
         ? "The starting moments are one letter for each atom: u, d or n."
         : null,
-    bandPath:
-      bands === "yes" && bandPath.trim() !== "" && !/^[A-Za-z0-9_'+]+(\s+[-+]?[0-9./]+){3}(\s*[,|]\s*[A-Za-z0-9_'+]+(\s+[-+]?[0-9./]+){3})+\s*$/.test(bandPath.trim())
-        ? "The path is a list of corners, each a name and three coordinates, such as: GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0"
-        : null,
+    bandPath: bands === "yes" ? bandPathError(bandPath) : null,
     bandAtom: bands === "yes" ? integerError(bandAtom, "The atom", 1, 9999) : null,
     dosKpoints: dos === "yes" ? integerError(dosKpoints, "The number of k-points", 1, 1000000) : null,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),

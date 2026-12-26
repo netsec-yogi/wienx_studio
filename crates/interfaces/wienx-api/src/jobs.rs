@@ -5,13 +5,13 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use wienx_jobs::{Job, Manager, Progress, Request};
+use wienx_jobs::{Job, Manager, Post, Progress, Request};
 
 /// Most text of a log or file that one answer carries.
 pub const TEXT_LIMIT: u64 = 256 << 10;
 
 /// The choices of a calculation that the interface offers. Everything else is as WIEN2k chooses it.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CalculationSettings {
     /// The precision setting of the initialisation, 0 to 3 (default 1).
@@ -105,6 +105,61 @@ pub struct NewCalculation {
     /// The choices; all optional.
     #[serde(default)]
     pub settings: Option<CalculationSettings>,
+}
+
+/// Body of `POST /jobs/{id}/postprocess`: what a calculation that has converged is asked to do afterwards.
+/// The fields are those of [`CalculationSettings`] with the same names and the same meaning.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostProcessing {
+    /// The band structure along a path through the Brillouin zone.
+    #[serde(default)]
+    pub band_structure: bool,
+    /// The corners of the path; without it the usual path of the lattice.
+    #[serde(default)]
+    pub band_path: Option<String>,
+    /// About how many k-points the path has.
+    #[serde(default)]
+    pub band_points: Option<u32>,
+    /// The inequivalent atom whose partial charge weights the bands.
+    #[serde(default)]
+    pub band_weight_atom: Option<u32>,
+    /// Which part of the charge of that atom.
+    #[serde(default)]
+    pub band_weight_part: Option<String>,
+    /// The densities of states.
+    #[serde(default)]
+    pub density_of_states: bool,
+    /// k-points of a mesh for the densities of states alone.
+    #[serde(default)]
+    pub dos_kpoints: Option<u64>,
+}
+
+/// What the job manager is asked for: the options of `wienx bands` and of `wienx dos`.
+///
+/// # Errors
+/// As [`band_options`] and [`dos_options`], or if neither is asked for.
+pub fn post(asked: PostProcessing) -> Result<Post, String> {
+    let settings = CalculationSettings {
+        band_structure: asked.band_structure,
+        band_path: asked.band_path,
+        band_points: asked.band_points,
+        band_weight_atom: asked.band_weight_atom,
+        band_weight_part: asked.band_weight_part,
+        density_of_states: asked.density_of_states,
+        dos_kpoints: asked.dos_kpoints,
+        ..CalculationSettings::default()
+    };
+    let post = Post {
+        bands_options: band_options(Some(&settings))?,
+        dos_options: dos_options(Some(&settings))?,
+    };
+    if post.bands_options.is_none() && post.dos_options.is_none() {
+        return Err(
+            "ask for a band structure (band_structure), for densities of states (density_of_states) or for both".into(),
+        );
+    }
+    Ok(post)
 }
 
 /// A positive decimal number without exponent, at most 12 characters: what the options of the engine take.
@@ -322,6 +377,8 @@ pub fn summary(job: &Job, progress: &Progress) -> Value {
         "job": job,
         "elapsed_seconds": job.elapsed_seconds(),
         "can_continue": job.can_continue(),
+        "can_post_process": job.can_post_process(),
+        "post_processing": job.post.is_some(),
         "estimated_memory_bytes": progress.estimated_memory_bytes,
         "stage": progress.stage,
         "program": progress.program,
@@ -406,6 +463,30 @@ mod tests {
             None
         )
         .is_err());
+    }
+
+    #[test]
+    fn what_follows_a_converged_calculation_becomes_the_options_of_bands_and_dos() {
+        let asked = |body: Value| post(serde_json::from_value::<PostProcessing>(body).unwrap());
+        let both = asked(
+            json!({ "band_structure": true, "band_points": 60, "band_weight_atom": 2,
+            "band_weight_part": "d", "density_of_states": true, "dos_kpoints": 800 }),
+        )
+        .unwrap();
+        assert_eq!(
+            both.bands_options.unwrap(),
+            ["-points", "60", "-atom", "2", "-part", "d"]
+        );
+        assert_eq!(both.dos_options.unwrap(), ["-numk", "800"]);
+        let one = asked(json!({ "density_of_states": true })).unwrap();
+        assert_eq!((one.bands_options, one.dos_options), (None, Some(vec![])));
+        assert!(asked(json!({})).is_err());
+        assert!(asked(json!({ "band_points": 60 })).is_err());
+        assert!(asked(json!({ "density_of_states": true, "dos_kpoints": 0 })).is_err());
+        // nothing of the calculation itself can be changed afterwards
+        assert!(
+            serde_json::from_value::<PostProcessing>(json!({ "density_of_states": true, "kpoints": 500 })).is_err()
+        );
     }
 
     #[test]
