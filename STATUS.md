@@ -86,10 +86,17 @@ without symmetry, 7 in which the original fails.
     both, one k-point selected, uneven step, a broken second line): **244 files byte-identical, 24 more
     identical but for three bytes** of a heading that the original takes from memory it has not set (defect
     D-30, docs/NUMERICAL_ALGORITHMS.md).
+  - **A k-mesh of their own** (`wienx dos -numk N [-shift]`, setting `dos_kpoints`, field "k-points for the
+    densities of states"): `kgen` and `lapw1` once more on a mesh for the densities of states alone, as users
+    of WIEN2k do by hand. The files of the mesh of the cycle are set aside and brought back; those of the new
+    mesh are kept as `case.klist_dos`, `case.kgen_dos`, `case.qtl_dos`, which `wienx tetra -mesh dos` reads.
+    Against the original's chain `x kgen`, `x lapw1`, `x lapw2 -qtl`, `x tetra` on the same mesh of 300
+    k-points with the `case.int` WienX wrote (same script, same 8 cases): **78 of 78 files identical**
+    (`case.klist`, `case.kgen`, `case.qtl` and the files of `tetra`, but for the zero bytes of D-30), files of
+    the mesh of the cycle unchanged.
   - Not taken over: `ISPLIT` 15, 88 and 99 (the original says of 15 "not installed yet" and writes past its
     array there), cross terms of the density matrix (`xdos`), `case.outputt`, `-enefile`, `-rxes`,
-    spin-orbit coupling. The curves come from the k-mesh of the cycle; a denser mesh only for the densities
-    of states (`x kgen` and `x lapw1` again, as users of WIEN2k do) is not a step of `wienx dos` yet.
+    spin-orbit coupling.
   - In the application the plot shows one column at a time (total, or a part of an atom), spin down
     downwards; an end-to-end step runs silicon with densities of states in the real engine and finds the
     eight valence electrons below the gap to within the sampling of the curve.
@@ -726,5 +733,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-A denser k-mesh for the densities of states and usual k-paths for the other lattices; then the remaining
-pieces for magnetic materials (`runafm`, fixed spin moment).
+Usual k-paths for the other lattices; then the remaining pieces for magnetic materials (`runafm`, fixed spin
+moment).

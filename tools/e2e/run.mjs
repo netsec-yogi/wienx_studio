@@ -398,6 +398,7 @@ try {
     await dialog.getByLabel("Atom that weights the bands").fill("1");
     await dialog.getByLabel("Part of its charge").selectOption({ label: "p" });
     await dialog.getByLabel("Densities of states").selectOption({ label: "After the cycle has converged" });
+    await dialog.getByLabel("k-points for the densities of states").fill("200");
     await dialog.getByRole("button", { name: "Start calculation" }).click();
     await page.getByRole("heading", { level: 1, name: "si bands" }).waitFor();
     // the cycle is the one of the calculation without bands above: same iterations, same energy
@@ -435,8 +436,11 @@ try {
     // the densities of states: the total first, the parts of the atom to choose from
     await page.getByRole("tab", { name: "Densities of states" }).click();
     await page.getByRole("img", { name: /^Density of states, Total: \d+ energies from / }).waitFor();
-    assert.deepEqual(job.job.dos_options, []);
+    assert.deepEqual(job.job.dos_options, ["-numk", "200"]);
     const dos = (await api("GET", `/jobs/${job.job.id}/dos`)).body;
+    // on a mesh of its own, denser than the 10 k-points of the cycle
+    assert.equal(dos.own_mesh, true);
+    assert.ok(dos.k_points > 1, `${dos.k_points} inequivalent k-points`);
     const [only] = dos.spins;
     assert.deepEqual(only.columns.map((c) => `${c.atom} ${c.part}`), ["0 total", "1 total", "1 s", "1 p", "1 d"]);
     assert.equal(only.columns[1].atoms_counted, 2);
@@ -449,7 +453,7 @@ try {
     assert.ok(Math.abs(2 * (below(only.columns[2]) + below(only.columns[3]) + below(only.columns[4])) - inSpheres) < 0.15);
     await page.getByLabel("Density shown").selectOption({ label: "Si (atom 1): p" });
     await page.getByRole("img", { name: /^Density of states, Si \(atom 1\): p: / }).waitFor();
-    for (const name of ["case.qtl", "case.int", "case.dos1", "case.dos1ev", "case.dos.json"]) assert.ok(files.includes(name), name);
+    for (const name of ["case.qtl_dos", "case.kgen_dos", "case.klist", "case.vector", "case.int", "case.dos1", "case.dos1ev", "case.dos.json"]) assert.ok(files.includes(name), name);
     // a calculation without a band structure answers that it has none
     const without = (await api("GET", "/jobs")).body.find((j) => (j.job.bands_options ?? null) === null);
     assert.equal((await api("GET", `/jobs/${without.job.id}/bands`)).status, 404);

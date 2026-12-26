@@ -17,6 +17,13 @@ three numbers only (the original then takes the first number of the third line a
 One difference is counted apart: the heading of the interstitial column. The original takes its three
 characters from memory that it sets only afterwards (docs/NUMERICAL_ALGORITHMS.md, D-30), here three NUL
 bytes; `wienx tetra` writes blanks.
+Last, `wienx dos CASE -numk 300` (one step, on a k-mesh of its own): the original then makes the same mesh
+(`x kgen`), its eigenvectors (`x lapw1`), `x lapw2 -qtl` and `x tetra` with the case.int that WienX wrote.
+case.klist and case.kgen must be the same byte for byte; case.qtl and the files of tetra are compared as
+numbers, because the eigenvectors of the two lapw1 differ in their last digits (DECISIONS D-017): how many are
+identical nevertheless is counted (but for the zero bytes of defect D-30), and the largest difference of a
+number is printed. The files of the mesh
+of the cycle must be as before.
 JOBS in the environment: cases at the same time (3).
 """
 import os, re, shutil, subprocess, sys
@@ -42,6 +49,13 @@ def versions(atoms, columns):
         "uneven": "t\n -0.3137 0.00173 9.000 0.0041\n  2    N   0.000\n    0    1   total\n    1    4   d\n",
         "three": "t\n -0.50 0.002 1.000\n  0.004\n  2    N   0.000\n    0    1   total\n    1    1   tot\n",
     }
+
+def numbers(text):
+    found = []
+    for word in text.split():
+        try: found.append(float(word))
+        except ValueError: pass
+    return found
 
 def case(source):
     c = os.path.basename(source.rstrip("/")); name = os.path.basename(os.path.dirname(os.path.dirname(source.rstrip("/")))) + "_" + c
@@ -100,18 +114,52 @@ def case(source):
             a, b = texts[0].splitlines(), texts[1].splitlines()
             bad.append(f"ISPLIT {split}: {c}.qtl{spin} differs in {sum(x != y for x, y in zip(a, b)) + abs(len(a) - len(b))} of {len(a)} lines")
             for tag, text in zip(("original", "wienx"), texts): open(f"{top}/split{split}_{c}.qtl{spin}.{tag}", "w").write(text)
+    # one step on a mesh of its own
+    open(f"{d}/{c}.struct", "w").write(struct)
+    kept = [f"{c}.klist", f"{c}.kgen"] + [f"{c}.{e}{spin}" for spin in spins for e in ("energy", "vector")]
+    before = {f: open(f"{d}/{f}", "rb").read() for f in kept}
+    code, out = sh(f"{new} dos {c} -numk 300", d)
+    dense = {"same": 0, "close": 0, "delta": 0.0}
+    if code: bad.append(f"wienx dos -numk: {out.strip()[-200:]}")
+    else:
+        if any(open(f"{d}/{f}", "rb").read() != b for f, b in before.items()): bad.append("wienx dos -numk: the files of the mesh of the cycle are not as before")
+        names = [(f"{c}.klist_dos", f"{c}.klist"), (f"{c}.kgen_dos", f"{c}.kgen")]
+        for spin in spins:
+            names += [(f"{c}.qtl{spin}_dos", f"{c}.qtl{spin}")] + [(f, f) for f in sorted(os.listdir(d)) if f.startswith(f"{c}.dos") and f.endswith(spin if spin else ("v", "1", "2", "3", "4", "5", "6", "7", "8", "9", "m")) and not f.endswith("json")]
+        mine = {a: open(f"{d}/{a}").read() for a, _ in names}
+        code, out = sh(f"printf '300\n0\n' | x kgen", d)
+        for spin in spins:
+            s = f"-{spin}" if spin else ""
+            code, out = sh(f"x lapw1 {complex_} {s}", d)
+        for spin in spins:
+            s = f"-{spin}" if spin else ""
+            code, out = sh(f"x lapw2 -qtl {complex_} {s} && x tetra {s}", d)
+            if "LEGAL END TETRA" not in out: bad.append(f"dense mesh{s}: the original: {out.strip()[-120:]}")
+        for a, b in names:
+            theirs = open(f"{d}/{b}").read().replace("\0", " ") if os.path.exists(f"{d}/{b}") else ""
+            if mine[a] == theirs: dense["same"] += 1; continue
+            if "klist" in a or "kgen" in a: bad.append(f"dense mesh: {a} differs"); continue
+            x, y = numbers(mine[a]), numbers(theirs)
+            if len(x) != len(y) or not x: bad.append(f"dense mesh: {a} has other numbers than {b} of the original"); continue
+            delta = max(abs(p - q) for p, q in zip(x, y)); dense["delta"] = max(dense["delta"], delta); dense["close"] += 1
+            # a partial charge has five decimals, a density of states is in states/Ry
+            if delta > (2e-5 if "qtl" in a else 2e-2): bad.append(f"dense mesh: {a} differs by {delta:.1e}"); open(f"{top}/{a}.wienx", "w").write(mine[a])
     if not bad: shutil.rmtree(top)
-    return name, bad, same, defect
+    return name, bad, same, defect, dense
 
 def main():
-    os.makedirs(work, exist_ok=True); total = failed = defects = 0
+    os.makedirs(work, exist_ok=True); total = failed = defects = 0; mesh = {"same": 0, "close": 0, "delta": 0.0}
     with ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as pool:
-        for name, bad, same, defect in pool.map(case, [os.path.abspath(a) for a in sys.argv[2:]]):
-            print(f"{name:<24} {'ok' if not bad else 'DIFFERENT'}  {same} files identical, {defect} but for the heading of defect D-30", flush=True)
+        for name, bad, same, defect, dense in pool.map(case, [os.path.abspath(a) for a in sys.argv[2:]]):
+            print(f"{name:<24} {'ok' if not bad else 'DIFFERENT'}  {same} files identical, {defect} but for the heading of defect D-30; "
+                  f"own mesh: {dense['same']} identical, {dense['close']} within {dense['delta']:.1e}", flush=True)
+            mesh["same"] += dense["same"]; mesh["close"] += dense["close"]; mesh["delta"] = max(mesh["delta"], dense["delta"])
             for b in bad: print("    " + b)
             total += same; failed += bool(bad); defects += defect
     print(f"\n{len(sys.argv) - 2} cases, {failed} with differences; {total} files identical to those of the original,\n"
-          f"{defects} more but for three bytes of the heading of the interstitial column (defect D-30 of the original)")
+          f"{defects} more but for three bytes of the heading of the interstitial column (defect D-30 of the original);\n"
+          f"wienx dos -numk 300 against the original's chain on the same mesh: {mesh['same']} files identical, {mesh['close']} more equal as numbers "
+          f"(largest difference {mesh['delta']:.1e})")
     sys.exit(1 if failed else 0)
 
 if __name__ == "__main__":

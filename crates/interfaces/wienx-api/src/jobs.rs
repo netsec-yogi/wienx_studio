@@ -86,6 +86,10 @@ pub struct CalculationSettings {
     /// total and the total, s, p and d parts of every atom, from the k-mesh of the cycle.
     #[serde(default)]
     pub density_of_states: bool,
+    /// k-points in the whole Brillouin zone of a mesh for the densities of states alone (`wienx dos -numk`),
+    /// 1 to 1000000; without it the mesh of the cycle. Only with `density_of_states`.
+    #[serde(default)]
+    pub dos_kpoints: Option<u64>,
 }
 
 /// Body of `POST /jobs`.
@@ -239,6 +243,25 @@ pub fn band_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec
     Ok(Some(options))
 }
 
+/// The options of `wienx dos` if the settings ask for densities of states.
+///
+/// # Errors
+/// A message if a mesh is given without them, or its number of k-points is out of range.
+pub fn dos_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
+    let Some(s) = settings else { return Ok(None) };
+    match (s.density_of_states, s.dos_kpoints) {
+        (false, None) => Ok(None),
+        (false, Some(_)) => {
+            Err("k-points for the densities of states were given, but no densities of states are asked for".into())
+        }
+        (true, None) => Ok(Some(Vec::new())),
+        (true, Some(n @ 1..=1_000_000)) => Ok(Some(vec!["-numk".into(), n.to_string()])),
+        (true, Some(n)) => Err(format!(
+            "the mesh for the densities of states has between 1 and 1000000 k-points, got {n}"
+        )),
+    }
+}
+
 /// Whether the symmetry is looked for first: as asked, else for the structure of a project only.
 pub fn finds_symmetry(new: &NewCalculation) -> bool {
     let asked = new.settings.as_ref().and_then(|s| s.find_symmetry);
@@ -259,11 +282,7 @@ pub fn request(
 ) -> Result<Request, String> {
     let (init_options, scf_options) = options(new.settings.as_ref())?;
     let bands_options = band_options(new.settings.as_ref())?;
-    let dos_options = new
-        .settings
-        .as_ref()
-        .is_some_and(|s| s.density_of_states)
-        .then(Vec::new);
+    let dos_options = dos_options(new.settings.as_ref())?;
     let symmetry_tolerance = match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
         None => None,
         Some(_) if !finds_symmetry(&new) => {
@@ -370,6 +389,23 @@ mod tests {
         assert_eq!(asked.bands_options, None);
         let plain = request(new(json!({ "kpoints": 100 })), "s".into(), false, None).unwrap();
         assert_eq!(plain.dos_options, None);
+        // on a mesh of their own
+        let dense = request(
+            new(json!({ "density_of_states": true, "dos_kpoints": 5000 })),
+            "s".into(),
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(dense.dos_options, Some(vec!["-numk".to_string(), "5000".into()]));
+        assert!(request(new(json!({ "dos_kpoints": 5000 })), "s".into(), false, None).is_err());
+        assert!(request(
+            new(json!({ "density_of_states": true, "dos_kpoints": 0 })),
+            "s".into(),
+            false,
+            None
+        )
+        .is_err());
     }
 
     #[test]

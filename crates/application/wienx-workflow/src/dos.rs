@@ -1,6 +1,7 @@
 //! The densities of states of a converged calculation in one step: the partial charges of every state
 //! (`lapw2 -qtl`) and `tetra` for every spin, with a `case.int` that asks for the total and for the s, p and d
-//! parts of every atom.
+//! parts of every atom. With `-numk` on a k-mesh of its own, denser than the one of the cycle, whose files are
+//! left as they are.
 
 use crate::programs::{self, read, write, Flags};
 use serde_json::{json, Value};
@@ -10,6 +11,8 @@ use wienx_electronic_structure::valence::output::columns;
 
 /// Rydberg in eV as `tetra` has it.
 const RYDBERG_EV: f64 = 13.605698;
+/// What `lapw1` and `lapw2 -qtl` write for a k-mesh, for every spin.
+const MESH_FILES: [&str; 6] = ["energy", "vector", "output1", "scf1", "nsh", "qtl"];
 /// Most densities of one run of `tetra`.
 const MOST: usize = 51;
 
@@ -25,6 +28,9 @@ struct Asked {
     step: f64,
     smoothing: f64,
     keep_int: bool,
+    /// k-points in the whole zone of a mesh for the densities of states alone, and whether it is shifted.
+    dense: Option<u64>,
+    shift: bool,
 }
 
 fn asked(options: &[&str]) -> Result<Asked> {
@@ -34,7 +40,19 @@ fn asked(options: &[&str]) -> Result<Asked> {
     let step: f64 = flags.value("-step")?.unwrap_or(0.027);
     let smoothing: f64 = flags.value("-smooth")?.unwrap_or(0.04);
     let keep_int = flags.switch("-int");
+    let dense: Option<u64> = flags.value("-numk")?;
+    let shift = flags.switch("-shift");
     flags.finish()?;
+    if dense.is_some_and(|n| !(1..=10_000_000).contains(&n)) {
+        return Err(Error::Invalid(
+            "-numk: between 1 and 10000000 k-points in the whole zone".into(),
+        ));
+    }
+    if shift && dense.is_none() {
+        return Err(Error::Invalid(
+            "-shift belongs to -numk, the mesh for the densities of states".into(),
+        ));
+    }
     if low.is_nan() || high.is_nan() || low >= high {
         return Err(Error::Invalid(
             "-emin must be below -emax (eV relative to the Fermi energy)".into(),
@@ -53,6 +71,8 @@ fn asked(options: &[&str]) -> Result<Asked> {
         step,
         smoothing,
         keep_int,
+        dense,
+        shift,
     })
 }
 
@@ -139,11 +159,19 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
         step,
         smoothing,
         keep_int,
+        dense,
+        shift,
     } = asked(options)?;
     let spin_polarized = filled(case, "vspup") && filled(case, "vspdn");
     let spins: &[&str] = if spin_polarized { &["up", "dn"] } else { &[""] };
     for spin in spins {
-        for extension in ["vsp", "vector", "energy"] {
+        // on a mesh of its own the eigenvectors are computed here
+        let needed: &[&str] = if dense.is_some() {
+            &["vsp"]
+        } else {
+            &["vsp", "vector", "energy"]
+        };
+        for extension in needed {
             if !filled(case, &format!("{extension}{spin}")) {
                 return Err(Error::Invalid(format!(
                     "{case}.{extension}{spin} is not there: the densities of states need the potential and the \
@@ -155,41 +183,90 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
     let structure = crate::load(&format!("{case}.struct"))?;
     let wanted = wanted(&structure)?;
     let complex = Path::new(&format!("{case}.in1c")).exists();
-    let mut drawn: Vec<Value> = Vec::new();
-    let mut level = 0.0;
-    for (i, spin) in spins.iter().enumerate() {
-        let mut options = vec!["-qtl"];
+    let of = |first: Option<&str>, spin: &str| {
+        let mut options: Vec<String> = first.into_iter().map(String::from).collect();
         if complex {
-            options.push("-c");
+            options.push("-c".into());
         }
-        let of_spin = format!("-{spin}");
         if !spin.is_empty() {
-            options.push(&of_spin);
+            options.push(format!("-{spin}"));
         }
-        programs::lapw2(case, &options)?;
-        if i == 0 {
-            // the Fermi energy as tetra will read it from the file of the partial charges
-            let qtl = read(case, &format!("qtl{spin}"))?;
-            level = qtl
-                .lines()
-                .nth(2)
-                .and_then(|l| l.get(56..66))
-                .and_then(|t| t.trim().parse::<f64>().ok())
-                .ok_or_else(|| Error::Invalid(format!("{case}.qtl{spin} holds no Fermi energy")))?;
-            if keep_int {
-                if !filled(case, "int") {
-                    return Err(Error::Invalid(format!("-int: {case}.int is not there")));
-                }
-            } else {
-                let mesh = (level + low / RYDBERG_EV, step / RYDBERG_EV, level + high / RYDBERG_EV);
-                write(
-                    case,
-                    "int",
-                    &int(structure.title.trim(), mesh, smoothing / RYDBERG_EV, &wanted),
-                )?;
+        options
+    };
+    let run = |program: fn(&str, &[&str]) -> Result<bool>, options: Vec<String>| {
+        program(case, &options.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    // a mesh of its own: the files of the mesh of the cycle are set aside and brought back at the end, also
+    // after an error; what the densities of states are made from gets names that end in _dos
+    let mesh = dense.map(|_| "dos");
+    let aside = match dense {
+        None => None,
+        Some(points) => {
+            let mut names: Vec<String> = ["klist", "kgen", "outputkgen"]
+                .iter()
+                .map(|e| format!("{case}.{e}"))
+                .collect();
+            for spin in spins {
+                names.extend(MESH_FILES.iter().map(|e| format!("{case}.{e}{spin}")));
+            }
+            let aside = crate::bands::Aside::files(&names)?;
+            let points = points.to_string();
+            let mut options = vec!["-n", points.as_str()];
+            if shift {
+                options.push("-shift");
+            }
+            programs::kgen(case, &options)?;
+            for spin in spins {
+                run(programs::lapw1, of(None, spin))?;
+            }
+            Some(aside)
+        }
+    };
+    for spin in spins {
+        run(programs::lapw2, of(Some("-qtl"), spin))?;
+        if dense.is_some() {
+            std::fs::rename(format!("{case}.qtl{spin}"), format!("{case}.qtl{spin}_dos"))?;
+        }
+    }
+    let k_points = read(case, "klist")?
+        .lines()
+        .take_while(|l| !l.starts_with("END"))
+        .count();
+    if dense.is_some() {
+        for extension in ["klist", "kgen"] {
+            std::fs::rename(format!("{case}.{extension}"), format!("{case}.{extension}_dos"))?;
+        }
+        let _ = std::fs::remove_file(format!("{case}.outputkgen"));
+        for spin in spins {
+            for extension in MESH_FILES.iter().filter(|e| **e != "qtl") {
+                let _ = std::fs::remove_file(format!("{case}.{extension}{spin}"));
             }
         }
-        let found = programs::tetra_of(case, spin)?;
+    }
+    drop(aside);
+    let of_mesh = mesh.map(|name| format!("_{name}")).unwrap_or_default();
+    // the Fermi energy as tetra will read it from the file of the partial charges
+    let level = read(case, &format!("qtl{}{of_mesh}", spins[0]))?
+        .lines()
+        .nth(2)
+        .and_then(|l| l.get(56..66))
+        .and_then(|t| t.trim().parse::<f64>().ok())
+        .ok_or_else(|| Error::Invalid(format!("{case}.qtl{}{of_mesh} holds no Fermi energy", spins[0])))?;
+    if keep_int {
+        if !filled(case, "int") {
+            return Err(Error::Invalid(format!("-int: {case}.int is not there")));
+        }
+    } else {
+        let mesh = (level + low / RYDBERG_EV, step / RYDBERG_EV, level + high / RYDBERG_EV);
+        write(
+            case,
+            "int",
+            &int(structure.title.trim(), mesh, smoothing / RYDBERG_EV, &wanted),
+        )?;
+    }
+    let mut drawn: Vec<Value> = Vec::new();
+    for spin in spins {
+        let found = programs::tetra_of(case, spin, mesh)?;
         let fermi = f64::from(found.fermi);
         let round = |x: f64| (x * 1.0e5).round() / 1.0e5;
         let columns: Vec<Value> = found
@@ -219,6 +296,8 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
         "unit": "eV",
         "density_unit": if spin_polarized { "states/eV per spin" } else { "states/eV" },
         "fermi_energy_ry": level,
+        "k_points": k_points,
+        "own_mesh": dense.is_some(),
         "spins": drawn,
     });
     write(case, "dos.json", &format!("{all}\n"))?;

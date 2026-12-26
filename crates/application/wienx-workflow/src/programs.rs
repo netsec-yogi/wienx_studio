@@ -864,9 +864,12 @@ pub(crate) fn spaghetti_of(case: &str, spin: &str) -> Result<wienx_electronic_st
 
 /// `tetra`: densities of states from the partial charges of `lapw2 -qtl`, as `CASE.int` asks for them.
 /// Writes `CASE.dos1`, `CASE.dos1ev` (further `dos2`, ... for more than seven columns) and `CASE.dossum`,
-/// `CASE.dossumev`; with `-up` or `-dn` from `CASE.qtlup` into `CASE.dos1up` and so on.
+/// `CASE.dossumev`; with `-up` or `-dn` from `CASE.qtlup` into `CASE.dos1up` and so on. With `-mesh NAME` the
+/// k-points are those of another mesh, whose files are named `CASE.kgen_NAME`, `CASE.klist_NAME` and
+/// `CASE.qtl_NAME` (`wienx dos -numk` leaves them with the name `dos`).
 pub fn tetra(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
+    let mesh: Option<String> = flags.value("-mesh")?;
     let spin = match (flags.switch("-up"), flags.switch("-dn")) {
         (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
         (true, false) => "up",
@@ -874,16 +877,21 @@ pub fn tetra(case: &str, options: &[&str]) -> Result<bool> {
         (false, false) => "",
     };
     flags.finish()?;
-    tetra_of(case, spin).map(|_| true)
+    tetra_of(case, spin, mesh.as_deref()).map(|_| true)
 }
 
 /// The densities of states of one spin (`"up"`, `"dn"` or `""`): writes the files and returns what they hold.
-pub(crate) fn tetra_of(case: &str, spin: &str) -> Result<wienx_electronic_structure::dos::Densities> {
-    let klist = std::fs::read_to_string(format!("{case}.klist")).ok();
+pub(crate) fn tetra_of(
+    case: &str,
+    spin: &str,
+    mesh: Option<&str>,
+) -> Result<wienx_electronic_structure::dos::Densities> {
+    let of_mesh = mesh.map(|name| format!("_{name}")).unwrap_or_default();
+    let klist = std::fs::read_to_string(format!("{case}.klist{of_mesh}")).ok();
     let result = wienx_electronic_structure::dos::tetra(
         &read(case, "int")?,
-        &read(case, "kgen")?,
-        &read(case, &format!("qtl{spin}"))?,
+        &read(case, &format!("kgen{of_mesh}"))?,
+        &read(case, &format!("qtl{spin}{of_mesh}"))?,
         klist.as_deref(),
     )?;
     for (name, text) in &result.files {

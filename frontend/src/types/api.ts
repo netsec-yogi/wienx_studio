@@ -397,6 +397,8 @@ export interface CalculationSettings {
   band_weight_part?: "total" | "s" | "p" | "d" | "f";
   /** After a cycle that converged also the densities of states: the total and the parts of every atom. */
   density_of_states?: boolean;
+  /** k-points in the whole zone of a mesh for the densities of states alone; absent: the mesh of the cycle. */
+  dos_kpoints?: number;
 }
 
 /** One density of states on the energies of its spin. */
@@ -418,6 +420,9 @@ export interface DensityOfStates {
   unit: "eV";
   density_unit: string;
   fermi_energy_ry: number;
+  /** Inequivalent k-points of the mesh, and whether it was made for the densities of states alone. Absent in files of older versions. */
+  k_points?: number;
+  own_mesh?: boolean;
   spins: { spin: "up" | "dn" | null; /** eV relative to the Fermi energy. */ energies: number[]; columns: DensityColumn[] }[];
 }
 

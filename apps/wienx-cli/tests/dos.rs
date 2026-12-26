@@ -100,6 +100,38 @@ fn silicon_as_lapw2_qtl_and_tetra() {
     let gap = energies.iter().position(|e| *e > 0.3).unwrap();
     assert!(density[gap] < 1e-3, "density {} in the gap", density[gap]);
 
+    assert_eq!(
+        (plot["k_points"].as_u64(), plot["own_mesh"].as_bool()),
+        (Some(10), Some(false))
+    );
+
+    // on a mesh of its own: kgen and lapw1 once more; the files of the mesh of the cycle stay as they are
+    let kept = ["klist", "kgen", "energy", "vector", "qtl"];
+    let before: Vec<Vec<u8>> = kept
+        .iter()
+        .map(|name| std::fs::read(work.join(format!("si.{name}"))).unwrap())
+        .collect();
+    ok(&["dos", "si", "-numk", "400", "-emin", "-13", "-emax", "6"]);
+    for (name, bytes) in kept.iter().zip(&before) {
+        assert!(
+            std::fs::read(work.join(format!("si.{name}"))).unwrap() == *bytes,
+            "si.{name} of the mesh of the cycle was changed"
+        );
+    }
+    for name in ["klist_dos", "kgen_dos", "qtl_dos"] {
+        assert!(work.join(format!("si.{name}")).exists(), "si.{name} is missing");
+    }
+    assert!(!work.join("si.klist.of_the_mesh").exists());
+    let dense: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(work.join("si.dos.json")).unwrap()).unwrap();
+    assert_eq!(dense["own_mesh"], true);
+    assert!(dense["k_points"].as_u64().unwrap() > 10);
+    // the single step on that mesh gives the same files again
+    let first = std::fs::read(work.join("si.dos1")).unwrap();
+    std::fs::remove_file(work.join("si.dos1")).unwrap();
+    ok(&["tetra", "si", "-mesh", "dos"]);
+    assert!(std::fs::read(work.join("si.dos1")).unwrap() == first);
+
     // a file of one's own is kept, and what cannot be done is said
     ok(&["dos", "si", "-int"]);
     let (success, errors) = wienx(&["dos", "si", "-emin", "3", "-emax", "1"]);

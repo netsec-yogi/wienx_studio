@@ -107,10 +107,13 @@ const USAGE: &str = "usage:
                                     CASE.qtl of lapw2 -band (fat bands)
                                     not available: the charges of CASE.qtlmstar (a negative atom),
                                     irreducible representations, the PostScript drawing, CASE.outputsp
-  wienx tetra CASE [-up|-dn]        densities of states: reads CASE.int (energy mesh, method, the columns
+  wienx tetra CASE [-up|-dn] [-mesh NAME]
+                                    densities of states: reads CASE.int (energy mesh, method, the columns
                                     wanted, sums), CASE.kgen and CASE.qtl of lapw2 -qtl (CASE.klist for the
                                     weights if a line shape is used); writes CASE.dos1, CASE.dos1ev (seven
                                     columns a file, then dos2, ...), CASE.dossum, CASE.dossumev
+                                    -mesh NAME: CASE.kgen_NAME, CASE.klist_NAME and CASE.qtl_NAME instead
+                                    (wienx dos -numk leaves them with the name dos)
                                     not available: CASE.outputt, -enefile, -rxes, cross terms (xdos)
   wienx kpath CASE [-points N] [-corners 'NAME x y z, NAME x y z | NAME x y z, ...']
                                     writes CASE.klist_band: about N k-points (100) on a path through the
@@ -136,7 +139,7 @@ const USAGE: &str = "usage:
                                     PX or DZ2), -size: the factor of spaghetti for the size of a point (0.2)
                                     CASE.energy, CASE.vector and the other files of lapw1 for the k-mesh
                                     are set aside and brought back: the cycle can continue afterwards
-  wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int]
+  wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int] [-numk N [-shift]]
                                     the densities of states of a converged calculation in one step: for each
                                     spin lapw2 -qtl and tetra, with a CASE.int for the total and the total, s,
                                     p and d parts of every atom (only the totals of the atoms if there are
@@ -145,8 +148,10 @@ const USAGE: &str = "usage:
                                     -smooth eV (0.04); -int keeps CASE.int
                                     writes CASE.qtl, CASE.dos1, CASE.dos1ev, ... (spin-polarized: with up
                                     and dn) and CASE.dos.json (energies and densities for a plot)
-                                    uses the eigenvectors of the k-mesh of the cycle: for smooth curves
-                                    converge the calculation with a dense mesh
+                                    uses the eigenvectors of the k-mesh of the cycle, or with -numk N a
+                                    mesh of its own of N k-points in the whole zone (kgen, -shift: shifted;
+                                    lapw1 on it): its files are CASE.klist_dos, CASE.kgen_dos, CASE.qtl_dos,
+                                    those of the mesh of the cycle stay as they are
   wienx lapw2 CASE [-c] [-fermi] [-qtl] [-band] [-up|-dn]
                                     Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
                                     function (TEMP, TEMPS), and the valence density (TOT); -fermi or FERMI in

@@ -81,8 +81,9 @@ function Plot({ dos }: { dos: DensityOfStates }) {
         </div>
         <figcaption className="chart__caption">
           <span className="muted">
-            {label}, in {dos.density_unit}, against the energy in eV relative to the Fermi energy ({dos.fermi_energy_ry} Ry, thin line). Tetrahedron method on the k-mesh of the
-            cycle, smoothed as the engine was asked to{both ? "; spin down is drawn downwards" : ""}. The parts of an atom are the charge inside one of its spheres; states
+            {label}, in {dos.density_unit}, against the energy in eV relative to the Fermi energy ({dos.fermi_energy_ry} Ry, thin line). Tetrahedron method on{" "}
+            {dos.k_points === undefined ? "the k-mesh of the cycle" : `${dos.k_points} inequivalent k-points (${dos.own_mesh === true ? "a mesh for the densities of states alone" : "the mesh of the cycle"})`}
+            , smoothed as the engine was asked to{both ? "; spin down is drawn downwards" : ""}. The parts of an atom are the charge inside one of its spheres; states
             between the spheres belong to the total only.
           </span>
           {both && (

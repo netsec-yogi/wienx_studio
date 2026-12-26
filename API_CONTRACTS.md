@@ -189,6 +189,9 @@ CalculationSettings   all optional; unknown entries are refused
   density_of_states: bool          after a cycle that converged also the densities of states (wienx dos: lapw2
                                    -qtl and tetra for each spin): the total and the total, s, p and d parts of
                                    every atom, from the k-mesh of the cycle; default false
+  dos_kpoints: int                 only with density_of_states: k-points in the whole Brillouin zone (1 to
+                                   1000000) of a mesh for the densities of states alone (kgen and lapw1 once
+                                   more; the files of the mesh of the cycle stay); default: the mesh of the cycle
   band_path: string                only with band_structure: the corners of the path, "NAME x y z" separated
                                    by commas, "|" where the path jumps; coordinates as in case.klist, as
                                    fractions (1/3) or decimals. Default: the usual path of the lattice (cubic
@@ -290,6 +293,8 @@ Not available yet: pause, priorities, results beyond the files of the calculatio
 unit: "eV"                         energies relative to the Fermi energy
 density_unit: string               "states/eV", or "states/eV per spin" for a spin-polarized calculation
 fermi_energy_ry: number            the Fermi energy of case.qtl (five decimals)
+k_points: int                      inequivalent k-points of the mesh
+own_mesh: bool                     whether the mesh was made for the densities of states alone (dos_kpoints)
 spins: [{
   spin: "up" | "dn" | null         null without spin polarization
   energies: [number]               the mesh; it ends at the bottom of the highest band computed, as tetra cuts it

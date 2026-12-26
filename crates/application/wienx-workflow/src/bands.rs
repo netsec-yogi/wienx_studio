@@ -142,25 +142,36 @@ fn insp(fermi: &str, low: f64, high: f64, weight: Option<(&Weight, usize)>) -> S
 }
 
 /// Sets the files of the k-mesh aside and brings them back when it is dropped, also after an error.
-struct Aside {
+pub(crate) struct Aside {
     pairs: Vec<(String, String)>,
 }
 
 impl Aside {
-    fn new(case: &str, spins: &[&str], charges: bool) -> Result<Self> {
+    /// Sets these files aside, as far as they exist.
+    pub(crate) fn files(names: &[String]) -> Result<Self> {
         let mut pairs = Vec::new();
-        for spin in spins {
-            for extension in OF_THE_MESH.into_iter().chain(charges.then_some(CHARGES)) {
-                let file = format!("{case}.{extension}{spin}");
-                if Path::new(&file).exists() {
-                    let kept = format!("{file}.of_the_mesh");
-                    std::fs::rename(&file, &kept)
-                        .map_err(|e| Error::Invalid(format!("{file}: cannot be set aside: {e}")))?;
-                    pairs.push((file, kept));
-                }
+        for file in names {
+            if Path::new(file).exists() {
+                let kept = format!("{file}.of_the_mesh");
+                std::fs::rename(file, &kept)
+                    .map_err(|e| Error::Invalid(format!("{file}: cannot be set aside: {e}")))?;
+                pairs.push((file.clone(), kept));
             }
         }
         Ok(Self { pairs })
+    }
+
+    fn new(case: &str, spins: &[&str], charges: bool) -> Result<Self> {
+        let names: Vec<String> = spins
+            .iter()
+            .flat_map(|spin| {
+                OF_THE_MESH
+                    .into_iter()
+                    .chain(charges.then_some(CHARGES))
+                    .map(move |extension| format!("{case}.{extension}{spin}"))
+            })
+            .collect();
+        Self::files(&names)
     }
 }
 

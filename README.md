@@ -76,7 +76,8 @@ wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEs
 # single steps: wienx kpath CASE, wienx lapw1 CASE -band, wienx spaghetti CASE [-up|-dn]
 # weighted by a partial charge ("fat bands"): wienx bands CASE -atom 1 -part p (also runs wienx lapw2 CASE -band)
 # densities of states of a converged calculation: wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int]
-# (case.int, lapw2 -qtl, tetra; writes CASE.qtl, CASE.dos1, CASE.dos1ev, ..., CASE.dos.json);
+# (case.int, lapw2 -qtl, tetra; writes CASE.qtl, CASE.dos1, CASE.dos1ev, ..., CASE.dos.json;
+# -numk N: on a k-mesh of its own, the files of the mesh of the cycle stay as they are);
 # single steps: wienx lapw2 CASE -qtl [-up|-dn], wienx tetra CASE [-up|-dn]
 wienx coulomb CASE                                     # only the Coulomb part of lapw0: writes CASE.vcoul
 wienx lapw1 CASE [-c] [-nohns]                         # x lapw1 [-c] without spin polarization: energy, vector, scf1, nsh

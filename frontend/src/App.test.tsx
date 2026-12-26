@@ -202,13 +202,15 @@ describe("calculations", () => {
     fireEvent.change(within(dialog).getByLabelText("Path of the bands"), { target: { value: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0" } });
     fireEvent.change(within(dialog).getByLabelText("Atom that weights the bands"), { target: { value: "2" } });
     fireEvent.change(within(dialog).getByLabelText("Part of its charge"), { target: { value: "d" } });
+    fireEvent.change(within(dialog).getByLabelText("Densities of states"), { target: { value: "yes" } });
+    fireEvent.change(within(dialog).getByLabelText("k-points for the densities of states"), { target: { value: "800" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
       project_id: "p1",
       name: "si",
       struct_file: "struct text\n",
-      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud", band_structure: true, band_path: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0", band_weight_atom: 2, band_weight_part: "d" },
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud", band_structure: true, band_path: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0", band_weight_atom: 2, band_weight_part: "d", density_of_states: true, dos_kpoints: 800 },
     });
 
     // The page of the new job says what the engine is doing and invents no numbers.
@@ -436,6 +438,8 @@ describe("calculations", () => {
       unit: "eV",
       density_unit: "states/eV per spin",
       fermi_energy_ry: 0.29928,
+      k_points: 84,
+      own_mesh: true,
       spins: [
         { spin: "up", energies: [-2, -1, 0, 1, 2], columns: [column(0, "total", 1, [0, 2, 4, 1, 0]), column(1, "total", 2, [0, 1, 2, 0.5, 0]), column(1, "s", 1, [0, 0.5, 0.25, 0, 0])] },
         { spin: "dn", energies: [-2, -1, 0, 1, 2], columns: [column(0, "total", 1, [0, 1, 2, 3, 0]), column(1, "total", 2, [0, 0.5, 1, 1.5, 0]), column(1, "s", 1, [0, 0.1, 0.2, 0, 0])] },
@@ -460,6 +464,7 @@ describe("calculations", () => {
     const part = await screen.findByRole("img", { name: "Density of states, Fe (atom 1): s: 5 energies from -2 to 2 eV" });
     expect(part.querySelectorAll("path")[0]?.getAttribute("d")).toBe("M0.0,170.0L150.0,8.1L300.0,89.0L450.0,170.0L600.0,170.0");
     expect(screen.getByText(/in states\/eV per spin, against the energy in eV relative to the Fermi energy \(0\.29928 Ry/)).toBeTruthy();
+    expect(screen.getByText(/Tetrahedron method on 84 inequivalent k-points \(a mesh for the densities of states alone\)/)).toBeTruthy();
 
     // a calculation for which none were asked has no such tab
     cleanup();
