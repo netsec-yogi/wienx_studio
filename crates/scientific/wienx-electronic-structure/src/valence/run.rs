@@ -59,6 +59,76 @@ pub struct Output {
     pub derivative_share: f64,
 }
 
+/// The charges of every state in the spheres, split by angular momentum (mode `QTL` of the original): the
+/// contents of `case.qtl`, from which `tetra` takes the partial densities of states. `spin_polarized` is what
+/// the original learns from the name of the potential (`case.vspup` or `case.vspdn`).
+///
+/// # Errors
+/// If a file cannot be read, the files do not fit together, or `case.in2` asks for something that is not
+/// available.
+pub fn partial_charges(
+    structure: &Structure,
+    input: &Input,
+    files: &Files<'_>,
+    spin_polarized: bool,
+) -> Result<String> {
+    let system = System::new(structure)?;
+    let atoms = system.atoms.len();
+    let points: Vec<usize> = system.atoms.iter().map(|a| a.points).collect();
+    let band_list = bands::read(files.energy, atoms)?;
+    let tetrahedra = tetrahedron::read(files.kgen, band_list.points())?;
+    let other = match files.energy_other {
+        Some(text) => Some(bands::read(text, atoms)?),
+        None => None,
+    };
+    let occupation = fermi::occupation_of_spin(input, &band_list, other.as_ref(), &tetrahedra)?;
+    let basis = Basis::new(&lapw::input::read(files.in1, atoms)?)?;
+    let (_, vsp) = read_spherical(files.vsp, &points)?;
+    let geometry = Geometry::new(structure, &system)?;
+    let spheres = density::spheres(
+        structure,
+        &system,
+        &geometry,
+        &basis,
+        input,
+        &occupation,
+        files.vector,
+        files.complex,
+        &vsp,
+        files.threads,
+        true,
+    )?;
+    // the smallest and the largest matrix of the k-points, of both spins as the Fermi part reads both
+    let sizes = |text: &str| -> Vec<usize> {
+        text.lines()
+            .skip(2 * atoms)
+            .filter(|l| l.len() > 78)
+            .filter_map(|l| l.get(67..73).and_then(|t| t.trim().parse().ok()))
+            .collect()
+    };
+    let mut all = sizes(files.energy);
+    if let Some(text) = files.energy_other {
+        all.extend(sizes(text));
+    }
+    let matrix = (
+        all.iter().copied().min().unwrap_or(0),
+        all.iter().copied().max().unwrap_or(0),
+    );
+    let multiplicities: Vec<usize> = structure.sites.iter().map(|s| s.positions.len()).collect();
+    let splits: Vec<i32> = structure.sites.iter().map(|s| s.isplit).collect();
+    let states: Vec<&Vec<Vec<Vec<f32>>>> = spheres.charges.iter().filter_map(|c| c.states.as_ref()).collect();
+    output::partial_charges(
+        &structure.title,
+        structure.lengths,
+        occupation.fermi,
+        matrix,
+        spin_polarized,
+        &multiplicities,
+        &splits,
+        &states,
+    )
+}
+
 /// The valence density of mode `TOT`.
 ///
 /// # Errors
@@ -101,6 +171,7 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         files.complex,
         &vsp,
         files.threads,
+        false,
     )?;
 
     let mut scf = occupation.scf.clone();

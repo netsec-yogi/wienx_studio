@@ -287,6 +287,8 @@ export interface Job {
   init_options: string[];
   /** Options of the band structure that follows the cycle; null if none was asked for. Absent in jobs of older versions. */
   bands_options?: string[] | null;
+  /** Options of the densities of states that follow the cycle; null if none were asked for. Absent in jobs of older versions. */
+  dos_options?: string[] | null;
   scf_options: string[];
   set_radii: boolean;
   find_symmetry: boolean;
@@ -324,7 +326,7 @@ export interface JobSummary {
   can_continue: boolean;
   /** What the engine expects the cycle to hold at most, estimated after the initialisation; null before. */
   estimated_memory_bytes: number | null;
-  stage: "init" | "scf" | "bands" | null;
+  stage: "init" | "scf" | "bands" | "dos" | null;
   /** Program of the cycle that runs now. */
   program: string | null;
   /** Iteration that began last. */
@@ -389,6 +391,30 @@ export interface CalculationSettings {
   band_path?: string;
   /** About how many k-points the path has, 10 to 2000. */
   band_points?: number;
+  /** After a cycle that converged also the densities of states: the total and the parts of every atom. */
+  density_of_states?: boolean;
+}
+
+/** One density of states on the energies of its spin. */
+export interface DensityColumn {
+  /** The heading of the column in case.dos1. */
+  heading: string;
+  /** 0: all states; else the number of the inequivalent atom. Null if the engine read a case.int of the user. */
+  atom: number | null;
+  name: string | null;
+  part: "total" | "s" | "p" | "d" | null;
+  /** How many equivalent atoms the column counts: all of them for the total of an atom, one for its parts. */
+  atoms_counted: number | null;
+  /** States per eV (per spin in a spin-polarized calculation) at every energy. */
+  density: number[];
+}
+
+/** The densities of states of a calculation, as the engine wrote them. */
+export interface DensityOfStates {
+  unit: "eV";
+  density_unit: string;
+  fermi_energy_ry: number;
+  spins: { spin: "up" | "dn" | null; /** eV relative to the Fermi energy. */ energies: number[]; columns: DensityColumn[] }[];
 }
 
 /** The bands of one spin along the path, as the engine wrote them. */

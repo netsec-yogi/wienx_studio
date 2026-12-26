@@ -76,13 +76,14 @@ fn gap(case: &str) -> Option<String> {
 }
 
 /// `wienx calculate CASE [-events FILE] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
-/// [-bands OPTIONS...]`: with `-sgroup`
+/// [-bands OPTIONS...] [-dos OPTIONS...]`: with `-sgroup`
 /// first the struct file that `wienx sgroup` writes (conventional cell, equivalent atoms), with `-setrmt` the
 /// sphere radii as `wienx setrmt` chooses them (the file given is kept as `CASE.struct_given`), then
 /// `wienx init` with its options, then `wienx scf` with its options, in the current directory.
 ///
 /// With `-bands` the band structure follows a cycle that converged, as `wienx bands` with these options
-/// makes it; whether its path can be made is tested right after the initialisation.
+/// makes it; whether its path can be made is tested right after the initialisation. With `-dos` the densities
+/// of states follow, as `wienx dos` with these options makes them.
 ///
 /// With `-continue` a calculation that was ended before its time goes on, as a user of WIEN2k continues by
 /// starting `run_lapw` again: if the initialisation had finished (the file `.initialised` says so) it is not
@@ -96,6 +97,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut exact: Option<&str> = None;
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     let mut for_bands: Option<Vec<&str>> = None;
+    let mut for_dos: Option<Vec<&str>> = None;
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -126,7 +128,12 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             (other, 0) => return Err(Error::Invalid(format!("unknown option {other} of calculate"))),
             (other, 1) => for_init.push(other),
             (other, 2) => for_scf.push(other),
-            (other, _) => for_bands.get_or_insert_with(Vec::new).push(other),
+            ("-dos", 0..=3) => {
+                target = 4;
+                for_dos = Some(Vec::new());
+            }
+            (other, 3) => for_bands.get_or_insert_with(Vec::new).push(other),
+            (other, _) => for_dos.get_or_insert_with(Vec::new).push(other),
         }
     }
     // what an earlier run recorded: its iterations are counted on, and its start of the cycle tells that the
@@ -144,6 +151,9 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     } else {
         Earlier::default()
     };
+    if let Some(options) = &for_dos {
+        crate::dos::check(options).map_err(|e| Error::Invalid(format!("the densities of states: {e}")))?;
+    }
     let mut record = Record::open(events)?;
     let mut outcome = stages(
         case,
@@ -160,6 +170,15 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         match crate::bands::bands(case, options) {
             Ok(_) => record.add(json!({ "event": "bands", "seconds": started.elapsed().as_secs_f64() })),
             Err(e) => outcome = Err(Error::Invalid(format!("the band structure: {e}"))),
+        }
+    }
+    // and its densities of states
+    if let (Ok(End::Converged), Some(options)) = (&outcome, &for_dos) {
+        record.add(json!({ "event": "stage", "stage": "dos" }));
+        let started = std::time::Instant::now();
+        match crate::dos::dos(case, options) {
+            Ok(_) => record.add(json!({ "event": "dos", "seconds": started.elapsed().as_secs_f64() })),
+            Err(e) => outcome = Err(Error::Invalid(format!("the densities of states: {e}"))),
         }
     }
     match &outcome {

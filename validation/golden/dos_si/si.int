@@ -1,0 +1,10 @@
+Si diamond
+ -0.50 0.004 1.200 0.006   # EMIN, DE, EMAX, Gauss-broadening(>de)
+  5    N   0.000           # NUMBER OF DOS-CASES below, G/L/B broadening (Ry)
+    0    1   total         # atom, case=column in qtl-header, label
+    1    1   Si tot
+    1    2   Si s
+    1    3   Si p
+    2    1   interstitial
+SUM: 1 2                     # NUMBER OF SUMMATIONS, max-nr-of summands
+3 4

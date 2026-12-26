@@ -525,6 +525,14 @@ impl App {
                     .map_err(|_| Failure::not_found("the band structure of this calculation cannot be read"))?;
                 ok(&bands)
             }
+            ("GET", ["jobs", id, "dos"]) => {
+                let file = self.jobs.case_dir(id)?.join(format!("{}.dos.json", wienx_jobs::CASE));
+                let text = std::fs::read_to_string(&file)
+                    .map_err(|_| Failure::not_found("this calculation has no densities of states"))?;
+                let dos: Value = serde_json::from_str(&text)
+                    .map_err(|_| Failure::not_found("the densities of states of this calculation cannot be read"))?;
+                ok(&dos)
+            }
             ("GET", ["jobs", id, "log"]) => ok(&json!({ "text": self.jobs.log(id, jobs::TEXT_LIMIT)? })),
             ("GET", ["jobs", id, "files"]) => ok(&self.jobs.files(id)?),
             ("GET", ["jobs", id, "files", name]) => {

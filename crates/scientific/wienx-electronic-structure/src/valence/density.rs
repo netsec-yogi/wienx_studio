@@ -46,6 +46,7 @@ pub fn spheres(
     complex: bool,
     vsp: &[Vec<f64>],
     threads: usize,
+    per_state: bool,
 ) -> Result<Spheres> {
     let coordinates = input.coordinates.trim();
     if coordinates == "OCTAH" || coordinates == "TRIGO" {
@@ -71,6 +72,11 @@ pub fn spheres(
             relativistic,
             occupation.separation,
         )?);
+        if per_state {
+            if let Some(last) = accumulators.last_mut() {
+                last.keep_states();
+            }
+        }
     }
     let (mut eigenvalue_sum, mut electrons, mut points) = (0.0, 0.0f64, 0);
     while let Some(point) = reader.next_point()? {
@@ -89,7 +95,13 @@ pub fn spheres(
                 electrons += w * 1.0 * 1.0;
             }
         }
-        let bands = window(&point.energies, weights, input.emin);
+        // for the charges of every state the original takes all states from the lower limit on, whatever
+        // their weight
+        let bands = if per_state {
+            point.energies.iter().filter(|e| **e < input.emin).count()..ne
+        } else {
+            window(&point.energies, weights, input.emin)
+        };
         let one = |jatom: usize, accumulator: &mut Accumulator| -> Result<()> {
             let atom = &system.atoms[jatom];
             let sphere = &functions[jatom];

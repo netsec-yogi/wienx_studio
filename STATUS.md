@@ -68,6 +68,31 @@ without symmetry, 7 in which the original fails.
 
 ## Since v0.1
 
+- **Densities of states** (`wienx lapw2 -qtl`, `wienx tetra`, `wienx dos`; setting `density_of_states` of the
+  API, choice "Densities of states" of a new calculation, tab "Densities of states" of a job).
+  `lapw2 -qtl` (mode `QTL`; `psplit`, `outp` of `SRC_lapw2`) writes the charge of every state in the spheres by
+  angular momentum, split as `ISPLIT` of the struct file says, into `case.qtl`, and leaves the files of the
+  density alone. `tetra` (crate `wienx-electronic-structure::dos`, from `SRC_tetra`: `tetra.f`, `arbdos`,
+  `noculc`, `ados`, `parsetext`, the line shapes) reads `case.int`, `case.kgen` and `case.qtl` and writes
+  `case.dos1`, `case.dos1ev`, … and `case.dossum`, `case.dossumev`; it computes in single precision operation
+  for operation as the original does. `dos` does the whole for a converged calculation and each spin with a
+  `case.int` of its own (total, and total, s, p, d of every atom; eV around the Fermi energy) and writes
+  `case.dos.json` for the plot (DECISIONS D-045).
+  - Against `x lapw2 -qtl` and `x tetra` of WIEN2k 24.1 (`validation/compare_tetra.py`; run on 2026-12-26):
+    8 converged cases (Si, FeF2, Fe2P complex, bcc Fe, antiferromagnetic Cr, Fe4N with and without spin, hcp
+    Mg; four of them spin-polarized). `case.qtl`: **68 of 68 files byte-identical** (each spin, and the first
+    spin again with `ISPLIT` 0, 1, 3, 5, 6, 8 and -2 set for all atoms). `tetra` on the `case.qtl` of the
+    original with eight versions of `case.int` (all columns with sums, coarse mesh, Gaussians, Lorentzians,
+    both, one k-point selected, uneven step, a broken second line): **244 files byte-identical, 24 more
+    identical but for three bytes** of a heading that the original takes from memory it has not set (defect
+    D-30, docs/NUMERICAL_ALGORITHMS.md).
+  - Not taken over: `ISPLIT` 15, 88 and 99 (the original says of 15 "not installed yet" and writes past its
+    array there), cross terms of the density matrix (`xdos`), `case.outputt`, `-enefile`, `-rxes`,
+    spin-orbit coupling. The curves come from the k-mesh of the cycle; a denser mesh only for the densities
+    of states (`x kgen` and `x lapw1` again, as users of WIEN2k do) is not a step of `wienx dos` yet.
+  - In the application the plot shows one column at a time (total, or a part of an atom), spin down
+    downwards; an end-to-end step runs silicon with densities of states in the real engine and finds the
+    eight valence electrons below the gap to within the sampling of the curve.
 - **Band structure** (`wienx lapw1 -band`, `wienx spaghetti`, `wienx kpath`, `wienx bands`; setting
   `band_structure` of the API, choice "Band structure" of a new calculation, tab "Band structure" of a job).
   `lapw1 -band` takes the k-points of `case.klist_band`; `spaghetti` (crate `wienx-electronic-structure::bands`,
@@ -688,6 +713,6 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-Density of states: partial charges of `lapw2` (`-qtl`) and `tetra`, validated against the original; with the
-partial charges also bands weighted by them. Then the remaining pieces for magnetic materials (`runafm`, fixed
+Bands weighted by partial charges (`case.qtl` on the path, `spaghetti` with an atom in `case.insp`) and a
+denser k-mesh for the densities of states. Then the remaining pieces for magnetic materials (`runafm`, fixed
 spin moment) and usual k-paths for the other lattices.

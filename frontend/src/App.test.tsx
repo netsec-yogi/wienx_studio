@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
-import type { BandStructure } from "./types/api";
+import type { BandStructure, DensityOfStates } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -387,6 +387,52 @@ describe("calculations", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Band structure" })).toBeNull();
+  });
+
+  it("draws the densities of states the engine wrote, one column at a time, spin down downwards", async () => {
+    const column = (atom: number, part: "total" | "s", counted: number, density: number[]) => ({
+      heading: atom === 0 ? "total-DOS" : `${atom}:${part}`,
+      atom,
+      name: atom === 0 ? null : "Fe",
+      part,
+      atoms_counted: counted,
+      density,
+    });
+    const dos: DensityOfStates = {
+      unit: "eV",
+      density_unit: "states/eV per spin",
+      fermi_energy_ry: 0.29928,
+      spins: [
+        { spin: "up", energies: [-2, -1, 0, 1, 2], columns: [column(0, "total", 1, [0, 2, 4, 1, 0]), column(1, "total", 2, [0, 1, 2, 0.5, 0]), column(1, "s", 1, [0, 0.5, 0.25, 0, 0])] },
+        { spin: "dn", energies: [-2, -1, 0, 1, 2], columns: [column(0, "total", 1, [0, 1, 2, 3, 0]), column(1, "total", 2, [0, 0.5, 1, 1.5, 0]), column(1, "s", 1, [0, 0.1, 0.2, 0, 0])] },
+      ],
+    };
+    const withDos = { ...JOB, job: { ...JOB.job, id: "j-d", name: "iron dos", dos_options: [] } };
+    installFakeBackend({ jobs: [withDos, JOB], dos });
+    window.location.hash = "#/jobs/j-d";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "iron dos" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Band structure" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Densities of states" }));
+    const plot = await screen.findByRole("img", { name: "Density of states, Total: 5 energies from -2 to 2 eV" });
+    // the axis runs from -4.2 to 4.2 (the largest value and a twentieth), 340 high and 600 wide
+    const lines = plot.querySelectorAll("path");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.getAttribute("d")).toBe("M0.0,170.0L150.0,89.0L300.0,8.1L450.0,129.5L600.0,170.0");
+    expect(lines[1]?.getAttribute("d")).toBe("M0.0,170.0L150.0,210.5L300.0,251.0L450.0,291.4L600.0,170.0");
+    const select = screen.getByLabelText("Density shown");
+    expect(within(select).getByRole("option", { name: "Fe (atom 1): total of its 2 equivalent atoms" })).toBeTruthy();
+    fireEvent.change(select, { target: { value: "2" } });
+    const part = await screen.findByRole("img", { name: "Density of states, Fe (atom 1): s: 5 energies from -2 to 2 eV" });
+    expect(part.querySelectorAll("path")[0]?.getAttribute("d")).toBe("M0.0,170.0L150.0,8.1L300.0,89.0L450.0,170.0L600.0,170.0");
+    expect(screen.getByText(/in states\/eV per spin, against the energy in eV relative to the Fermi energy \(0\.29928 Ry/)).toBeTruthy();
+
+    // a calculation for which none were asked has no such tab
+    cleanup();
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Densities of states" })).toBeNull();
   });
 
   it("lists the calculations of a project on its page", async () => {

@@ -4,6 +4,7 @@ use super::charge::SphereCharge;
 use std::fmt::Write as _;
 use wienx_core::fortran::fixed_or_stars as f;
 use wienx_core::radial_file::format_values;
+use wienx_core::{Error, Result};
 use wienx_crystal::Site;
 use wienx_potential::system::Atom;
 
@@ -242,4 +243,178 @@ pub fn density(number: usize, charge: &SphereCharge) -> String {
     }
     w.push_str("\n\n\n\n");
     w
+}
+
+/// The headings of the columns of `case.qtl` for a value of `ISPLIT` and their number.
+pub fn columns(isplit: i32) -> Option<(usize, &'static str)> {
+    Some(match isplit {
+        0 => (4, "tot,0,1,2,3"),
+        1 => (6, "tot,0,1,PZ,PX+PY,2,3"),
+        2 => (6, "tot,0,1,2,D-eg,D-t2g,3"),
+        3 => (7, "tot,0,1,2,DZ2,DX2Y2+DXY,DXZ+DYZ,3"),
+        -2 => (10, "tot,0,1,PZ,PX+PY,2,DZ2,DXY,DX2Y2,DXZ+DYZ,3"),
+        6 => (7, "tot,0,1,PX,PY,PZ,2,3"),
+        5 => (9, "tot,0,1,2,DZ2,DX2Y2,DXY,DXZ,DYZ,3"),
+        4 => (9, "tot,0,1,PZ,PX+PY,2,DZ2,DX2Y2+DXY,DXZ+DYZ,3"),
+        8 => (12, "tot,0,1,PX,PY,PZ,2,DZ2,DX2Y2,DXY,DXZ,DYZ,3"),
+        _ => return None,
+    })
+}
+
+/// `case.qtl` as `outp` of the original writes it from the charges it kept in single precision: per band, per
+/// k-point and per atom the energy, the charge in all spheres of that atom and its parts, then the charge
+/// outside the spheres. `states[atom][k][band]` holds the energy, the charge in one sphere in percent and the
+/// parts.
+///
+/// # Errors
+/// If a value of `ISPLIT` has no table of columns here.
+#[allow(clippy::too_many_arguments)]
+pub fn partial_charges(
+    title: &str,
+    lengths: [f64; 3],
+    fermi: f64,
+    matrix: (usize, usize),
+    spin_polarized: bool,
+    multiplicities: &[usize],
+    splits: &[i32],
+    states: &[&Vec<Vec<Vec<f32>>>],
+) -> Result<String> {
+    let atoms = multiplicities.len();
+    let mut text = format!("{title:<80.80}\n\n");
+    let _ = writeln!(
+        text,
+        " LATTICE CONST.={:8.4}{:8.4}{:8.4}   FERMI ENERGY={fermi:10.5}",
+        lengths[0], lengths[1], lengths[2]
+    );
+    let _ = writeln!(
+        text,
+        "{:5} < NMAT <{:5}   SPIN={}   NAT={atoms:3}      SO 0",
+        matrix.0,
+        matrix.1,
+        if spin_polarized { 2 } else { 1 }
+    );
+    let mut widths = Vec::with_capacity(atoms);
+    for (jatom, (multiplicity, isplit)) in multiplicities.iter().zip(splits).enumerate() {
+        let (width, heading) = columns(*isplit).ok_or_else(|| {
+            Error::Invalid(format!(
+                "atom {}: the partial charges of ISPLIT = {isplit} are not available",
+                jatom + 1
+            ))
+        })?;
+        widths.push(width);
+        let _ = writeln!(
+            text,
+            " JATOM{:3}  MULT={multiplicity:2}  ISPLIT={isplit:2}  {heading:<45}",
+            jatom + 1
+        );
+    }
+    let Some(first) = states.first() else {
+        return Ok(text);
+    };
+    let bands = first.iter().map(Vec::len).min().unwrap_or(0);
+    for band in 0..bands {
+        let _ = writeln!(text, " BAND{:5}", band + 1);
+        for k in 0..first.len() {
+            let (mut energy, mut inside) = (0.0_f32, 0.0_f32);
+            for (jatom, of_atom) in states.iter().enumerate() {
+                let row = &of_atom[k][band];
+                energy = row[0];
+                // the original multiplies and sums in single precision and scales in double precision
+                let of_spheres = row[1] * multiplicities[jatom] as f32;
+                inside += of_spheres;
+                let _ = write!(
+                    text,
+                    "{energy:10.5}{:3}{:8.5}   ",
+                    jatom + 1,
+                    (f64::from(of_spheres) * 0.01) as f32
+                );
+                for value in row.iter().skip(2).take(widths[jatom]) {
+                    let _ = write!(text, "{:8.5}", (f64::from(*value) * 0.01) as f32);
+                }
+                text.push('\n');
+            }
+            let outside = (100.0 - f64::from(inside)) as f32;
+            let _ = writeln!(
+                text,
+                "{energy:10.5}{:3}{:8.5}",
+                atoms + 1,
+                (f64::from(outside) / 100.0) as f32
+            );
+        }
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_partial_charges_are_written_as_outp_writes_them() {
+        // two atoms, the first twice in the cell with the d charge split in eg and t2g, one k-point, two bands
+        // there and three at a second k-point: only the bands that every k-point has are written
+        let row = |e: f32, total: f32, parts: &[f32]| [&[e, total][..], parts].concat();
+        let first = vec![
+            vec![
+                row(-0.48715, 24.727, &[24.638, 0.0, 0.006, 0.0, 0.006, 0.083]),
+                row(0.39238, 30.0, &[0.0, 29.5, 0.5, 0.25, 0.25, 0.0]),
+            ],
+            vec![
+                row(-0.4, 20.0, &[20.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+                row(0.3, 25.0, &[0.0, 25.0, 0.0, 0.0, 0.0, 0.0]),
+                row(0.9, 1.0, &[1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            ],
+        ];
+        let second = vec![
+            vec![
+                row(-0.48715, 10.5, &[10.0, 0.5, 0.0, 0.0]),
+                row(0.39238, 12.0, &[2.0, 10.0, 0.0, 0.0]),
+            ],
+            vec![
+                row(-0.4, 40.0, &[40.0, 0.0, 0.0, 0.0]),
+                row(0.3, 5.0, &[0.0, 5.0, 0.0, 0.0]),
+                row(0.9, 2.0, &[2.0, 0.0, 0.0, 0.0]),
+            ],
+        ];
+        let text = partial_charges(
+            "Title",
+            [10.2625, 10.2625, 20.5],
+            0.3923813,
+            (178, 187),
+            false,
+            &[2, 1],
+            &[2, 0],
+            &[&first, &second],
+        )
+        .unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], format!("{:<80}", "Title"));
+        assert_eq!(lines[1], "");
+        assert_eq!(
+            lines[2],
+            " LATTICE CONST.= 10.2625 10.2625 20.5000   FERMI ENERGY=   0.39238"
+        );
+        assert_eq!(lines[3], "  178 < NMAT <  187   SPIN=1   NAT=  2      SO 0");
+        assert_eq!(
+            lines[4],
+            format!(" JATOM  1  MULT= 2  ISPLIT= 2  {:<45}", "tot,0,1,2,D-eg,D-t2g,3")
+        );
+        assert_eq!(
+            lines[5],
+            format!(" JATOM  2  MULT= 1  ISPLIT= 0  {:<45}", "tot,0,1,2,3")
+        );
+        assert_eq!(lines[6], " BAND    1");
+        // the charge of both spheres of the first atom, its parts for one sphere, then what is left outside
+        assert_eq!(
+            lines[7],
+            "  -0.48715  1 0.49454    0.24638 0.00000 0.00006 0.00000 0.00006 0.00083"
+        );
+        assert_eq!(lines[8], "  -0.48715  2 0.10500    0.10000 0.00500 0.00000 0.00000");
+        assert_eq!(lines[9], "  -0.48715  3 0.40046");
+        assert_eq!(lines[12], "  -0.40000  3 0.20000");
+        assert_eq!(lines[13], " BAND    2");
+        assert_eq!(lines.len(), 20);
+        // a decomposition without a table of columns is refused
+        assert!(partial_charges("t", [1.0; 3], 0.0, (1, 1), true, &[1], &[15], &[&first]).is_err());
+    }
 }

@@ -6,6 +6,7 @@
 
 mod bands;
 mod calculate;
+mod dos;
 mod estimate;
 mod init;
 mod programs;
@@ -103,6 +104,11 @@ const USAGE: &str = "usage:
                                     along the path, energy for every band) and CASE.bands.agr (xmgrace)
                                     not available: bands weighted by partial charges, irreducible
                                     representations, the PostScript drawing, CASE.outputsp
+  wienx tetra CASE [-up|-dn]        densities of states: reads CASE.int (energy mesh, method, the columns
+                                    wanted, sums), CASE.kgen and CASE.qtl of lapw2 -qtl (CASE.klist for the
+                                    weights if a line shape is used); writes CASE.dos1, CASE.dos1ev (seven
+                                    columns a file, then dos2, ...), CASE.dossum, CASE.dossumev
+                                    not available: CASE.outputt, -enefile, -rxes, cross terms (xdos)
   wienx kpath CASE [-points N] [-corners 'NAME x y z, NAME x y z | NAME x y z, ...']
                                     writes CASE.klist_band: about N k-points (100) on a path through the
                                     Brillouin zone, with steps of about the same length on every line
@@ -122,7 +128,18 @@ const USAGE: &str = "usage:
                                     CASE.bands.json (distances, ticks and energies for a plot)
                                     CASE.energy, CASE.vector and the other files of lapw1 for the k-mesh
                                     are set aside and brought back: the cycle can continue afterwards
-  wienx lapw2 CASE [-c] [-fermi] [-up|-dn]
+  wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int]
+                                    the densities of states of a converged calculation in one step: for each
+                                    spin lapw2 -qtl and tetra, with a CASE.int for the total and the total, s,
+                                    p and d parts of every atom (only the totals of the atoms if there are
+                                    more than 12) between -emin and -emax in eV around the Fermi energy
+                                    (-14..8), in steps of -step eV (0.027), smoothed with a Gaussian of
+                                    -smooth eV (0.04); -int keeps CASE.int
+                                    writes CASE.qtl, CASE.dos1, CASE.dos1ev, ... (spin-polarized: with up
+                                    and dn) and CASE.dos.json (energies and densities for a plot)
+                                    uses the eigenvectors of the k-mesh of the cycle: for smooth curves
+                                    converge the calculation with a dense mesh
+  wienx lapw2 CASE [-c] [-fermi] [-qtl] [-up|-dn]
                                     Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
                                     function (TEMP, TEMPS), and the valence density (TOT); -fermi or FERMI in
                                     CASE.in2: only the first part
@@ -134,7 +151,12 @@ const USAGE: &str = "usage:
                                     reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen, and for
                                     the density CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vector
                                     writes CASE.scf2, CASE.weight, CASE.clmval
-                                    not available: GAUSS, ROOT, ALL; QTL, EFG, forces (FOR), CASE.output2
+                                    -qtl (or QTL in CASE.in2): instead of the density the charge of every
+                                    state in the spheres by angular momentum, split as ISPLIT of CASE.struct
+                                    says -> CASE.qtl (CASE.qtlup, CASE.qtldn), what tetra reads; the other
+                                    files stay as they are
+                                    not available: GAUSS, ROOT, ALL; EFG, forces (FOR), CASE.output2, ISPLIT
+                                    15, 88 and 99
   wienx mixer CASE                  the density for the next iteration and the total energy, by straight
                                     mixing (PRATT in CASE.inm) or the multisecant scheme MSR1 with the
                                     settings of the template (factor 0.20)
@@ -200,7 +222,7 @@ const USAGE: &str = "usage:
                                     moment, orbital potentials, k-points in
                                     parallel, forces, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
-                  [-bands OPTIONS...]
+                  [-bands OPTIONS...] [-dos OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
                                     cell and the equivalent atoms of wienx sgroup (-exact T: of wienx sgroup
                                     -tol T -exact), with -setrmt the sphere
@@ -216,6 +238,7 @@ const USAGE: &str = "usage:
                                     -bands: after a cycle that converged the band structure, as wienx bands
                                     with these options; a path that cannot be made (a lattice without a usual
                                     path and no -corners) is refused right after the initialisation.
+                                    -dos: after that the densities of states, as wienx dos with these options.
                                     The history of the mixer is kept (as with -NI) if the cycle had ended by
                                     itself, stopped by .stop or out of iterations; else it starts anew
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
@@ -297,8 +320,10 @@ pub fn run(args: &[String]) -> ExitCode {
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         ["spaghetti", case, ref options @ ..] => programs::spaghetti(case, options),
+        ["tetra", case, ref options @ ..] => programs::tetra(case, options),
         ["kpath", case, ref options @ ..] => bands::kpath(case, options),
         ["bands", case, ref options @ ..] => bands::bands(case, options),
+        ["dos", case, ref options @ ..] => dos::dos(case, options),
         ["mixer", case, ref options @ ..] => programs::mixer(case, options),
         ["instgen", case, ref options @ ..] => init::instgen(case, options),
         ["init", case, ref options @ ..] => init::init(case, options),

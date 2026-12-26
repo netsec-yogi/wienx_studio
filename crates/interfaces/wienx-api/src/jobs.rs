@@ -73,6 +73,10 @@ pub struct CalculationSettings {
     /// About how many k-points the path has, 10 to 2000 (default 100). Only with `band_structure`.
     #[serde(default)]
     pub band_points: Option<u32>,
+    /// After a cycle that converged also the densities of states (`wienx dos`: `lapw2 -qtl` and `tetra`): the
+    /// total and the total, s, p and d parts of every atom, from the k-mesh of the cycle.
+    #[serde(default)]
+    pub density_of_states: bool,
 }
 
 /// Body of `POST /jobs`.
@@ -231,6 +235,11 @@ pub fn request(
 ) -> Result<Request, String> {
     let (init_options, scf_options) = options(new.settings.as_ref())?;
     let bands_options = band_options(new.settings.as_ref())?;
+    let dos_options = new
+        .settings
+        .as_ref()
+        .is_some_and(|s| s.density_of_states)
+        .then(Vec::new);
     let symmetry_tolerance = match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
         None => None,
         Some(_) if !finds_symmetry(&new) => {
@@ -258,6 +267,7 @@ pub fn request(
         scf_options,
         threads,
         bands_options,
+        dos_options,
     })
 }
 
@@ -321,6 +331,21 @@ mod tests {
         );
         let (init, _) = options(Some(&settings(json!({ "spin_polarized": true, "moments": "udn" })))).unwrap();
         assert_eq!(init, ["-sp", "-moments", "udn"]);
+    }
+
+    #[test]
+    fn densities_of_states_become_a_step_after_the_cycle() {
+        let new = |body: Value| NewCalculation {
+            project_id: "p".into(),
+            name: "n".into(),
+            struct_file: Some("s".into()),
+            settings: Some(settings(body)),
+        };
+        let asked = request(new(json!({ "density_of_states": true })), "s".into(), false, None).unwrap();
+        assert_eq!(asked.dos_options, Some(vec![]));
+        assert_eq!(asked.bands_options, None);
+        let plain = request(new(json!({ "kpoints": 100 })), "s".into(), false, None).unwrap();
+        assert_eq!(plain.dos_options, None);
     }
 
     #[test]

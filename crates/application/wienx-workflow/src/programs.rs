@@ -853,6 +853,41 @@ pub(crate) fn spaghetti_of(case: &str, spin: &str) -> Result<wienx_electronic_st
     Ok(files)
 }
 
+/// `tetra`: densities of states from the partial charges of `lapw2 -qtl`, as `CASE.int` asks for them.
+/// Writes `CASE.dos1`, `CASE.dos1ev` (further `dos2`, ... for more than seven columns) and `CASE.dossum`,
+/// `CASE.dossumev`; with `-up` or `-dn` from `CASE.qtlup` into `CASE.dos1up` and so on.
+pub fn tetra(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    flags.finish()?;
+    tetra_of(case, spin).map(|_| true)
+}
+
+/// The densities of states of one spin (`"up"`, `"dn"` or `""`): writes the files and returns what they hold.
+pub(crate) fn tetra_of(case: &str, spin: &str) -> Result<wienx_electronic_structure::dos::Densities> {
+    let klist = std::fs::read_to_string(format!("{case}.klist")).ok();
+    let result = wienx_electronic_structure::dos::tetra(
+        &read(case, "int")?,
+        &read(case, "kgen")?,
+        &read(case, &format!("qtl{spin}"))?,
+        klist.as_deref(),
+    )?;
+    for (name, text) in &result.files {
+        write(case, &format!("{name}{spin}"), text)?;
+    }
+    println!(
+        "tetra: {} densities of states at {} energies",
+        result.headings.len(),
+        result.energies.len()
+    );
+    Ok(result)
+}
+
 /// `lapw2`: so far the part that ends with the Fermi energy and the weights of the states (`-fermi`, the mode
 /// `FERMI` of the original). `-c` reads `CASE.in2c`.
 pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
@@ -860,6 +895,7 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let complex = flags.switch("-c");
     let only_fermi = flags.switch("-fermi");
+    let partial_charges = flags.switch("-qtl");
     // One spin of a spin-polarized calculation: its files are named after it, and the eigenvalues of the other
     // spin are read too, for the Fermi energy.
     let (spin, other) = match (flags.switch("-up"), flags.switch("-dn")) {
@@ -925,6 +961,16 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         complex,
         threads: crate::estimate::threads(),
     };
+    if partial_charges || input.mode == "QTL" {
+        // the charges of every state for the densities of states; the files of the density stay as they are
+        let text = run::partial_charges(&structure, &input, &files, !spin.is_empty())?;
+        write(case, &name("qtl"), &text)?;
+        println!(
+            "lapw2: partial charges of every state written to {case}.{}",
+            name("qtl")
+        );
+        return Ok(true);
+    }
     let out = run::total(&structure, &input, &files)?;
     write(case, &name("scf2"), &out.scf)?;
     write(case, &name("weight"), &out.occupation.weight_file)?;

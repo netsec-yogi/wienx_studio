@@ -82,6 +82,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [moments, setMoments] = useState("");
   const [bands, setBands] = useState<"no" | "yes">("no");
   const [bandPath, setBandPath] = useState("");
+  const [dos, setDos] = useState<"no" | "yes">("no");
   const [kpoints, setKpoints] = useState("");
   const [rkmax, setRkmax] = useState("");
   const [broadening, setBroadening] = useState("");
@@ -144,6 +145,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (spin === "yes" && moments.trim() !== "") settings.moments = moments.trim();
     if (bands === "yes") settings.band_structure = true;
     if (bands === "yes" && bandPath.trim() !== "") settings.band_path = bandPath.trim();
+    if (dos === "yes") settings.density_of_states = true;
     if (source === "file" && radii === "set") settings.set_radii = true;
     if (symmetry !== null) settings.find_symmetry = symmetry !== "given";
     const tolerance = symmetry === null ? undefined : ROUNDED[symmetry];
@@ -304,6 +306,13 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               hint="Empty: the usual path of the lattice, which exists for cubic F, B and P lattices, hexagonal and simple tetragonal ones; other lattices need the corners, and the calculation ends after the initialisation without them. Corners as in case.klist: name and three coordinates, commas between corners, | where the path jumps, such as GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0."
             />
           )}
+          <SelectField
+            label="Densities of states"
+            value={dos}
+            options={BANDS}
+            onChange={setDos}
+            hint="The total and the s, p and d parts of every atom by the tetrahedron method (lapw2 -qtl, tetra), from the k-mesh of the cycle: smooth curves need a dense mesh."
+          />
         </div>
         <div className="row row--end">
           <Button onClick={onClose}>Cancel</Button>

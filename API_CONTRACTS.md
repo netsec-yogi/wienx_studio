@@ -148,6 +148,7 @@ and queued jobs become `interrupted`.
 | POST | `/jobs/{id}/continue` | – | `JobSummary` of the job, queued again with `continued` raised by one. Allowed where `can_continue` is true: the job was cancelled, interrupted, failed, or completed without converging. The engine goes on as described below; 400 if the job is queued, running or converged; 503 `unavailable` without an engine |
 | DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
 | GET | `/jobs/{id}/bands` | – | `BandStructure`: what the engine wrote into `case.bands.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet) |
+| GET | `/jobs/{id}/dos` | – | `DensityOfStates`: what the engine wrote into `case.dos.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet) |
 | GET | `/jobs/{id}/log` | – | `{ text: string }`: the end of the engine's output, at most 256 KiB |
 | GET | `/jobs/{id}/files` | – | `[{ name: string, size: int }]`: the files of the calculation |
 | GET | `/jobs/{id}/files/{name}` | – | `{ name, size, truncated: bool, text: string }`: the end of one file, at most 256 KiB |
@@ -180,6 +181,9 @@ CalculationSettings   all optional; unknown entries are refused
   band_structure: bool             after a cycle that converged also the band structure along a path through
                                    the Brillouin zone (wienx bands: lapw1 on the k-points of the path and
                                    spaghetti, for each spin); default false
+  density_of_states: bool          after a cycle that converged also the densities of states (wienx dos: lapw2
+                                   -qtl and tetra for each spin): the total and the total, s, p and d parts of
+                                   every atom, from the k-mesh of the cycle; default false
   band_path: string                only with band_structure: the corners of the path, "NAME x y z" separated
                                    by commas, "|" where the path jumps; coordinates as in case.klist, as
                                    fractions (1/3) or decimals. Default: the usual path of the lattice (cubic
@@ -274,6 +278,33 @@ is set, and with `MALLOC_MMAP_THRESHOLD_=1048576` unless the
 variable is set already (D-038).
 
 Not available yet: pause, priorities, results beyond the files of the calculation.
+
+### DensityOfStates
+
+```
+unit: "eV"                         energies relative to the Fermi energy
+density_unit: string               "states/eV", or "states/eV per spin" for a spin-polarized calculation
+fermi_energy_ry: number            the Fermi energy of case.qtl (five decimals)
+spins: [{
+  spin: "up" | "dn" | null         null without spin polarization
+  energies: [number]               the mesh; it ends at the bottom of the highest band computed, as tetra cuts it
+  columns: [{
+    heading: string                the heading of the column in case.dos1
+    atom: int | null               0: all states; else the number of the inequivalent atom
+    name: string | null            name of the atom in the struct file
+    part: "total"|"s"|"p"|"d"|null which part of the charge inside the sphere
+    atoms_counted: int | null      the total of an atom counts all its equivalent atoms (this many), a part one
+                                   sphere, as in case.qtl of WIEN2k
+    density: [number]              at every energy, smoothed as asked (tetrahedron method)
+  }]                               atom, name, part, atoms_counted are null if wienx dos read a case.int of the
+                                   user (-int); a job never does
+}]
+```
+
+The setting `density_of_states: bool` (default false) of a new calculation asks for it; the job then carries
+`dos_options` (the options of `wienx dos`, or null), `stage` is `"dos"` while they are made, and the record of
+events has `{"event":"stage","stage":"dos"}` and `{"event":"dos","seconds":…}` before the event `end`, after
+those of the band structure if both were asked for.
 
 ### BandStructure
 

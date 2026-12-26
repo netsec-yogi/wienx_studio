@@ -6,7 +6,7 @@ WienX Studio as its interface. The permanent instructions for the project are in
 **Status: v0.1 in progress.** WienX runs a self-consistent calculation, without spin polarization or with it (collinear, ferromagnetic start), from the
 structure of a project or a WIEN2k struct file, on the command line (`wienx init`, `wienx scf`) and from the application (Job Manager), and
 reproduces WIEN2k 24.1 on the cases it was compared on. It computes nothing beyond that cycle yet: no
-spin-orbit coupling, forces, band structures or densities of states. What exists:
+spin-orbit coupling or forces; band structures and densities of states follow a converged cycle. What exists:
 
 - the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
   search, hardware detection, a numerical verification run, calculations as jobs, one API for desktop and server;
@@ -74,6 +74,9 @@ wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEs
 # band structure of a converged calculation: wienx bands CASE [-points N] [-corners 'GAMMA 0 0 0, X 1/2 0 0 | ...']
 # (path, case.insp, lapw1 -band, spaghetti; writes CASE.spaghetti_ene, CASE.bands.agr, CASE.bands.json);
 # single steps: wienx kpath CASE, wienx lapw1 CASE -band, wienx spaghetti CASE [-up|-dn]
+# densities of states of a converged calculation: wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int]
+# (case.int, lapw2 -qtl, tetra; writes CASE.qtl, CASE.dos1, CASE.dos1ev, ..., CASE.dos.json);
+# single steps: wienx lapw2 CASE -qtl [-up|-dn], wienx tetra CASE [-up|-dn]
 wienx coulomb CASE                                     # only the Coulomb part of lapw0: writes CASE.vcoul
 wienx lapw1 CASE [-c] [-nohns]                         # x lapw1 [-c] without spin polarization: energy, vector, scf1, nsh
 wienx lapw2 CASE -fermi [-c]                           # x lapw2 -fermi (TETRA, TEMP, TEMPS): weight, first part of scf2
@@ -97,6 +100,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/compare_threads.sh CASEDIR WORKDIR [THREADS...]` | Runs `wienx lapw1` and `wienx lapw2` on the files of a calculation with one thread and with several, and compares every file they write byte for byte |
 | `validation/scf_with_wienx.sh FILE.struct WORKDIR lapw0,lapw1` | Runs a full SCF of the original twice, once with the named programs replaced by WienX commands, and compares every iteration |
 | `validation/compare_spin.py WORKDIR` | `wienx lapw2 -up/-dn` against the original on spin-polarized cases (potentials and eigenvectors from WienX) |
+| `validation/compare_tetra.py WORKDIR CASEDIR...` | `wienx lapw2 -qtl` and `wienx tetra` against `x lapw2 -qtl` and `x tetra` on converged calculations of the original, with every `ISPLIT` and eight versions of `case.int` |
 | `validation/compare_bands.py WORKDIR [CASEDIR...]` | `wienx lapw1 -band`, `wienx spaghetti` and `wienx bands` against `x lapw1 -band` and `x spaghetti` on crystals of all lattice types and on converged calculations |
 | `validation/compare_instgen.py WORKDIR` | `wienx instgen` against `instgen_lapw` for every element with `-up`, `-dn`, `-nm` and `-ask` |
 | `validation/compare_spin_mixer.py WORKDIR` | `wienx mixer` with two spins against the comparison build of the original: `PRATT`, first `MSR1` step, superposed core, equal spins |

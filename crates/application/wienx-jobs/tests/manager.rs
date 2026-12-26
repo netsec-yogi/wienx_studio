@@ -112,6 +112,7 @@ fn request(name: &str, what: &str) -> Request {
         set_radii: false,
         threads: Some(3),
         bands_options: None,
+        dos_options: None,
     }
 }
 

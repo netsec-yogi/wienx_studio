@@ -2,6 +2,7 @@
 //! and the first part of `lapw2` of WIEN2k).
 
 pub mod bands;
+pub mod dos;
 pub mod kmesh;
 pub mod kmesh_files;
 pub mod lapw;

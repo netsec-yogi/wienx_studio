@@ -76,7 +76,8 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Engine: a file that cannot be read or written is reported with its name and what was tried (`wienx_core::files`, 45 places in the workflow and the cycle) | done |
 | Band structure: `lapw1 -band`, `spaghetti` (data files), k-paths (`wienx kpath`), the whole after a converged cycle (`wienx bands`, `wienx calculate -bands`, setting `band_structure`, plot on the page of a job; D-044) | done: 232 files byte-identical to `x lapw1 -band` and `x spaghetti` on 16 cases of all lattice types |
 | Band structure: bands weighted by partial charges (needs `lapw2 -qtl`), irreducible representations, usual paths for the other lattices (orthorhombic, centred tetragonal, rhombohedral, monoclinic), a band structure for a calculation that has already ended | – |
-| Density of states (`lapw2 -qtl`, `tetra`) | – |
+| Densities of states: `lapw2 -qtl`, `tetra`, the whole after a converged cycle (`wienx dos`, `wienx calculate -dos`, setting `density_of_states`, plot on the page of a job; D-045) | done: 68 `case.qtl` and 244 files of `tetra` byte-identical to WIEN2k on 8 cases, 24 more but for defect D-30 |
+| Densities of states: a denser k-mesh for them alone, several columns in one plot, sums of columns from the application, `ISPLIT` 15/88/99 and cross terms, densities of states for a calculation that has already ended | – |
 | SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel | spin done |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |

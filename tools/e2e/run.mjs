@@ -382,7 +382,7 @@ try {
     assert.ok(detail.iteration_records.every((record) => /^\d\.\d{5}$/.test(record.moment)), JSON.stringify(detail.iteration_records));
   });
 
-  await step("a silicon calculation with a band structure: the bands of the real engine are drawn along the path", async () => {
+  await step("a silicon calculation with a band structure and densities of states: what the real engine wrote is drawn", async () => {
     const project = (await api("POST", "/projects", { name: "Silicon bands" })).body;
     await page.goto(`${base}/#/jobs`);
     await page.reload();
@@ -395,6 +395,7 @@ try {
     await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
     await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
     await dialog.getByLabel("Band structure").selectOption({ label: "After the cycle has converged" });
+    await dialog.getByLabel("Densities of states").selectOption({ label: "After the cycle has converged" });
     await dialog.getByRole("button", { name: "Start calculation" }).click();
     await page.getByRole("heading", { level: 1, name: "si bands" }).waitFor();
     // the cycle is the one of the calculation without bands above: same iterations, same energy
@@ -422,9 +423,28 @@ try {
     // the k-mesh files of the cycle are as before: the list of files still holds them
     const files = (await api("GET", `/jobs/${job.job.id}/files`)).body.map((f) => f.name);
     for (const name of ["case.energy", "case.vector", "case.bands.agr", "case.spaghetti_ene", "case.klist_band", "case.bands.json"]) assert.ok(files.includes(name), name);
+    // the densities of states: the total first, the parts of the atom to choose from
+    await page.getByRole("tab", { name: "Densities of states" }).click();
+    await page.getByRole("img", { name: /^Density of states, Total: \d+ energies from / }).waitFor();
+    assert.deepEqual(job.job.dos_options, []);
+    const dos = (await api("GET", `/jobs/${job.job.id}/dos`)).body;
+    const [only] = dos.spins;
+    assert.deepEqual(only.columns.map((c) => `${c.atom} ${c.part}`), ["0 total", "1 total", "1 s", "1 p", "1 d"]);
+    assert.equal(only.columns[1].atoms_counted, 2);
+    // silicon: eight valence electrons below the gap (the sum over the sampled, smoothed curve comes near it), and the s and p parts of the two spheres within the total
+    const width = only.energies[1] - only.energies[0];
+    const below = (column) => only.energies.reduce((sum, e, i) => (e < 0.25 ? sum + column.density[i] * width : sum), 0);
+    assert.ok(Math.abs(below(only.columns[0]) - 8) < 0.25, `${below(only.columns[0])} states below the gap`);
+    const inSpheres = below(only.columns[1]);
+    assert.ok(inSpheres > 3 && inSpheres < 8, `${inSpheres} of them in the spheres`);
+    assert.ok(Math.abs(2 * (below(only.columns[2]) + below(only.columns[3]) + below(only.columns[4])) - inSpheres) < 0.15);
+    await page.getByLabel("Density shown").selectOption({ label: "Si (atom 1): p" });
+    await page.getByRole("img", { name: /^Density of states, Si \(atom 1\): p: / }).waitFor();
+    for (const name of ["case.qtl", "case.int", "case.dos1", "case.dos1ev", "case.dos.json"]) assert.ok(files.includes(name), name);
     // a calculation without a band structure answers that it has none
     const without = (await api("GET", "/jobs")).body.find((j) => (j.job.bands_options ?? null) === null);
     assert.equal((await api("GET", `/jobs/${without.job.id}/bands`)).status, 404);
+    assert.equal((await api("GET", `/jobs/${without.job.id}/dos`)).status, 404);
   });
 
   assert.deepEqual(errors, [], "uncaught errors in the page");

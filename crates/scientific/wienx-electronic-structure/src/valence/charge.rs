@@ -119,6 +119,10 @@ pub struct SphereCharge {
     /// The largest share of the energy derivative in the charge of one band and angular momentum, in percent,
     /// with the energy of the band and the angular momentum.
     pub derivative_share: (f64, f64, usize),
+    /// If asked for: for every k-point and every band the energy, the charge of the band in the sphere of one
+    /// atom in percent, and its parts in the order of `case.qtl` (s, p, the parts of p, d, the parts of d, f),
+    /// in single precision as the original keeps them (`qtlstore`).
+    pub states: Option<Vec<Vec<Vec<f32>>>>,
 }
 
 /// Sums the density of one inequivalent atom over k-points, bands and equivalent atoms.
@@ -128,6 +132,7 @@ pub struct Accumulator<'a> {
     multiplicity: usize,
     isplit: i32,
     separation: f64,
+    states: Option<Vec<Vec<Vec<f32>>>>,
     lm: Vec<(i32, i32)>,
     rho: Vec<Vec<f64>>,
     products: Vec<Option<Products>>,
@@ -265,6 +270,7 @@ impl<'a> Accumulator<'a> {
             low: [(0.0, 0.0); 4],
             high: [(0.0, 0.0); 4],
             share: (0.0, 0.0, 0),
+            states: None,
             tc100: Vec::new(),
             tcb100: Vec::new(),
             p: Vec::new(),
@@ -519,10 +525,20 @@ impl<'a> Accumulator<'a> {
     /// `psplit`: after the last equivalent atom of a k-point, adds the charges of its bands to the partial
     /// charges. `energies` and `weights` belong to the bands that were summed.
     pub fn finish_point(&mut self, energies: &[f64], weights: &[f64]) {
+        let keep = self.states.is_some();
+        let mut of_point = Vec::new();
         for num in 0..weights.len() {
             let (e, w) = (energies[num], weights[num]);
+            let mut row: Vec<f32> = Vec::new();
+            if keep {
+                let total = (0..=6).fold(0.0, |sum, l| sum + self.tc100[l][num]);
+                row.extend([e as f32, total as f32]);
+            }
             for l in 0..=6 {
                 let tc = self.tc100[l][num];
+                if keep && l < 4 {
+                    row.push(tc as f32);
+                }
                 self.partial[l] += tc / 100.0 * w;
                 if l < 4 {
                     let side = if e < self.separation {
@@ -533,7 +549,12 @@ impl<'a> Accumulator<'a> {
                     side.0 += tc / 100.0 * w;
                     side.1 += e * tc / 100.0 * w;
                 }
-                let mut put = |i: usize, value: f64| self.partial[i] += value / 100.0 * w;
+                let mut put = |i: usize, value: f64| {
+                    self.partial[i] += value / 100.0 * w;
+                    if keep {
+                        row.push(value as f32);
+                    }
+                };
                 let isplit = self.isplit;
                 if isplit == 15 && l == 3 {
                     for (i, f) in self.f[num].iter().enumerate() {
@@ -589,7 +610,16 @@ impl<'a> Accumulator<'a> {
                     self.share = (self.tcb100[l][num], e, l);
                 }
             }
+            of_point.push(row);
         }
+        if let Some(states) = &mut self.states {
+            states.push(of_point);
+        }
+    }
+
+    /// From now on the charges of every single state are kept as well (mode `QTL` of the original).
+    pub fn keep_states(&mut self) {
+        self.states = Some(Vec::new());
     }
 
     /// The result after the last k-point: the charge in the sphere is integrated from the spherical part, and
@@ -613,6 +643,7 @@ impl<'a> Accumulator<'a> {
             low: self.low,
             high: self.high,
             derivative_share: self.share,
+            states: self.states,
         }
     }
 }

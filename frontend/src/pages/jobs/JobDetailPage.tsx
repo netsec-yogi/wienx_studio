@@ -12,6 +12,7 @@ import { api } from "../../services/api";
 import { useApp } from "../../state/contexts";
 import type { IterationRecord, JobDetail } from "../../types/api";
 import { BandPlot } from "./BandPlot";
+import { DosPlot } from "./DosPlot";
 import { JobActionDialog, JobStateBadge } from "./JobsPage";
 
 const WIDTH = 600;
@@ -207,10 +208,11 @@ function Files({ jobId, live }: { jobId: string; live: boolean }) {
   );
 }
 
-type Tab = "convergence" | "bands" | "output" | "files";
+type Tab = "convergence" | "bands" | "dos" | "output" | "files";
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: "convergence", label: "Convergence" },
   { id: "bands", label: "Band structure" },
+  { id: "dos", label: "Densities of states" },
   { id: "output", label: "Output" },
   { id: "files", label: "Files" },
 ];
@@ -342,6 +344,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               ...((job.bands_options ?? null) === null
                 ? []
                 : [{ label: "Band structure", value: (job.bands_options ?? []).length === 0 ? "after the cycle, on the usual path of the lattice" : <code>{(job.bands_options ?? []).join(" ")}</code> }]),
+              ...((job.dos_options ?? null) === null ? [] : [{ label: "Densities of states", value: "after the cycle, from its k-mesh" }]),
               { label: "Structure", value: job.from_structure ? "of the project, written atom by atom" : "struct file" },
               {
                 label: "Symmetry",
@@ -400,7 +403,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
       </div>
       <Panel title="Details">
         <div className="tabs" role="tablist" aria-label="Details of the calculation">
-          {TABS.filter((entry) => entry.id !== "bands" || (job.bands_options ?? null) !== null).map((entry) => (
+          {TABS.filter((entry) => (entry.id !== "bands" || (job.bands_options ?? null) !== null) && (entry.id !== "dos" || (job.dos_options ?? null) !== null)).map((entry) => (
             <button
               key={entry.id}
               type="button"
@@ -418,6 +421,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
         <div role="tabpanel" id="job-tabpanel" aria-labelledby={`job-tab-${tab}`} className="tabs__panel">
           {tab === "convergence" && <Convergence detail={data} />}
           {tab === "bands" && <BandPlot key={job.state} jobId={job.id} done={!live} />}
+          {tab === "dos" && <DosPlot key={job.state} jobId={job.id} done={!live} />}
           {tab === "output" && <Log jobId={job.id} live={live} />}
           {tab === "files" && <Files jobId={job.id} live={live} />}
         </div>

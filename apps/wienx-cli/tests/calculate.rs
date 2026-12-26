@@ -28,6 +28,9 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
             "-bands",
             "-points",
             "30",
+            "-dos",
+            "-smooth",
+            "0.1",
         ])
         .current_dir(&work)
         .output()
@@ -61,8 +64,14 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
     assert_eq!(events.iter().filter(finished).count(), 7);
     // the band structure follows the converged cycle, before the end is recorded; the files of the k-mesh stay
     let n = events.len();
-    assert!(events[n - 3].contains(r#""stage":"bands""#), "{}", events[n - 3]);
-    assert!(events[n - 2].contains(r#""event":"bands""#), "{}", events[n - 2]);
+    assert!(events[n - 5].contains(r#""stage":"bands""#), "{}", events[n - 5]);
+    assert!(events[n - 4].contains(r#""event":"bands""#), "{}", events[n - 4]);
+    // then the densities of states, from the eigenvectors of the k-mesh that the band structure put back
+    assert!(events[n - 3].contains(r#""stage":"dos""#), "{}", events[n - 3]);
+    assert!(events[n - 2].contains(r#""event":"dos""#), "{}", events[n - 2]);
+    let dos = std::fs::read_to_string(work.join("c.dos.json")).unwrap();
+    assert!(dos.contains(r#""part":"total""#) && dos.contains(r#""density_unit":"states/eV""#));
+    assert!(work.join("c.qtl").exists() && work.join("c.dos1ev").exists() && work.join("c.clmval").exists());
     let plot = std::fs::read_to_string(work.join("c.bands.json")).unwrap();
     assert!(plot.contains(r#""label":"GAMMA""#) && plot.contains(r#""unit":"eV""#));
     assert!(work.join("c.energy").exists() && work.join("c.vector").exists() && work.join("c.spaghetti_ene").exists());
