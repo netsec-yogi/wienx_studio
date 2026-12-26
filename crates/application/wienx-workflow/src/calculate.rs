@@ -129,13 +129,14 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 target = 3;
                 for_bands = Some(Vec::new());
             }
-            (other, 0) => return Err(Error::Invalid(format!("unknown option {other} of calculate"))),
-            (other, 1) => for_init.push(other),
-            (other, 2) => for_scf.push(other),
+            // also right after the options of the cycle, without a band structure before it
             ("-dos", 0..=3) => {
                 target = 4;
                 for_dos = Some(Vec::new());
             }
+            (other, 0) => return Err(Error::Invalid(format!("unknown option {other} of calculate"))),
+            (other, 1) => for_init.push(other),
+            (other, 2) => for_scf.push(other),
             (other, 3) => for_bands.get_or_insert_with(Vec::new).push(other),
             (other, _) => for_dos.get_or_insert_with(Vec::new).push(other),
         }

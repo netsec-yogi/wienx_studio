@@ -9,7 +9,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 | Deliverable (MASTER_PROMPT.md, part 19) | State | Evidence |
 |---|---|---|
 | Builds on Linux | yes, Ubuntu 24.04 | `tools/check.sh`: fmt, check, clippy with warnings as errors, all clean |
-| Installs and launches | package built; launch tested; **installation not performed** | `tools/package.sh` gives `WienX Studio_0.1.0_amd64.deb` (5.4 MiB, depends on `libwebkit2gtk-4.1-0`, `libgtk-3-0`). The binary unpacked from the package was started on a virtual screen (Xvfb): the interface loaded and made 9 successful requests through the Tauri command. `dpkg -i` needs administrator rights and was not run. |
+| Installs and launches | package built; launch tested; **installation not performed** | `tools/package.sh` gives `WienX Studio_0.1.0_amd64.deb` (11.1 MiB, depends on `libwebkit2gtk-4.1-0`, `libgtk-3-0`): the application `/usr/bin/wienx-desktop` (the engine of its calculations is the same program), the command-line programs `/usr/bin/wienx`, a desktop entry and icons. Rebuilt on 2026-12-26 and unpacked without installing: the engine of the unpacked application ran silicon from the struct file to the converged energy with densities of states, `wienx` ran, and the application started on a virtual screen (Xvfb), created its data folder and stayed up; its window was not looked at. `dpkg -i` needs administrator rights and was not run. |
 | Create, save, reopen projects | yes | store tests (reopen, update, duplicate, trash, checksum, newer schema refused); end-to-end step 2, 5, 7 |
 | Import CIF files | yes, when the file lists its symmetry operations | quartz test (9 atoms, Si–O 1.61 Å, 2.65 g/cm³); end-to-end step 3 |
 | Display actual atomic structures | yes | end-to-end step 3 checks that the 3D view is drawn; screenshots were inspected |
@@ -68,6 +68,10 @@ without symmetry, 7 in which the original fails.
 
 ## Since v0.1
 
+- **Fixed: a calculation with densities of states and no band structure failed** with "unknown option -dos"
+  (since the densities of states were added): `wienx calculate` knew `-dos` only after `-bands`. Found when the
+  engine of the unpacked package was tried; the tests had always asked for both. A test now runs the cycle
+  with `-dos` alone.
 - **Densities of states that reach the energy asked for** (`wienx dos -numk N [-de E]`, `wienx lapw1 -de E`;
   D-049).
   - Found with bcc iron: `tetra`, as in WIEN2k, ends every curve at the lowest energy of the highest band

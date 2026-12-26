@@ -28,7 +28,10 @@ cargo build --release
 (cd frontend && npm install && npm run build)
 target/release/wienx-desktop                             # the desktop window
 target/release/wienx-server --frontend frontend/dist     # or: a browser at http://127.0.0.1:7878
-tools/package.sh                                         # Debian package in target/release/bundle/deb
+tools/package.sh                                         # Debian package in target/release/bundle/deb: the
+                                                         # application and the command-line programs (wienx)
+# install on a test system: sudo apt install "./WienX Studio_0.1.0_amd64.deb"   (apt fetches libwebkit2gtk-4.1-0
+# and libgtk-3-0 if they are missing); start "WienX Studio" from the menu or wienx-desktop; remove: sudo apt remove wien-x-studio
 tools/check.sh                                           # every quality gate
 ```
 

@@ -140,6 +140,9 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
         "{last}"
     );
     assert_eq!(text.lines().filter(|e| e.contains(r#""event":"end""#)).count(), 1);
+    // densities of states alone, as a job without a band structure asks for them
+    let run = post(&["-dos", "-smooth", "0.1"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(post(&[]).status.code(), Some(2));
     assert_eq!(post(&["-scf", "-i", "1"]).status.code(), Some(2));
     // an option that the initialisation refuses ends the record with the reason
@@ -164,6 +167,19 @@ fn silicon_from_the_struct_file_with_a_record_of_events() {
     let last = text.lines().last().unwrap();
     assert!(
         last.contains(r#""result":"failed""#) && last.contains("the band structure: "),
+        "{text}"
+    );
+    // a whole calculation with densities of states and no band structure: -dos follows the options of the cycle
+    let run = Command::new(env!("CARGO_BIN_EXE_wienx"))
+        .args(["calculate", "c", "-events", "dos.jsonl", "-init", "-numk", "10"])
+        .args(["-scf", "-ec", "0.001", "-dos", "-smooth", "0.1"])
+        .current_dir(&work)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(work.join("dos.jsonl")).unwrap();
+    assert!(
+        text.contains(r#""event":"dos""#) && !text.contains(r#""stage":"bands""#),
         "{text}"
     );
     std::fs::remove_dir_all(&work).unwrap();
