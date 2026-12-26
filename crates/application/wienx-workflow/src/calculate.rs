@@ -81,6 +81,11 @@ fn gap(case: &str) -> Option<String> {
 /// sphere radii as `wienx setrmt` chooses them (the file given is kept as `CASE.struct_given`), then
 /// `wienx init` with its options, then `wienx scf` with its options, in the current directory.
 ///
+/// With `-afm OPERATION` the calculation is that of an antiferromagnet whose spin down follows from spin up
+/// by a symmetry operation: after the initialisation (which has to be spin-polarized, with moments up and
+/// down) `wienx afminput` writes the rules from the operation, and the cycle is `wienx scf -afm`. The operation
+/// is one word: a translation `X,Y,Z`, or three rows `R R R T; R R R T; R R R T`.
+///
 /// With `-bands` the band structure follows a cycle that converged, as `wienx bands` with these options
 /// makes it; whether its path can be made is tested right after the initialisation. With `-dos` the densities
 /// of states follow, as `wienx dos` with these options makes them.
@@ -98,6 +103,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut go_on, mut post) = (false, false);
     let (mut find_symmetry, mut set_radii) = (false, false);
     let mut exact: Option<&str> = None;
+    let mut between: Option<&str> = None;
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     let mut for_bands: Option<Vec<&str>> = None;
     let mut for_dos: Option<Vec<&str>> = None;
@@ -123,6 +129,11 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 (find_symmetry, exact) = (true, Some(*tolerance));
             }
             ("-setrmt", 0) => set_radii = true,
+            ("-afm", 0) => {
+                between = Some(*words.next().ok_or_else(|| {
+                    Error::Invalid("-afm needs the operation between the spins, such as 0.5,0.5,0.5".into())
+                })?);
+            }
             ("-init", 0) => target = 1,
             ("-scf", 0 | 1) => target = 2,
             ("-bands", 0..=2) => {
@@ -159,6 +170,14 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     if let Some(options) = &for_dos {
         crate::dos::check(options).map_err(|e| Error::Invalid(format!("the densities of states: {e}")))?;
     }
+    if between.is_some() {
+        if post {
+            return Err(Error::Invalid("-post does not go with -afm".into()));
+        }
+        if !for_scf.contains(&"-afm") {
+            for_scf.push("-afm");
+        }
+    }
     if post {
         return after(
             case,
@@ -173,7 +192,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         case,
         go_on.then_some(earlier),
         (find_symmetry, exact, set_radii),
-        &for_init,
+        (&for_init, between),
         (&for_scf, for_bands.as_deref()),
         &mut record,
     );
@@ -294,7 +313,7 @@ fn stages(
     case: &str,
     earlier: Option<Earlier>,
     (find_symmetry, exact, set_radii): (bool, Option<&str>, bool),
-    for_init: &[&str],
+    (for_init, between): (&[&str], Option<&str>),
     (for_scf, for_bands): (&[&str], Option<&[&str]>),
     record: &mut Record,
 ) -> Result<End> {
@@ -315,6 +334,14 @@ fn stages(
             programs::replace(&given, &wienx_core::files::read(&structure)?)?;
         }
         prepare(case, (find_symmetry, exact, set_radii), for_init)?;
+        if let Some(operation) = between {
+            // the rules of the antiferromagnet, for the struct file as the initialisation left it
+            let _ = std::fs::remove_file(format!("{case}.inclmcopy"));
+            let option = if operation.contains(';') { "-op" } else { "-shift" };
+            programs::afminput(case, &[option, operation])
+                .map_err(|e| Error::Invalid(format!("the operation between the spins: {}", plain(&e))))?;
+            record.add(json!({ "event": "afminput", "operation": operation }));
+        }
         wienx_core::files::write(initialised(case), "")?;
     }
     // a path that cannot be made is refused now and not after the cycle

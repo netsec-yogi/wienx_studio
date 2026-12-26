@@ -120,6 +120,7 @@ fn request(name: &str, what: &str) -> Request {
         scf_options: vec![what.into()],
         find_symmetry: false,
         symmetry_tolerance: None,
+        spin_operation: None,
         from_structure: false,
         set_radii: false,
         threads: Some(3),

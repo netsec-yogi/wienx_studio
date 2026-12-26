@@ -57,8 +57,26 @@ fn antiferromagnetic_chromium_as_runafm_lapw() {
     let message = String::from_utf8_lossy(&refused.stderr).into_owned();
     assert!(message.contains("c.inclmcopy is missing or empty"), "{message}");
 
+    // the rules, from the translation between the two atoms: the file of afminput of WIEN2k
+    let made = wienx(&work, &["afminput", "c", "-shift", "0.5,0.5,0.5"]);
+    done(&made);
+    let said = String::from_utf8_lossy(&made.stdout).into_owned();
+    assert!(said.contains("c.inclmcopy written"), "{said}");
     let rules = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/reference/magnetism/cr_afm.inclmcopy");
-    std::fs::copy(rules, work.join("c.inclmcopy")).unwrap();
+    assert_eq!(
+        std::fs::read(work.join("c.inclmcopy")).unwrap(),
+        std::fs::read(rules).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(work.join("c.inclmcopy_st")).unwrap(),
+        std::fs::read(work.join("c.inclmcopy")).unwrap()
+    );
+    // a second call leaves the rules that are there, and an operation that is none is refused
+    done(&wienx(&work, &["afminput", "c", "-shift", "0.5,0.5,0.5"]));
+    let refused = wienx(&work, &["afminput", "c", "-shift", "0.25,0,0"]);
+    assert!(!refused.status.success());
+    let message = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(message.contains("where the structure has no atom"), "{message}");
     let run = wienx(&work, &scf);
     done(&run);
     let said = String::from_utf8_lossy(&run.stdout).into_owned();

@@ -648,6 +648,108 @@ fn spin_rules(case: &str) -> Result<wienx_density::spin_copy::Rules> {
     in_file(case, "inclmcopy", read(case, "inclmcopy")?.parse())
 }
 
+/// `afminput`: the rules of an antiferromagnet, `case.inclmcopy_st` (and `case.inclmcopy` if there is none).
+pub fn afminput(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_density::spin_rules::{self, FromSupergroup, Operation};
+    let mut flags = Flags(options.to_vec());
+    let shift: Option<String> = flags.value("-shift")?;
+    let given: Option<String> = flags.value("-op")?;
+    flags.finish()?;
+    let numbers = |text: &str, count: usize, what: &str| -> Result<Vec<f64>> {
+        let values: Vec<f64> = text
+            .split([' ', ',', ';', '\n', '\t'])
+            .filter(|w| !w.is_empty())
+            .map(|w| w.parse::<f64>().ok().filter(|v| v.is_finite()))
+            .collect::<Option<_>>()
+            .ok_or_else(|| Error::Invalid(format!("{what}: '{text}' is not a list of numbers")))?;
+        if values.len() == count {
+            Ok(values)
+        } else {
+            Err(Error::Invalid(format!(
+                "{what}: {count} numbers are needed, {} are given",
+                values.len()
+            )))
+        }
+    };
+    let s = load(&format!("{case}.struct"))?;
+    let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
+    let between = if let Some(text) = given {
+        if shift.is_some() {
+            return Err(Error::Invalid("give either -op or -shift".into()));
+        }
+        let v = numbers(&text, 12, "-op")?;
+        let mut rotation = [[0; 3]; 3];
+        let mut translation = [0.0; 3];
+        for i in 0..3 {
+            for j in 0..3 {
+                let x = v[4 * i + j];
+                if x.fract() != 0.0 || x.abs() > 2.0 {
+                    return Err(Error::Invalid(format!(
+                        "-op: the rotation is given in lattice coordinates, with whole numbers; {x} is none"
+                    )));
+                }
+                rotation[i][j] = x as i32;
+            }
+            translation[i] = v[4 * i + 3];
+        }
+        Operation { rotation, translation }
+    } else if filled("struct_supergroup") {
+        let supergroup = load(&format!("{case}.struct_supergroup"))?;
+        match in_file(case, "struct_supergroup", spin_rules::from_supergroup(&s, &supergroup))? {
+            FromSupergroup::Found(operation) => {
+                if shift.is_some() {
+                    return Err(Error::Invalid(format!(
+                        "-shift: {case}.struct_supergroup has more operations than {case}.struct, and the \
+                         operation between the spins is taken from it; give -op to set another one"
+                    )));
+                }
+                println!("the operation between the spins, from {case}.struct_supergroup:");
+                for i in 0..3 {
+                    let r = operation.rotation[i];
+                    println!("{:4}{:4}{:4}{:10.5}", r[0], r[1], r[2], operation.translation[i]);
+                }
+                operation
+            }
+            FromSupergroup::TranslationNeeded => {
+                let Some(text) = shift else {
+                    return Err(Error::Invalid(format!(
+                        "{case}.struct_supergroup has as many operations as {case}.struct: the two spins are \
+                         connected by a translation, to be given with -shift X,Y,Z (0.5,0.5,0.5 for bcc Cr)"
+                    )));
+                };
+                let v = numbers(&text, 3, "-shift")?;
+                Operation::shift([v[0], v[1], v[2]])
+            }
+        }
+    } else if let Some(text) = shift {
+        let v = numbers(&text, 3, "-shift")?;
+        Operation::shift([v[0], v[1], v[2]])
+    } else {
+        return Err(Error::Invalid(format!(
+            "the operation that turns spin up into spin down is needed: -shift X,Y,Z for a translation, -op \
+             \"R R R T; R R R T; R R R T\" for a rotation with a translation, or the struct file of the \
+             structure without moments as {case}.struct_supergroup"
+        )));
+    };
+    let harmonics = in_file(
+        case,
+        "clmup",
+        spin_rules::harmonics(&read(case, "clmup")?, s.sites.len()),
+    )?;
+    let text = spin_rules::rules(&s, &harmonics, &between)?;
+    wienx_core::files::write(format!("{case}.inclmcopy_st"), &text)?;
+    println!("{case}.inclmcopy_st written");
+    if filled("inclmcopy") {
+        if std::fs::read(format!("{case}.inclmcopy")).is_ok_and(|old| old != text.as_bytes()) {
+            println!("{case}.inclmcopy is there and differs; it is left as it is");
+        }
+    } else {
+        wienx_core::files::write(format!("{case}.inclmcopy"), &text)?;
+        println!("{case}.inclmcopy written");
+    }
+    Ok(true)
+}
+
 /// `clmcopy`: in an antiferromagnet, the density and the record of spin down from those of spin up. Without
 /// option the valence density (`case.clmvalup` to `case.clmvaldn`), with `-sum` the whole density of a spin
 /// (`case.clmup` to `case.clmdn`); `case.scf2up` becomes `case.scf2dn` either way.

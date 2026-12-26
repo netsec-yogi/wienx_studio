@@ -41,7 +41,9 @@ A `linuxgfortran` configuration is provided (`SRC/siteconfig_lapw:4628`).
 `runsp_lapw`, `runafm_lapw` and `runfsm_lapw` are variants for spin-polarized, antiferromagnetic and fixed-moment runs.
 In WienX they are one command: `wienx scf` runs the spin-polarized cycle when the densities of two spins are there,
 with `-fsm M` the cycle with a fixed spin moment, and with `-afm` the antiferromagnetic one (`lapw1` and `lapw2` for
-spin up only, `clmcopy` for spin down).
+spin up only, `clmcopy` for spin down). The rules of `clmcopy`, `case.inclmcopy`, come from `wienx afminput` (the
+operation between the spins is given, or taken from `case.struct_supergroup`); `wienx calculate -afm OPERATION`
+does both after the initialisation.
 
 ### Convergence
 

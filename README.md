@@ -73,8 +73,9 @@ wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
 wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEsol); spin-polarized if CASE.clmup/clmdn exist
 # spin-polarized: wienx init CASE -sp [-moments ud...], then wienx scf CASE (as init_lapw -sp and runsp_lapw);
 # fixed spin moment: wienx scf CASE -fsm M (as runfsm_lapw -m M)
-# antiferromagnet with the symmetry between the spins: wienx scf CASE -afm (as runafm_lapw; needs CASE.inclmcopy
-#   of afminput of WIEN2k); wienx clmcopy CASE [-sum] and wienx struct_afm_check CASE are its two programs
+# antiferromagnet with the symmetry between the spins: wienx afminput CASE -shift 0.5,0.5,0.5 (or -op "R R R T;
+#   R R R T; R R R T", or CASE.struct_supergroup) writes the rules CASE.inclmcopy, then wienx scf CASE -afm (as
+#   afminput and runafm_lapw); wienx clmcopy CASE [-sum] and wienx struct_afm_check CASE are its two programs
 # wienx instgen CASE [-up|-dn|-nm|-ask LETTERS]: atomic configurations with a moment for each atom (instgen_lapw)
 # single programs: wienx lapw1 CASE -up, -dn; wienx lapw2 CASE -up, -dn; wienx lcore CASE -up, -dn; wienx mixer CASE
 # band structure of a converged calculation: wienx bands CASE [-points N] [-corners 'GAMMA 0 0 0, X 1/2 0 0 | ...']
@@ -116,6 +117,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/compare_bands.py WORKDIR [CASEDIR...]` | `wienx lapw1 -band`, `wienx spaghetti` and `wienx bands` against `x lapw1 -band` and `x spaghetti` on crystals of all lattice types and on converged calculations |
 | `validation/compare_instgen.py WORKDIR` | `wienx instgen` against `instgen_lapw` for every element with `-up`, `-dn`, `-nm` and `-ask` |
 | `validation/compare_clmcopy.sh WORKDIR [-golden]` | `wienx clmcopy` against the original on the test cases of `afminput` (NiO, CuO, Cr) and on a small case with a record of `lapw2` and forces; the original is also built with double-precision phases for it |
+| `validation/compare_afminput.sh WORKDIR [-golden]` | `wienx afminput` against the original (unchanged, and with its defect D-33 mended) on its three test cases and on Cr, FeF2 in two cells and MnTe; the rules of both are also tested on the densities of `dstart` (`afminput_density.py`) |
 | `validation/compare_spin_mixer.py WORKDIR` | `wienx mixer` with two spins against the comparison build of the original: `PRATT`, first `MSR1` step, superposed core, equal spins |
 | `validation/scf_with_lapw0.sh FILE.struct WORKDIR` | Runs a full SCF of the original twice, once with `wienx lapw0` in place of its `lapw0`, and compares the energies of every iteration |
 | `validation/compare_init.py WORKDIR` | Compares `wienx init` with `init_lapw -b` in all files it writes, over 162 structures and eleven sets of options (two with `-sp`); with `PREC=1` at the precisions 2 and 3; with `SETRMT=1` after `setrmt`, with `SGROUP=1` after writing each structure atom by atom and running `sgroup` and `setrmt` (the way of a calculation from the structure of a project) |

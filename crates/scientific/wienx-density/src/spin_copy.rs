@@ -669,6 +669,15 @@ pub struct Positions {
 /// text and the block of precise positions is written after it as the original writes it, so that everything
 /// else stays as it is in the file.
 ///
+/// One difference from the original, on purpose: it reads the rows of the operation between the spins into
+/// the columns of its matrix (which is what `clmcopy` needs for the plane waves) and multiplies the positions
+/// with that, the transposed rotation. For a rotation whose matrix is not symmetric (a threefold, fourfold or
+/// sixfold axis) the image is then a wrong one, positions of the second atom are "adapted" that were right,
+/// and the struct file no longer fits its local rotation matrices and the rules. Here the operation acts on
+/// positions as `afminput` takes it and as the struct file writes its own
+/// (`docs/NUMERICAL_ALGORITHMS.md`, D-35). And a position that is the image shifted by a centring translation
+/// of the lattice is the image: the original knows no centring and writes the shifted copy into the file.
+///
 /// # Errors
 /// If the rules name atoms that the structure does not have, or give no operation in lattice coordinates for a
 /// pair of two different atoms.
@@ -682,6 +691,14 @@ pub fn check_positions(rules: &Rules, structure: &Structure, text: &str) -> Resu
         } else {
             x
         }
+    };
+    let centrings: &[[f64; 3]] = match structure.lattice.trim() {
+        "F" => &[[0.0, 0.5, 0.5], [0.5, 0.0, 0.5], [0.5, 0.5, 0.0]],
+        "B" => &[[0.5, 0.5, 0.5]],
+        "CXY" => &[[0.5, 0.5, 0.0]],
+        "CXZ" => &[[0.5, 0.0, 0.5]],
+        "CYZ" => &[[0.0, 0.5, 0.5]],
+        _ => &[],
     };
     let first_of = |atom: usize| -> usize { structure.sites[..atom - 1].iter().map(|s| s.positions.len()).sum() };
     let mut positions: Vec<[f64; 3]> = structure.sites.iter().flat_map(|s| s.positions.clone()).collect();
@@ -717,15 +734,16 @@ pub fn check_positions(rules: &Rules, structure: &Structure, text: &str) -> Resu
             let p = positions[one + i];
             let mut turned = [0.0; 3];
             for a in 0..3 {
+                // the operation as afminput takes it and as the struct file writes its own: each row of the
+                // file gives one coordinate of the image (the original multiplies by the columns, D-35)
                 turned[a] = wrap(
-                    f64::from(rules.rotation[0][a]) * p[0]
-                        + f64::from(rules.rotation[1][a]) * p[1]
-                        + f64::from(rules.rotation[2][a]) * p[2]
+                    f64::from(rules.rotation[a][0]) * p[0]
+                        + f64::from(rules.rotation[a][1]) * p[1]
+                        + f64::from(rules.rotation[a][2]) * p[2]
                         + rules.translation[a],
                 );
             }
             let mut new = [0.0; 3];
-            let mut off = false;
             for a in 0..3 {
                 new[a] = wrap(
                     f64::from(rotation[a][0]) * turned[0]
@@ -733,14 +751,18 @@ pub fn check_positions(rules: &Rules, structure: &Structure, text: &str) -> Resu
                         + f64::from(rotation[a][2]) * turned[2]
                         + shift[a],
                 );
-                let mut delta = new[a] - positions[two + i][a];
-                if delta > 0.99 {
-                    delta -= 1.0;
-                }
-                if delta < -0.99 {
-                    delta += 1.0;
-                }
-                off = off || delta.abs() >= 0.000_000_1;
+            }
+            let apart = |centring: &[f64; 3]| {
+                (0..3).any(|a| {
+                    let mut delta = new[a] + centring[a] - positions[two + i][a];
+                    delta -= delta.round();
+                    delta.abs() >= 0.000_000_1
+                })
+            };
+            let off = apart(&[0.0; 3]);
+            // the same atom, written in the copy of the cell that the centring of the lattice gives: it stays
+            if off && centrings.iter().any(|c| !apart(c)) {
+                continue;
             }
             if off {
                 changed = true;

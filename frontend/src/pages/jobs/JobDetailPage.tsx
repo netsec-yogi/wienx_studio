@@ -370,6 +370,9 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
                     ? "space group and equivalent atoms found first (sgroup)"
                     : `found with tolerance ${job.symmetry_tolerance}, atoms moved onto their sites, then sgroup`,
               },
+              ...(job.spin_operation === undefined || job.spin_operation === null
+                ? []
+                : [{ label: "Antiferromagnet", value: <>spin down from spin up by the operation <code>{job.spin_operation}</code></> }]),
               { label: "Sphere radii", value: job.set_radii ? "set from the neighbour distances (setrmt)" : "as in the struct file" },
               { label: "Threads", value: job.threads === null ? "chosen by the engine (all cores)" : String(job.threads) },
               {

@@ -384,6 +384,15 @@ fn a_calculation_starts_from_the_structure_of_the_project() {
         file.contains("Si1        NPT=") && file.contains("Si8        NPT="),
         "{file}"
     );
+    // an antiferromagnet: the operation between the spins goes to the engine, the cycle is the one for it
+    let afm = json!({ "project_id": project, "name": "afm", "struct_file": silicon(), "settings":
+        { "spin_polarized": true, "moments": "ud", "spin_operation": " 0.5, 0.5,0.5 " } });
+    let (made, log, _) = run(afm);
+    assert_eq!(made["job"]["spin_operation"], "0.5,0.5,0.5");
+    assert_eq!(
+        log,
+        "engine called with: engine calculate case -events ../events.jsonl -afm 0.5,0.5,0.5 -init -sp -moments ud -scf -sp -afm"
+    );
     // rounded positions: the tolerance goes to the engine, which makes the structure exact
     let rounded = json!({ "project_id": project, "name": "rounded", "settings": { "symmetry_tolerance": "0.0002" } });
     let (made, log, _) = run(rounded);

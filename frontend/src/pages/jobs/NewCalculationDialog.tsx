@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { formatBytes } from "../../lib/format";
-import { PARTS, bandPathError, decimalError, integerError } from "../../lib/jobs";
+import { PARTS, bandPathError, decimalError, integerError, spinOperationError } from "../../lib/jobs";
 import { api } from "../../services/api";
 import { useApp } from "../../state/contexts";
 import type { CalculationSettings, JobSummary, NewCalculation, Project } from "../../types/api";
@@ -81,6 +81,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [spin, setSpin] = useState<"no" | "yes">("no");
   const [moments, setMoments] = useState("");
   const [fixedMoment, setFixedMoment] = useState("");
+  const [spinOperation, setSpinOperation] = useState("");
   const [bands, setBands] = useState<"no" | "yes">("no");
   const [bandPath, setBandPath] = useState("");
   const [bandAtom, setBandAtom] = useState("");
@@ -115,6 +116,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       spin === "yes" && fixedMoment.trim() !== "" && !(/^-?(\d+\.?\d*|\.\d+)$/.test(fixedMoment.trim()) && Math.abs(Number(fixedMoment)) <= 1000)
         ? "The fixed spin moment is a decimal number of Bohr magnetons, such as 2.2 or 0."
         : null,
+    spinOperation: spin === "yes" && spinOperation.trim() !== "" ? spinOperationError(spinOperation, moments, fixedMoment) : null,
     bandPath: bands === "yes" ? bandPathError(bandPath) : null,
     bandAtom: bands === "yes" ? integerError(bandAtom, "The atom", 1, 9999) : null,
     dosKpoints: dos === "yes" ? integerError(dosKpoints, "The number of k-points", 1, 1000000) : null,
@@ -151,6 +153,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (spin === "yes") settings.spin_polarized = true;
     if (spin === "yes" && moments.trim() !== "") settings.moments = moments.trim();
     if (spin === "yes" && fixedMoment.trim() !== "") settings.fixed_moment = fixedMoment.trim();
+    if (spin === "yes" && spinOperation.trim() !== "") settings.spin_operation = spinOperation.trim();
     if (bands === "yes") settings.band_structure = true;
     if (bands === "yes" && bandPath.trim() !== "") settings.band_path = bandPath.trim();
     if (bands === "yes" && bandAtom.trim() !== "") {
@@ -283,6 +286,15 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               unit="μB"
               hint="Empty: the moment is found by the cycle. A number: the spin moment of the whole cell is kept at this value in every iteration (runfsm_lapw -m of WIEN2k); each spin then has a Fermi energy of its own, and the total energy is that of this moment."
               numeric
+            />
+          )}
+          {spin === "yes" && (
+            <TextField
+              label="Operation between the spins"
+              value={spinOperation}
+              onChange={setSpinOperation}
+              error={shown(errors.spinOperation)}
+              hint="Empty: both spins are calculated. For an antiferromagnet whose spin down is the image of spin up: the symmetry operation of the structure without moments that the magnetic order has lost, in the coordinates of the struct file. A translation such as 0.5,0.5,0.5, or three rows of rotation and translation such as 0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5. Only spin up is then calculated (afminput and runafm_lapw of WIEN2k); an operation that does not turn every atom into an atom ends the calculation with a message."
             />
           )}
           <TextField

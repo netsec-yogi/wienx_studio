@@ -300,6 +300,8 @@ export interface Job {
   set_radii: boolean;
   find_symmetry: boolean;
   symmetry_tolerance: string | null;
+  /** The operation between the spins of an antiferromagnet whose spin down follows from spin up, if it is one. */
+  spin_operation?: string | null;
   from_structure: boolean;
   threads: number | null;
   pid: number | null;
@@ -394,6 +396,8 @@ export interface CalculationSettings {
   moments?: string;
   /** The spin moment of the cell in Bohr magnetons that the cycle keeps fixed, as a decimal number. Only with spin_polarized. */
   fixed_moment?: string;
+  /** For an antiferromagnet whose spin down follows from spin up: the operation between the spins, a translation "X,Y,Z" or the rows "R R R T; R R R T; R R R T". Only with spin_polarized and moments up and down, not with fixed_moment. */
+  spin_operation?: string;
   /** Absent: looked for in the structure of a project, not in a struct file. */
   find_symmetry?: boolean;
   /** For rounded positions: the symmetry is found with this tolerance and the structure made exact for it. */

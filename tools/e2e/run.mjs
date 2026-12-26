@@ -382,6 +382,48 @@ try {
     assert.ok(detail.iteration_records.every((record) => /^\d\.\d{5}$/.test(record.moment)), JSON.stringify(detail.iteration_records));
   });
 
+  await step("an antiferromagnet: chromium with the operation between its spins runs for spin up only", async () => {
+    const project = (await api("POST", "/projects", { name: "Chromium run" })).body;
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Chromium run" });
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/reference/magnetism/cr_afm.struct"));
+    await dialog.getByText(/cr_afm\.struct \(/).waitFor();
+    await dialog.getByLabel("Name").fill("chromium");
+    await dialog.getByLabel("Magnetism").selectOption({ label: "Spin-polarized (collinear)" });
+    await dialog.getByLabel("Starting moments").fill("ud");
+    // a translation that is none of the crystal would end the job; a text that is no operation is not sent
+    await dialog.getByLabel("Operation between the spins").fill("half a cell");
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("100");
+    await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await dialog.getByText(/The operation is a translation such as/).waitFor();
+    await dialog.getByLabel("Operation between the spins").fill("0.5,0.5,0.5");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "chromium" }).waitFor();
+    await page.getByText("Antiferromagnet", { exact: true }).waitFor();
+    // iterations and energy as init_lapw -b -sp -prec 1 -numk 100 with the moments ud, afminput with this
+    // translation and runafm_lapw -ec 0.001 of WIEN2k 24.1 give them (compared on 2026-12-26)
+    await page.getByText("Converged after 10 iterations").waitFor({ timeout: 180000 });
+    await page.getByText("-4203.55857030 Ry").waitFor();
+    const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
+    assert.equal(job.job.spin_operation, "0.5,0.5,0.5");
+    assert.deepEqual(job.job.init_options, ["-prec", "1", "-numk", "100", "-vxc", "PBE", "-sp", "-moments", "ud"]);
+    assert.deepEqual(job.job.scf_options, ["-ec", "0.001", "-i", "40", "-sp", "-afm"]);
+    const detail = (await api("GET", `/jobs/${job.job.id}`)).body;
+    assert.equal(detail.end.moment, "0.00000");
+    assert.equal(detail.iteration_records.length, 10);
+    // the rules are those of afminput of WIEN2k, and the moments of the two atoms are opposite
+    const rules = (await api("GET", `/jobs/${job.job.id}/files/case.inclmcopy`)).body.text;
+    assert.equal(rules, readFileSync(join(here, "../../validation/reference/magnetism/cr_afm.inclmcopy"), "utf8"));
+    const scf = (await api("GET", `/jobs/${job.job.id}/files/case.scf`)).body.text;
+    const moment = (atom) => scf.split("\n").filter((line) => line.startsWith(`:MMI00${atom}`)).pop().trim().split(/\s+/).pop();
+    assert.equal(moment(1), "0.91002");
+    assert.equal(moment(2), "-0.91002");
+  });
+
   await step("a silicon calculation with a band structure and densities of states: what the real engine wrote is drawn", async () => {
     const project = (await api("POST", "/projects", { name: "Silicon bands" })).body;
     await page.goto(`${base}/#/jobs`);

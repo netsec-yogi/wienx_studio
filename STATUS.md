@@ -1,6 +1,6 @@
 # Status
 
-Last update: 2026-12-25. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
+Last update: 2026-12-26. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
 WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), without spin polarization and with it (`wienx init -sp`; collinear with a ferromagnetic start, as `init_lapw -sp` and `runsp_lapw`), with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at all four precisions. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin-orbit coupling). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
@@ -24,9 +24,9 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 345 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle and `clmcopy`) |
-| `npm test` (frontend unit tests) | 68 passed, 0 failed (2026-12-26) |
-| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 18 steps passed (2026-12-26; one spin-polarized calculation of bcc Fe and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
+| `cargo test --workspace` | 353 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy` and `afminput`) |
+| `npm test` (frontend unit tests) | 69 passed, 0 failed (2026-12-26) |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 19 steps passed (2026-12-26; one spin-polarized calculation of bcc Fe, one antiferromagnetic of Cr and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
@@ -471,8 +471,30 @@ without symmetry, 7 in which the original fails.
     records with and without forces, with the lines that the original leaves out left out (D-32). Whole
     calculations against `runafm_lapw` (`AFM=... scf_alone.sh`): bcc Cr in 19 iterations and NiO in 16
     iterations in both programs, final energies, moments and Fermi energies as printed, converged densities
-    within 3e-11. **Not there yet:** `afminput`, which writes `case.inclmcopy` (the file of WIEN2k is read);
-    for that reason no setting in the application; density matrices in `clmcopy`.
+    within 3e-11.
+  - **The rules of an antiferromagnet** (`wienx afminput CASE [-shift X,Y,Z | -op "R R R T; R R R T; R R R T"]`,
+    crate `wienx-density`, module `spin_rules`; D-052): `case.inclmcopy` from the struct file, the lattice
+    harmonics of `case.clmup` and the operation between the spins, which is given or taken from
+    `case.struct_supergroup`. Against `afminput` of WIEN2k (`validation/compare_afminput.sh`, seven cases):
+    the file is identical for Cr (test case and a fresh initialisation), NiO and hexagonal MnTe; for the CuO
+    test case identical to the original with its defect D-33 mended (the unchanged original writes rules
+    there that fail on its own densities by 0.5 %). On purpose different for atoms whose local axes are
+    turned (the F atoms of FeF2, D-34: the original ignores the local rotation matrices), and FeF2 in the
+    base-centred cell of the WIEN2k example gets rules where the original stops. Every file is tested on the
+    densities: `case.clmdn` of `dstart` has to be what `clmcopy` makes of `case.clmup`, and is, to 1e-11 of
+    values up to 43, in all cases (with the rules of the original: FeF2 off by 3.6e-2 of 4.9). `struct_afm_check`
+    turns positions with the operation as `afminput` takes it, not transposed as the original does (D-35),
+    and accepts a position in the centred copy of the cell. Whole calculation: FeF2 with the fourfold screw
+    axis between the spins, `wienx scf -afm` in 17 iterations to −5890.52809017 Ry, the plain spin-polarized
+    cycle in 20 iterations (and twice the time) to −5890.52809018 Ry, moments equal as printed; the chain of
+    WIEN2k itself reports convergence there at −5889.34289874 Ry, 1.185 Ry too high (D-34, D-35).
+    **In the application:** the field "Operation between the spins" of a new spin-polarized calculation (API
+    setting `spin_operation`; `wienx calculate -afm OPERATION` writes the rules after the initialisation and
+    runs the cycle for spin up). Chromium started from the application: 10 iterations, −4203.55857030 Ry and
+    ±0.91002 μB, as `afminput` and `runafm_lapw` of WIEN2k with the same settings (end-to-end step).
+    **Not there yet:** finding the operation between the spins without being told; density matrices in
+    `clmcopy`; rules that exchange a cosine and a sine harmonic with opposite signs for the two directions
+    are refused (the file cannot say them; none met).
   - **Not migrated:** all other options of `run_lapw` and `runsp_lapw` (spin-orbit coupling, orbital
     potentials, forces, moving atoms, k-points in parallel, hybrid functionals, iterative
     diagonalization).
@@ -794,5 +816,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-`afminput` (the rules `case.inclmcopy` of an antiferromagnet, now taken from WIEN2k), then the antiferromagnetic
-cycle as a setting in the application; usual k-paths for the other lattices.
+Usual k-paths for the other lattices; the operation between the spins of an antiferromagnet found from the
+structure without moments; more whole spin-polarized calculations against the original.

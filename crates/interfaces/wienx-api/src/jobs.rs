@@ -53,6 +53,14 @@ pub struct CalculationSettings {
     /// own. Only with `spin_polarized`.
     #[serde(default)]
     pub fixed_moment: Option<String>,
+    /// For an antiferromagnet whose spin down follows from spin up by a symmetry operation of the structure
+    /// without moments (`afminput` and `runafm_lapw`; `wienx afminput`, `wienx scf -afm`): that operation, in
+    /// the coordinates of the struct file the initialisation works on. A translation `X,Y,Z` in fractions of
+    /// the lattice constants (`0.5,0.5,0.5`), or three rows of a rotation in whole numbers and a translation,
+    /// `R R R T; R R R T; R R R T`. Only with `spin_polarized` and `moments` that name atoms up and down, and
+    /// not with `fixed_moment`. The programs then run for spin up only.
+    #[serde(default)]
+    pub spin_operation: Option<String>,
     /// Set the sphere radii from the distances to the nearest neighbours before the initialisation, as
     /// `setrmt_lapw` does (default: the radii of the struct file are used).
     #[serde(default)]
@@ -271,7 +279,71 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
         }
         add(&mut scf, "-fsm", t.to_string());
     }
+    if spin_operation(Some(s))?.is_some() {
+        scf.push("-afm".to_string());
+    }
     Ok((init, scf))
+}
+
+/// The operation between the spins of an antiferromagnet, as `wienx calculate -afm` takes it.
+///
+/// # Errors
+/// If the text is neither a translation `X,Y,Z` nor three rows `R R R T`, or the other settings do not
+/// describe an antiferromagnetic start.
+pub fn spin_operation(settings: Option<&CalculationSettings>) -> Result<Option<String>, String> {
+    let Some((s, text)) = settings.and_then(|s| s.spin_operation.as_deref().map(|t| (s, t))) else {
+        return Ok(None);
+    };
+    if !s.spin_polarized {
+        return Err("an operation between the spins was given, but the calculation is not spin-polarized".into());
+    }
+    if s.fixed_moment.is_some() {
+        return Err("an operation between the spins does not go with a fixed spin moment".into());
+    }
+    if !s.moments.as_deref().is_some_and(|m| m.contains('u') && m.contains('d')) {
+        return Err(
+            "an operation between the spins needs starting moments with atoms up and down (moments, such as ud)".into(),
+        );
+    }
+    let shown: String = text.chars().take(60).collect();
+    let number = |word: &str, whole: bool| -> Option<String> {
+        let digits = word.strip_prefix('-').unwrap_or(word);
+        let well_formed = !digits.is_empty()
+            && word.len() <= 12
+            && digits.chars().any(|c| c.is_ascii_digit())
+            && digits.chars().all(|c| c.is_ascii_digit() || (c == '.' && !whole))
+            && digits.matches('.').count() <= 1;
+        let value = word.parse::<f64>().ok()?;
+        (well_formed && value.abs() <= if whole { 1.0 } else { 2.0 }).then(|| word.to_string())
+    };
+    if text.contains(';') {
+        let rows: Vec<&str> = text.split(';').map(str::trim).collect();
+        let mut out = Vec::new();
+        for row in &rows {
+            let words: Vec<&str> = row.split_whitespace().collect();
+            let numbers: Option<Vec<String>> = words.iter().enumerate().map(|(i, w)| number(w, i < 3)).collect();
+            match numbers {
+                Some(n) if n.len() == 4 => out.push(n.join(" ")),
+                _ => out.clear(),
+            }
+        }
+        if rows.len() != 3 || out.len() != 3 {
+            return Err(format!(
+                "the operation between the spins must be three rows of a rotation in whole numbers and a \
+                 translation, such as '0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5', got '{shown}'"
+            ));
+        }
+        Ok(Some(out.join("; ")))
+    } else {
+        let numbers: Option<Vec<String>> = text.split(',').map(|w| number(w.trim(), false)).collect();
+        match numbers {
+            Some(n) if n.len() == 3 => Ok(Some(n.join(","))),
+            _ => Err(format!(
+                "the operation between the spins must be a translation such as 0.5,0.5,0.5 or three rows \
+                 'R R R T; R R R T; R R R T', got '{shown}'"
+            )),
+        }
+    }
 }
 
 /// The options of `wienx bands` if the settings ask for a band structure.
@@ -379,6 +451,7 @@ pub fn request(
     };
     Ok(Request {
         symmetry_tolerance,
+        spin_operation: spin_operation(new.settings.as_ref())?,
         find_symmetry: finds_symmetry(&new),
         from_structure,
         set_radii: from_structure || new.settings.as_ref().is_some_and(|s| s.set_radii),
@@ -462,6 +535,49 @@ mod tests {
         assert_eq!(scf, ["-sp", "-fsm", "2.2"]);
         let (_, scf) = options(Some(&settings(json!({ "spin_polarized": true, "fixed_moment": "-1" })))).unwrap();
         assert_eq!(scf, ["-sp", "-fsm", "-1"]);
+    }
+
+    #[test]
+    fn an_antiferromagnet_is_the_operation_between_its_spins() {
+        let afm = |operation: &str, more: Value| {
+            let mut body = json!({ "spin_polarized": true, "moments": "ud", "spin_operation": operation });
+            for (key, value) in more.as_object().unwrap() {
+                body[key] = value.clone();
+            }
+            settings(body)
+        };
+        let s = afm(" 0.5, 0.5 ,0.5", json!({}));
+        assert_eq!(spin_operation(Some(&s)).unwrap().as_deref(), Some("0.5,0.5,0.5"));
+        let (init, scf) = options(Some(&s)).unwrap();
+        assert_eq!(init, ["-sp", "-moments", "ud"]);
+        assert_eq!(scf, ["-sp", "-afm"]);
+        let s = afm("0 -1 0 0.5;1 0 0  0.5 ; 0 0 1 0.5", json!({}));
+        assert_eq!(
+            spin_operation(Some(&s)).unwrap().as_deref(),
+            Some("0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5")
+        );
+        assert_eq!(spin_operation(None).unwrap(), None);
+        assert_eq!(
+            spin_operation(Some(&settings(json!({ "spin_polarized": true })))).unwrap(),
+            None
+        );
+        for bad in [
+            afm("0.5,0.5", json!({})),
+            afm("0.5,0.5,0.5,0.5", json!({})),
+            afm("0.5,0.5,x", json!({})),
+            afm("0.5,0.5,1e0", json!({})),
+            afm("0.5,0.5,-events", json!({})),
+            afm("0 -1 0 0.5; 1 0 0 0.5", json!({})),
+            afm("0 -1 0 0.5; 1 0 0 0.5; 0 0 1", json!({})),
+            afm("0 -1 0 0.5; 1 0 0 0.5; 0 0 0.5 0.5", json!({})),
+            afm("0 -3 0 0.5; 1 0 0 0.5; 0 0 1 0.5", json!({})),
+            afm("0.5,0.5,0.5", json!({ "fixed_moment": "0" })),
+            afm("0.5,0.5,0.5", json!({ "moments": "uu" })),
+            afm("0.5,0.5,0.5", json!({ "spin_polarized": false, "moments": null })),
+            settings(json!({ "spin_polarized": true, "spin_operation": "0.5,0.5,0.5" })),
+        ] {
+            assert!(options(Some(&bad)).is_err(), "{:?}", bad.spin_operation);
+        }
     }
 
     #[test]

@@ -194,6 +194,14 @@ describe("calculations", () => {
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
     fireEvent.change(within(dialog).getByLabelText("Starting moments"), { target: { value: "ud" } });
     fireEvent.change(within(dialog).getByLabelText("Fixed spin moment (μB)"), { target: { value: "0" } });
+    // an operation between the spins: checked as it is typed, and not together with a fixed moment
+    fireEvent.change(within(dialog).getByLabelText("Operation between the spins"), { target: { value: "0.5,0.5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    expect(await within(dialog).findByText(/The operation is a translation such as 0\.5,0\.5,0\.5/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Operation between the spins"), { target: { value: "0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5" } });
+    expect(await within(dialog).findByText("An operation between the spins does not go with a fixed spin moment.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText("Operation between the spins"), { target: { value: "" } });
     // a band structure with a path of one's own: what is not a list of corners is not sent
     fireEvent.change(within(dialog).getByLabelText("Band structure"), { target: { value: "yes" } });
     fireEvent.change(within(dialog).getByLabelText("Path of the bands"), { target: { value: "GAMMA to X" } });
@@ -227,6 +235,37 @@ describe("calculations", () => {
     await waitFor(() => expect(backend.requests("POST", "/jobs/j-new/stop")).toHaveLength(1));
     expect(await screen.findByRole("button", { name: "Stopping…" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("starts an antiferromagnet with the operation between its spins", async () => {
+    const backend = installFakeBackend();
+    window.location.hash = "#/jobs";
+    render(<App />);
+    const [open] = await screen.findAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Structure"), { target: { value: "file" } });
+    const file = new File(["struct text\n"], "cr.struct", { type: "text/plain" });
+    fireEvent.change(within(dialog).getByLabelText("Struct file"), { target: { files: [file] } });
+    await waitFor(() => expect(within(dialog).getByLabelText<HTMLInputElement>("Name").value).toBe("cr"));
+    // the field belongs to a spin-polarized calculation
+    expect(within(dialog).queryByLabelText("Operation between the spins")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("Magnetism"), { target: { value: "yes" } });
+    fireEvent.change(within(dialog).getByLabelText("Operation between the spins"), { target: { value: "0.5,0.5,0.5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    expect(await within(dialog).findByText("An operation between the spins needs starting moments with atoms up and down, such as ud.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText("Starting moments"), { target: { value: "ud" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings).toMatchObject({ spin_polarized: true, moments: "ud", spin_operation: "0.5,0.5,0.5" });
+    expect(sent.settings).not.toHaveProperty("fixed_moment");
+    // the page of the job names the operation
+    expect(await screen.findByRole("heading", { level: 1, name: "cr" })).toBeTruthy();
+    expect(screen.getByText("Antiferromagnet")).toBeTruthy();
+    expect(screen.getByText("0.5,0.5,0.5")).toBeTruthy();
   });
 
   it("starts a calculation from the structure of the project and leaves symmetry and radii to the engine", async () => {

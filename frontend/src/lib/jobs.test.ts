@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobSummary } from "../types/api";
-import { activity, decimalError, formatDuration, integerError, isFinal } from "./jobs";
+import { activity, decimalError, formatDuration, integerError, isFinal, spinOperationError } from "./jobs";
 
 const summary = (change: Partial<JobSummary>, job: Partial<JobSummary["job"]> = {}): JobSummary => ({
   job: {
@@ -88,5 +88,16 @@ describe("durations and settings", () => {
     expect(integerError("0", "x", 1, 500)).not.toBeNull();
     expect(integerError("2.5", "x", 1, 500)).not.toBeNull();
     expect(integerError("501", "Iterations", 1, 500)).toBe("Iterations must be a whole number from 1 to 500.");
+    // the operation between the spins of an antiferromagnet
+    expect(spinOperationError("0.5,0.5,0.5", "ud", "")).toBeNull();
+    expect(spinOperationError(" -.5 , 0, 0.25", "udn", "")).toBeNull();
+    expect(spinOperationError("0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5", "udnn", "")).toBeNull();
+    expect(spinOperationError("0.5,0.5", "ud", "")).toMatch(/translation such as/);
+    expect(spinOperationError("0 -1 0 0.5; 1 0 0 0.5", "ud", "")).toMatch(/three rows/);
+    expect(spinOperationError("0 -2 0 0.5; 1 0 0 0.5; 0 0 1 0.5", "ud", "")).toMatch(/three rows/);
+    expect(spinOperationError("0.5,0.5,1e0", "ud", "")).toMatch(/translation such as/);
+    expect(spinOperationError("0.5,0.5,0.5", "uu", "")).toMatch(/atoms up and down/);
+    expect(spinOperationError("0.5,0.5,0.5", "", "")).toMatch(/atoms up and down/);
+    expect(spinOperationError("0.5,0.5,0.5", "ud", "0")).toMatch(/fixed spin moment/);
   });
 });

@@ -109,6 +109,10 @@ pub struct Request {
     /// made exact for it; without it the structure must be exact to the tolerance of WIEN2k.
     #[serde(default)]
     pub symmetry_tolerance: Option<String>,
+    /// For an antiferromagnet whose spin down follows from spin up: the operation between the spins, a
+    /// translation `X,Y,Z` or the rows `R R R T; R R R T; R R R T` (`wienx calculate -afm`).
+    #[serde(default)]
+    pub spin_operation: Option<String>,
     /// Whether the struct file was written from the structure of the project.
     #[serde(default)]
     pub from_structure: bool,
@@ -174,6 +178,9 @@ pub struct Job {
     /// The tolerance for rounded positions, if the structure is made exact for its symmetry.
     #[serde(default)]
     pub symmetry_tolerance: Option<String>,
+    /// The operation between the spins of an antiferromagnet, if the calculation uses it.
+    #[serde(default)]
+    pub spin_operation: Option<String>,
     /// Whether the struct file was written from the structure of the project.
     #[serde(default)]
     pub from_structure: bool,
@@ -879,6 +886,11 @@ fn whole(command: &mut Command, job: &Job) {
             (_, false) => vec![],
         })
         .args(job.set_radii.then_some("-setrmt"))
+        .args(
+            job.spin_operation
+                .iter()
+                .flat_map(|operation| ["-afm", operation.as_str()]),
+        )
         .arg("-init")
         .args(&job.init_options)
         .arg("-scf")
@@ -1063,6 +1075,7 @@ impl Manager {
             scf_options: request.scf_options.clone(),
             find_symmetry: request.find_symmetry,
             symmetry_tolerance: request.symmetry_tolerance.clone(),
+            spin_operation: request.spin_operation.clone(),
             from_structure: request.from_structure,
             set_radii: request.set_radii,
             threads: request.threads,

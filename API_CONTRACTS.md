@@ -185,6 +185,18 @@ CalculationSettings   all optional; unknown entries are refused
                                    cycle). Each spin then has a Fermi energy of its own; both are in the
                                    record (case.scf), and fermi_energy of the events is the one printed last,
                                    that of spin down
+  spin_operation: string           only with spin_polarized and moments that name atoms up and down, not with
+                                   fixed_moment: the calculation is that of an antiferromagnet whose spin down
+                                   follows from spin up by a symmetry operation of the structure without
+                                   moments (afminput and runafm_lapw). The operation, in the coordinates of
+                                   the struct file the initialisation works on: a translation "X,Y,Z" in
+                                   fractions of the lattice constants ("0.5,0.5,0.5"), or three rows of a
+                                   rotation in whole numbers (-1, 0, 1) and a translation, "R R R T; R R R T;
+                                   R R R T" ("0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5"); decimal numbers without
+                                   exponent. After the initialisation the engine writes the rules
+                                   (case.inclmcopy, as wienx afminput) and runs the cycle for spin up only
+                                   (-afm of the cycle is added). An operation that does not turn every atom
+                                   into an atom of the structure ends the job with a message that says so
   band_structure: bool             after a cycle that converged also the band structure along a path through
                                    the Brillouin zone (wienx bands: lapw1 on the k-points of the path and
                                    spaghetti, for each spin); default false
@@ -220,7 +232,8 @@ Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed
        message: string (why it failed or was interrupted, or, while queued, why it waits for memory; of a completed
                 job: why a band structure or densities of states asked for afterwards were not made), created_at, started_at?, finished_at?,
        init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
-       find_symmetry: bool, symmetry_tolerance?: string, from_structure: bool (started from the structure of the project),
+       find_symmetry: bool, symmetry_tolerance?: string, spin_operation?: string (the operation between the spins of an
+       antiferromagnet, as the engine receives it), from_structure: bool (started from the structure of the project),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int,
        continued: int (how many times it was continued),
        post?: { bands_options?: [string], dos_options?: [string] } (only while the job is queued or running for a
@@ -321,6 +334,10 @@ limit or exhaust the machine, or their estimates say that they will, the one sta
 again (`displaced` is raised, it is continued later); a job that exceeds the limit alone becomes `failed`
 with a message that begins "ended by the memory check" (only on what it holds, never on an estimate). A
 change of the limit applies within half a second.
+
+An antiferromagnet (`spin_operation`): after the initialisation the record of events has
+`{ event: "afminput", operation: string }`, written once the rules `case.inclmcopy` are there; `lapw1` and `lapw2`
+are then reported for spin up only, and `clmcopy` twice in every iteration.
 
 The estimate: after the initialisation the engine writes
 `{ event: "estimate", memory_bytes: int, largest: "lapw0" | "lapw1" | "lapw2" | "mixer", mesh: [int; 3],

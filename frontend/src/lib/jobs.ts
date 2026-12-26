@@ -74,6 +74,22 @@ export function decimalError(text: string, what: string): string | null {
   return /^(\d+\.?\d*|\.\d+)$/.test(value) && Number(value) > 0 ? null : `${what} must be a positive decimal number such as 0.0001.`;
 }
 
+/**
+ * What is wrong with the operation between the spins of an antiferromagnet, if anything: a translation "X,Y,Z" or
+ * three rows "R R R T" separated by semicolons; it needs starting moments up and down and no fixed moment.
+ */
+export function spinOperationError(text: string, moments: string, fixedMoment: string): string | null {
+  const decimal = /^-?(\d+\.?\d*|\.\d+)$/;
+  const rows = text.split(";").map((row) => row.trim().split(/\s+/));
+  const translation = text.split(",").map((word) => word.trim());
+  const isRows = rows.length === 3 && rows.every((row) => row.length === 4 && row.slice(0, 3).every((word) => /^(-?1|0)$/.test(word)) && decimal.test(row[3] ?? ""));
+  const isTranslation = !text.includes(";") && translation.length === 3 && translation.every((word) => decimal.test(word));
+  if (!isRows && !isTranslation) return "The operation is a translation such as 0.5,0.5,0.5, or three rows such as 0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5.";
+  if (!(moments.includes("u") && moments.includes("d"))) return "An operation between the spins needs starting moments with atoms up and down, such as ud.";
+  if (fixedMoment.trim() !== "") return "An operation between the spins does not go with a fixed spin moment.";
+  return null;
+}
+
 export function integerError(text: string, what: string, min: number, max: number): string | null {
   const value = text.trim();
   if (value === "") return null;
