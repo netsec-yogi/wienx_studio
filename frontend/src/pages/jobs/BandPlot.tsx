@@ -25,6 +25,54 @@ export function bandLine(energies: readonly number[], x: (index: number) => numb
   return energies.map((energy, index) => `${index === 0 || jumps.includes(index - 1) ? "M" : "L"}${x(index).toFixed(1)},${y(energy).toFixed(1)}`).join("");
 }
 
+/**
+ * One SVG path for the lines that leave a band: from each k-point to the band of the next k-point that the
+ * irreducible representations join it to, which need not be the band of the same number.
+ */
+export function bandSegments(
+  bands: readonly (readonly number[])[],
+  band: number,
+  links: readonly (readonly (number | null)[])[],
+  x: (index: number) => number,
+  y: (energy: number) => number,
+): string {
+  let d = "";
+  links.forEach((line, index) => {
+    const target = line[band] ?? null;
+    const from = bands[band]?.[index];
+    const to = target === null ? undefined : bands[target]?.[index + 1];
+    if (from === undefined || to === undefined) return;
+    d += `M${x(index).toFixed(1)},${y(from).toFixed(1)}L${x(index + 1).toFixed(1)},${y(to).toFixed(1)}`;
+  });
+  return d;
+}
+
+/**
+ * The irreducible representations at the named k-points of the path: per corner its point group and the levels
+ * inside the window from the lowest, bands of one level and one name together.
+ */
+export function cornerSymmetry(spin: BandsOfSpin, window: readonly [number, number]): { label: string; group: string; levels: { energy: number; name: string; bands: number }[] }[] {
+  const symmetry = spin.symmetry ?? null;
+  if (symmetry === null) return [];
+  const rows: { label: string; group: string; levels: { energy: number; name: string; bands: number }[] }[] = [];
+  spin.ticks.forEach((tick) => {
+    const index = spin.distance.indexOf(tick.distance);
+    const at = symmetry[index];
+    if (tick.label === "" || index < 0 || at === undefined) return;
+    const levels: { energy: number; name: string; bands: number }[] = [];
+    spin.bands.forEach((energies, band) => {
+      const energy = energies[index];
+      const name = at.labels[band] ?? "";
+      if (energy === undefined || energy < window[0] || energy > window[1]) return;
+      const last = levels.at(-1);
+      if (last !== undefined && last.name === name && Math.abs(last.energy - energy) < 1e-3) last.bands += 1;
+      else levels.push({ energy, name, bands: 1 });
+    });
+    rows.push({ label: GREEK[tick.label.toUpperCase()] ?? tick.label, group: at.group, levels });
+  });
+  return rows;
+}
+
 const CLASSES = 8;
 
 /**
@@ -88,6 +136,8 @@ function Plot({ bands }: { bands: BandStructure }) {
   const count = first.bands.length;
   const weighted = (bands.weight ?? null) !== null && bands.spins.some((spin) => (spin.weights ?? null) !== null) ? (bands.weight ?? null) : null;
   const largest = Math.max(0, ...bands.spins.flatMap((spin) => (spin.weights ?? []).flat()));
+  const bySymmetry = bands.spins.every((spin) => (spin.links ?? null) !== null);
+  const corners = bands.spins.map((spin) => ({ spin: spin.spin, rows: cornerSymmetry(spin, bands.window) })).filter((entry) => entry.rows.length > 0);
   return (
     <figure className="chart">
       <div className="bands">
@@ -111,7 +161,11 @@ function Plot({ bands }: { bands: BandStructure }) {
                 <path
                   key={`${which}-${band}`}
                   className={`chart__line bands__band ${which === 0 ? "chart__line--primary" : "chart__line--secondary"}`}
-                  d={bandLine(energies, (index) => ((spin.distance[index] ?? 0) / end) * WIDTH, y, spin.jumps)}
+                  d={
+                    (spin.links ?? null) === null
+                      ? bandLine(energies, (index) => ((spin.distance[index] ?? 0) / end) * WIDTH, y, spin.jumps)
+                      : bandSegments(spin.bands, band, spin.links ?? [], (index) => ((spin.distance[index] ?? 0) / end) * WIDTH, y)
+                  }
                 />
               )),
             )}
@@ -135,7 +189,10 @@ function Plot({ bands }: { bands: BandStructure }) {
         <span className="muted">
           {count} bands at {first.distance.length} k-points, bands {first.first_band} to {first.first_band + count - 1}. Energies in {bands.unit}
           {bands.unit === "eV" ? `, relative to the Fermi energy of the cycle (${bands.fermi_energy_ry} Ry, thin line)` : "; the thin line is the Fermi energy"}. Only
-          computed eigenvalues are drawn, joined by straight lines in the order of their energy.
+          computed eigenvalues are drawn, joined by straight lines
+          {bySymmetry
+            ? " that follow the irreducible representations of the states: bands of different symmetry cross, bands of the same symmetry do not."
+            : " in the order of their energy."}
           {weighted !== null &&
             ` The dots grow with the ${weightLabel(weighted)} inside its sphere, in eight steps up to the whole state; the largest share here is ${largest.toFixed(3)}.`}
         </span>
@@ -146,6 +203,39 @@ function Plot({ bands }: { bands: BandStructure }) {
           </span>
         )}
       </figcaption>
+      {corners.length > 0 && (
+        <details className="bands__symmetry">
+          <summary>Irreducible representations at the corners of the path</summary>
+          <p className="muted">
+            Names as the program irrep of WIEN2k gives them, in the numbering of Koster et al. (G1, G2, …; + even and − odd under inversion), for the point group of each
+            k-point; the number of bands of a level is in brackets where it is more than one. Which name a representation gets can depend on the choice of the axes. No
+            name: the level could not be told (at some k-points on the surface of the zone of a crystal with screw axes or glide planes no names are given at all).
+          </p>
+          {corners.map((entry) => (
+            <table key={entry.spin ?? "one"} className="table">
+              <caption>{entry.spin === null ? "Levels inside the window, from the lowest" : `Spin ${entry.spin === "up" ? "up" : "down"}: levels inside the window, from the lowest`}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">k-point</th>
+                  <th scope="col">Point group</th>
+                  <th scope="col">Levels ({bands.unit})</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entry.rows.map((row, index) => (
+                  <tr key={index}>
+                    <th scope="row">{row.label}</th>
+                    <td>{row.group}</td>
+                    <td className="num">
+                      {row.levels.map((level) => `${level.energy.toFixed(2)} ${level.name === "" ? "–" : level.name}${level.bands > 1 ? ` (${level.bands})` : ""}`).join(", ")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
+        </details>
+      )}
     </figure>
   );
 }

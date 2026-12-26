@@ -1115,3 +1115,15 @@
   stroke-dasharray: 2 3;
   vector-effect: non-scaling-stroke;
 }
+
+.bands__symmetry {
+  margin-top: var(--space-3, 12px);
+}
+
+.bands__symmetry summary {
+  cursor: pointer;
+}
+
+.bands__symmetry .table {
+  margin-top: var(--space-2, 8px);
+}

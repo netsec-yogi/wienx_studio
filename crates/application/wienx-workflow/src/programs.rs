@@ -1050,11 +1050,122 @@ pub(crate) fn spaghetti_of(case: &str, spin: &str) -> Result<wienx_electronic_st
     }
     write(case, &format!("spaghetti{spin}_ene"), &files.energies)?;
     write(case, &format!("bands{spin}.agr"), &files.xmgrace)?;
+    // with case.irrep of the program irrep: the lines that follow the symmetry of the bands
+    let irrep = std::fs::read_to_string(format!("{case}.irrep{spin}"))
+        .ok()
+        .filter(|t| !t.is_empty());
+    if let Some(irrep) = &irrep {
+        let links = in_file(
+            case,
+            &format!("irrep{spin}"),
+            wienx_electronic_structure::bands::links(&read(case, &output1)?, Some(irrep)),
+        )?;
+        let mut text = String::from("# k-point, eigenvalue, eigenvalue of the next k-point that the band goes on as\n");
+        for (k, line) in links.to.iter().enumerate() {
+            for (band, target) in line.iter().enumerate() {
+                if let Some(target) = target {
+                    text += &format!("{:6}{:6}{:6}\n", k + 1, band + 1, target + 1);
+                }
+            }
+        }
+        write(case, &format!("spaghetti{spin}_links"), &text)?;
+    }
     println!(
         "spaghetti: {} bands at {} k-points on {} lines of the path",
         files.bands.len(),
         files.distance.len(),
         files.ticks.len().saturating_sub(1 + files.jumps.len())
+    );
+    Ok(files)
+}
+
+/// Date and time in UTC from the system clock, as `irrep` heads its files: `2026-12-26  13:23:43`.
+fn stamp() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
+    // days since 1970-01-01 to a date of the Gregorian calendar (the era of 400 years starts on 1 March)
+    let z = days + 719_468;
+    let (era, day_of_era) = (z / 146_097, z % 146_097);
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let m = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * m + 2) / 5 + 1;
+    let month = if m < 10 { m + 3 } else { m - 9 };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}  {:02}:{:02}:{:02}",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}
+
+/// `irrep`: the irreducible representations of the eigenstates at the k-points of `CASE.vector` (with `-up` or
+/// `-dn`: of `CASE.vectorup`, `CASE.vectordn`), without spin-orbit coupling. Writes `CASE.irrep` and
+/// `CASE.outputir` (`CASE.irrepup`, `CASE.outputirup` and so on). As for the original, the eigenvectors are
+/// those of `lapw1c` if `CASE.in1c` exists.
+pub fn irrep(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    flags.finish()?;
+    irrep_of(case, spin).map(|_| true)
+}
+
+/// The irreducible representations of one spin (`"up"`, `"dn"` or `""`): writes the two files and returns what
+/// they hold.
+pub(crate) fn irrep_of(case: &str, spin: &str) -> Result<wienx_electronic_structure::irreps::Files> {
+    use wienx_electronic_structure::valence::vector::Source;
+    let started = std::time::Instant::now();
+    let there = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
+    let (real, complex) = (there("in1") || there("in1s"), there("in1c") || there("in1cs"));
+    if !real && !complex {
+        return Err(Error::Invalid(format!(
+            "{case}.in1 or {case}.in1c is needed: irrep takes the eigenvectors for complex if {case}.in1c exists"
+        )));
+    }
+    if real && complex {
+        eprintln!(
+            "irrep: both {case}.in1 and {case}.in1c exist: the eigenvectors are taken for complex; if they are \
+             real, remove {case}.in1c"
+        );
+    }
+    let vector = format!("{case}.vector{spin}");
+    let path = Path::new(&vector);
+    if !path.is_file() {
+        return Err(Error::Invalid(format!(
+            "{vector} is not there: run lapw1 first (lapw1 -band for a path)"
+        )));
+    }
+    let files = in_file(
+        case,
+        &format!("vector{spin}"),
+        wienx_electronic_structure::irreps::irrep(
+            &read(case, "struct")?,
+            Source::File(path),
+            complex,
+            !spin.is_empty(),
+            &stamp(),
+        ),
+    )?;
+    write(case, &format!("irrep{spin}"), &files.irrep)?;
+    let end = format!(
+        "\n{}\n\n       TOTAL TIME:{:7.2}\n",
+        "*".repeat(80),
+        started.elapsed().as_secs_f64()
+    );
+    write(case, &format!("outputir{spin}"), &(files.output.clone() + &end))?;
+    let named = files.points.iter().filter(|p| p.named).count();
+    println!(
+        "irrep: {} k-points, {} of them with the irreducible representations of their levels",
+        files.points.len(),
+        named
     );
     Ok(files)
 }

@@ -458,6 +458,44 @@ describe("calculations", () => {
     ]);
     expect(screen.getByText(/The dots grow with the p charge of atom 1 inside its sphere, in eight steps up to the whole state; the largest share here is 1\.000\./)).toBeTruthy();
 
+    // with the irreducible representations of the states: the lines follow the symmetry (here the two bands
+    // change places after the second k-point), none over the jump, and the names at the corners are listed
+    cleanup();
+    const named: BandStructure = {
+      ...bands,
+      spins: [
+        {
+          ...plain,
+          links: [
+            [0, 1],
+            [1, 0],
+            [null, null],
+            [0, 1],
+          ],
+          symmetry: [
+            { group: "D3d", labels: ["G1+", "G3-"] },
+            { group: "Oh", labels: ["G1+", "G5+"] },
+            { group: "D4h", labels: ["G1+", ""] },
+            { group: "C2v", labels: ["G1", "G3"] },
+            { group: "D2d", labels: ["G1", "G2"] },
+          ],
+        },
+      ],
+    };
+    installFakeBackend({ jobs: [withBands, JOB], bands: named });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Band structure" }));
+    const followed = await screen.findByRole("img", { name: "Band structure: 2 bands along the path, energies in eV" });
+    const segments = [...followed.querySelectorAll("path.bands__band")].map((path) => path.getAttribute("d"));
+    expect(segments).toEqual([
+      "M0.0,304.0L150.0,331.6M150.0,331.6L300.0,138.2M450.0,272.9L600.0,293.6",
+      "M0.0,158.9L150.0,148.5M150.0,148.5L300.0,343.7M450.0,186.5L600.0,171.0",
+    ]);
+    expect(screen.getByText(/joined by straight lines that follow the irreducible representations of the states/)).toBeTruthy();
+    expect(screen.getByText("Irreducible representations at the corners of the path")).toBeTruthy();
+    expect(screen.getByRole("row", { name: "Γ Oh -11.20 G1+, -0.60 G5+" })).toBeTruthy();
+    expect(screen.getByRole("row", { name: "X D4h -11.90 G1+, 0.00 –" })).toBeTruthy();
+
     // a calculation for which none was asked has no such tab
     cleanup();
     window.location.hash = `#/jobs/${JOB.job.id}`;

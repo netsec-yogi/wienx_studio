@@ -311,6 +311,50 @@ pub(crate) fn check(case: &str, options: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// The lines between the bands that are drawn (`count` bands from number `first`): per k-point but the last and
+/// per band the band of the next k-point it goes on as, counted from the first band drawn; null for none.
+/// `spaghetti` draws no line between two k-points that both have a name; here these are left out only where the
+/// path jumps, elsewhere such neighbours are joined in the order of their energy.
+fn drawn_links(links: &bands::Links, first: usize, count: usize, jumps: &[usize]) -> Value {
+    let from = first.saturating_sub(1);
+    let drawn = from..from + count;
+    json!(links
+        .to
+        .iter()
+        .enumerate()
+        .map(|(k, line)| {
+            let plain = !jumps.contains(&k) && line.iter().all(Option::is_none);
+            drawn
+                .clone()
+                .map(|band| {
+                    if plain {
+                        return Some(band - from);
+                    }
+                    line.get(band)
+                        .copied()
+                        .flatten()
+                        .filter(|t| drawn.contains(t))
+                        .map(|t| t - from)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>())
+}
+
+/// Per k-point its point group and the names of the irreducible representations of the bands that are drawn.
+fn drawn_names(names: &[(String, Vec<String>)], first: usize, count: usize) -> Value {
+    let from = first.saturating_sub(1);
+    json!(names
+        .iter()
+        .map(|(group, names)| {
+            json!({
+                "group": group,
+                "labels": (from..from + count).map(|band| names.get(band).cloned().unwrap_or_default()).collect::<Vec<_>>(),
+            })
+        })
+        .collect::<Vec<_>>())
+}
+
 /// `bands`: the band structure of a converged calculation.
 pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
     let Asked {
@@ -388,7 +432,56 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
                 let options = of(spin);
                 programs::lapw2(case, &options.iter().map(String::as_str).collect::<Vec<_>>())?;
             }
-            let files = programs::spaghetti_of(case, spin)?;
+            // The irreducible representations of the states, by which the lines of the plot follow the symmetry
+            // of the bands. Where irrep gives up there are neither names nor such lines; where only the tables
+            // of spaghetti give up (the original stops there) the names stay and the bands are joined in the
+            // order of their energy.
+            let which = if spin.is_empty() {
+                String::new()
+            } else {
+                format!(" for spin {spin}")
+            };
+            let irrep = format!("{case}.irrep{spin}");
+            let mut named = match programs::irrep_of(case, spin) {
+                Ok(_) => true,
+                Err(e) => {
+                    let _ = std::fs::remove_file(&irrep);
+                    eprintln!("bands: no irreducible representations{which}: {e}");
+                    false
+                }
+            };
+            let mut followed = named;
+            let _ = std::fs::remove_file(format!("{case}.spaghetti{spin}_links"));
+            let files = match programs::spaghetti_of(case, spin) {
+                Err(e) if named => {
+                    eprintln!("bands: the bands{which} are joined in the order of their energy: {e}");
+                    followed = false;
+                    let aside = format!("{irrep}_aside");
+                    std::fs::rename(&irrep, &aside)?;
+                    let again = programs::spaghetti_of(case, spin);
+                    std::fs::rename(&aside, &irrep)?;
+                    again?
+                }
+                other => other?,
+            };
+            let output1 = read(case, &format!("output1{spin}"))?;
+            let links = if followed {
+                Some(bands::links(&output1, Some(&read(case, &format!("irrep{spin}"))?))?)
+            } else {
+                None
+            };
+            let names = if named {
+                match bands::names(&read(case, &format!("irrep{spin}"))?) {
+                    Ok(names) if names.len() >= files.distance.len() => Some(names),
+                    _ => {
+                        named = false;
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            debug_assert!(named || names.is_none());
             if let Some((band, k)) = files.weights_cut {
                 return Err(Error::Invalid(format!(
                     "{case}.qtl{spin} does not hold the charges of all states of the path (band {band}, k-point {k})"
@@ -416,6 +509,8 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
                 "first_band": files.first_band,
                 "bands": files.bands,
                 "weights": files.weights,
+                "links": links.as_ref().map(|l| drawn_links(l, files.first_band, files.bands.len(), &files.jumps)),
+                "symmetry": names.as_ref().map(|n| drawn_names(&n[..files.distance.len()], files.first_band, files.bands.len())),
             }));
         }
         for spin in spins {

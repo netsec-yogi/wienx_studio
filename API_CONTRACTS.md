@@ -415,10 +415,21 @@ spins: [{
   jumps: [int]                     indices (from 0) of the k-points after which the path jumps
   first_band: int                  number of the first band given, counted from 1
   bands: [[number]]                energy of every band at every k-point; bands are numbered by energy at each
-                                   k-point and are not followed through crossings
+                                   k-point and are not followed through crossings (links does that)
   weights: [[number]] | null       with weight: for every band and k-point the share of the state (0 to 1) that
                                    is this charge inside one sphere of the atom ("tot": inside all its
                                    equivalent spheres), summed over the atoms, the mean over degenerate states
+  links: [[int | null]] | null     where the irreducible representations of the states were found: for every
+                                   k-point but the last and every band the band (index into bands, from 0) of the
+                                   next k-point that it goes on as, by the compatibility of the representations
+                                   as spaghetti of WIEN2k draws its lines; null where no line is drawn (over a
+                                   jump, or to a band that is not given). null or absent (files of older
+                                   versions; irrep or the relations failed): join the bands in their order
+  symmetry: [{ group: string, labels: [string] }] | null
+                                   with the representations: for every k-point its point group ("Oh", "C4v",
+                                   "Nop" where irrep gives no names) and for every band the name of its
+                                   representation in the numbering of Koster et al. ("G1", "G5+", a sum such as
+                                   "G1 + G3" for states that happen to have one energy; "" for none)
 }]
 ```
 

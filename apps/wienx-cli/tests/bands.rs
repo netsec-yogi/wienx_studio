@@ -58,6 +58,55 @@ fn silicon_as_lapw1_band_and_spaghetti() {
     let top = spin["bands"][3][9].as_f64().unwrap();
     assert!(top.abs() < 1e-3, "valence band maximum at {top} eV");
 
+    // the irreducible representations as `x irrep` of the original finds them from its own eigenvectors, and
+    // the lines between the bands as its spaghetti draws them (recorded from a copy that reports every line;
+    // it draws only inside the window, the file of wienx lists the lines of all eigenvalues)
+    let body = |text: &str| text.lines().skip(1).map(str::to_owned).collect::<Vec<_>>();
+    let ours = std::fs::read_to_string(work.join("si.irrep")).unwrap();
+    let theirs = std::fs::read_to_string(golden.join("si.irrep")).unwrap();
+    assert!(body(&ours) == body(&theirs), "si.irrep differs from the recorded file");
+    let rows = |text: &str| {
+        text.lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| {
+                l.split_whitespace()
+                    .map(|w| w.parse::<usize>().unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let ours = rows(&std::fs::read_to_string(work.join("si.spaghetti_links")).unwrap());
+    let theirs = rows(&std::fs::read_to_string(golden.join("si.spaghetti_links")).unwrap());
+    assert_eq!(theirs.len(), 234);
+    for line in &theirs {
+        assert!(ours.contains(line), "the line {line:?} of the original is not drawn");
+    }
+    let drawn: Vec<(usize, usize)> = theirs.iter().map(|l| (l[0], l[1])).collect();
+    assert_eq!(ours.iter().filter(|l| drawn.contains(&(l[0], l[1]))).count(), 234);
+    // in the plot: bands of different symmetry cross between the 13th and the 14th k-point, none is drawn
+    // over the jump, and the states at GAMMA carry their names
+    let links = spin["links"].as_array().unwrap();
+    assert_eq!(links.len(), 31);
+    assert_eq!(
+        links[12].as_array().unwrap()[5..8],
+        serde_json::json!([6, 7, 5]).as_array().unwrap()[..]
+    );
+    assert_eq!(
+        links[0].as_array().unwrap()[..3],
+        serde_json::json!([0, 1, 2]).as_array().unwrap()[..]
+    );
+    assert!(links[19].as_array().unwrap().iter().all(serde_json::Value::is_null));
+    let symmetry = spin["symmetry"].as_array().unwrap();
+    assert_eq!(symmetry.len(), 32);
+    assert_eq!(symmetry[0]["group"], "D3d");
+    assert_eq!(symmetry[9]["group"], "Oh");
+    assert_eq!(
+        symmetry[9]["labels"].as_array().unwrap()[..6],
+        serde_json::json!(["G1+", "G5+", "G5+", "G5+", "G4-", "G4-"])
+            .as_array()
+            .unwrap()[..]
+    );
+
     // the path alone, and the usual path of the fcc lattice
     let run = wienx(&["kpath", "si"]);
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));

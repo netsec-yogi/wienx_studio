@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 362 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput`, the search for the operation between the spins and the usual paths of all lattices) |
+| `cargo test --workspace` | 371 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput`, the search for the operation between the spins and the usual paths of all lattices, and the irreducible representations) |
 | `npm test` (frontend unit tests) | 69 passed, 0 failed (2026-12-26) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 19 steps passed (2026-12-26; one spin-polarized calculation of bcc Fe, one antiferromagnetic of Cr and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -191,8 +191,30 @@ without symmetry, 7 in which the original fails.
       WIEN2k measures the lengths of the lines with the reciprocal vectors of the conventional cell, though
       the k-points are in those of the primitive cell; the axis of its plot is therefore not true to
       length for this lattice. WienX writes the same files.
-    - Not done: irreducible representations; a path that follows the space group of the crystal, not only
-      its lattice (a crystal of lower symmetry than its lattice has more lines that are not equivalent).
+    - Not done: a path that follows the space group of the crystal, not only its lattice (a crystal of
+      lower symmetry than its lattice has more lines that are not equivalent).
+  - **Irreducible representations** (DECISIONS D-055; `wienx irrep`, `wienx spaghetti` with `case.irrep`,
+    `wienx bands`, the plot). `irrep` names the states of every k-point by the representations of its point
+    group, as the program of WIEN2k; `spaghetti` joins the eigenvalues of neighbouring k-points by them
+    (`case.spaghetti_links`); `bands` does both, and the plot draws bands of different symmetry through each
+    other and lists the names at the corners of the path.
+    - Against WIEN2k 24.1 (`validation/compare_irrep.py`, run on 2026-12-26): 33 cases — the 24 crystals of
+      the band structures, ZnS, Al in a tetragonal, a hexagonal and a P6/m cell, converged Si, FeF2, Fe2P
+      (complex), Cr and bcc Fe, three of them with both spins — on the usual path and on a list of the corners.
+      **144 of 144 files `case.irrep` and `case.outputir` byte-identical but for date and time** on the same
+      eigenvectors (1842 k-points, 23 point groups: C1 C2 C2h C2v C3 C3h C3v C4v C6 C6h C6v Ci Cs D2 D2d D2h D3d
+      D3h D4h D6h Oh S4 Td; 59 k-points without names in both); after `wienx lapw1` in place of the original's
+      72 of 72 files with the same groups, classes, degeneracies and representations, 70 identical, energies
+      equal as printed. **40555 lines between eigenvalues are those the original draws** (a copy of
+      its `spaghetti` that reports them), 7762 of them between eigenvalues of different number; at 23 lists
+      of corners, which are no path, the original stops for want of a relation and WienX too.
+    - Two defects of the original found (docs/NUMERICAL_ALGORITHMS.md, D-37 and D-38) and not taken over: an
+      integer overflow that leaves states at k-points with large denominators without or with wrong names
+      (67 k-points of the usual paths; left out of the comparison and tested apart), and wrong tables for
+      C6h, C6 and C3h (150 levels of the P6/m cell without a name in the original, none in WienX).
+    - Not done: states with spin-orbit coupling (double groups); the PostScript drawing. k-points on the
+      surface of the zone of a crystal with screw axes or glide planes can stay without names, as in the
+      original.
   - **Bands weighted by partial charges** ("fat bands"; `wienx lapw2 -band`, atoms in the last lines of
     `case.insp`, `wienx bands -atom N [-part p] [-size S]`, settings `band_weight_atom` and
     `band_weight_part`, fields of a new calculation, dots in the plot). `lapw2 -band` writes `case.qtl` for the
@@ -207,10 +229,10 @@ without symmetry, 7 in which the original fails.
     the k-mesh unchanged (also `case.qtl` of the k-mesh, which is set aside; the one of the path is kept as
     `case.qtl_band`).
   - Not taken over: the charges of `case.qtlmstar` (a negative atom in `case.insp` is refused with a
-    message), irreducible representations (`case.irrep`), the PostScript drawing (`case.spaghetti_ps`) and
-    the report `case.outputsp`. Usual paths exist for five kinds of lattice only; others need the corners.
-  - In the application the plot draws only the eigenvalues, joined in the order of their energy, with the
-    Fermi energy and the corners of the path; an end-to-end step runs silicon with bands in the real engine.
+    message), the PostScript drawing (`case.spaghetti_ps`) and the report `case.outputsp`.
+  - In the application the plot draws only the eigenvalues, joined by the symmetry of the states where
+    `irrep` found it and in the order of their energy otherwise, with the Fermi energy and the corners of
+    the path; an end-to-end step runs silicon with bands in the real engine.
 - `dstart` migrated and validated: 110 cases (312 runs) give the same density files as the original
   (`validation/compare_dstart.py`). Three defects of the original were found on the way
   (docs/NUMERICAL_ALGORITHMS.md, D-17 to D-19).

@@ -459,6 +459,16 @@ try {
     assert.equal(spin.distance.length, 101);
     assert.deepEqual(spin.jumps, []);
     assert.equal(await plot.locator("path.chart__line").count(), spin.bands.length);
+    // the states have their names (GAMMA of silicon: the group Oh, the top of the valence band threefold G5+),
+    // and the lines follow them
+    assert.equal(spin.links.length, 100);
+    assert.equal(spin.symmetry.length, 101);
+    const atGamma = spin.symmetry[spin.distance.indexOf(spin.ticks[2].distance)];
+    assert.equal(atGamma.group, "Oh");
+    assert.deepEqual(atGamma.labels.slice(0, 4), ["G1+", "G5+", "G5+", "G5+"]);
+    await page.getByText(/joined by straight lines that follow the irreducible representations of the states/).waitFor();
+    await page.getByText("Irreducible representations at the corners of the path").click();
+    await page.getByRole("row", { name: /^Γ Oh .* G5\+ \(3\)/ }).waitFor();
     // silicon: four valence bands, their top at GAMMA and near the Fermi energy of the cycle, and a gap above
     const gamma = spin.distance.indexOf(spin.ticks[2].distance);
     const top = Math.max(...spin.bands[3]);

@@ -467,6 +467,14 @@ export interface BandsOfSpin {
   bands: number[][];
   /** With weighted bands: the share (0 to 1) of every state that is the partial charge asked for. */
   weights?: number[][] | null;
+  /**
+   * Where the irreducible representations of the states were found: for every k-point but the last and every band
+   * the band (index into `bands`) it goes on as at the next k-point, null where no line is drawn. Absent or null:
+   * the bands are joined in the order of their energy.
+   */
+  links?: (number | null)[][] | null;
+  /** With `links`: per k-point its point group and per band the name of its irreducible representation ("" for none). */
+  symmetry?: { group: string; labels: string[] }[] | null;
 }
 
 export interface BandStructure {

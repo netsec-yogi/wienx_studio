@@ -107,8 +107,20 @@ const USAGE: &str = "usage:
                                     with atoms in the last lines of CASE.insp (atom, column of CASE.qtl,
                                     size [, power]) the points get a size from the partial charges of
                                     CASE.qtl of lapw2 -band (fat bands)
-                                    not available: the charges of CASE.qtlmstar (a negative atom),
-                                    irreducible representations, the PostScript drawing, CASE.outputsp
+                                    with CASE.irrep of irrep also CASE.spaghetti_links: for every
+                                    eigenvalue of every k-point (both counted from 1) the eigenvalue of the
+                                    next k-point that the band goes on as, by the compatibility of the
+                                    irreducible representations as the original draws its lines
+                                    not available: the charges of CASE.qtlmstar (a negative atom), the
+                                    PostScript drawing, CASE.outputsp
+  wienx irrep CASE [-up|-dn]        irreducible representations of the eigenstates: reads CASE.struct and
+                                    CASE.vector of lapw1 (complex eigenvectors if CASE.in1c exists); writes
+                                    CASE.irrep (point group of every k-point, its classes, the
+                                    representations of every level) and CASE.outputir (character tables,
+                                    characters of every level), as the program of WIEN2k
+                                    k-points on the surface of the zone of a crystal with screw axes or
+                                    glide planes can be left without names, as in the original
+                                    not available: eigenvectors with spin-orbit coupling (double groups)
   wienx tetra CASE [-up|-dn] [-mesh NAME]
                                     densities of states: reads CASE.int (energy mesh, method, the columns
                                     wanted, sums), CASE.kgen and CASE.qtl of lapw2 -qtl (CASE.klist for the
@@ -141,6 +153,10 @@ const USAGE: &str = "usage:
                                     writes CASE.spaghetti_ene, CASE.bands.agr (spin-polarized:
                                     spaghettiup_ene, bandsup.agr and dn), CASE.output1_band and
                                     CASE.bands.json (distances, ticks and energies for a plot)
+                                    also irrep for each spin: CASE.irrep, CASE.outputir and
+                                    CASE.spaghetti_links stay, and the plot joins the eigenvalues by the
+                                    symmetry of the states; where irrep or the compatibility tables give
+                                    up, a warning says so and they are joined in the order of their energy
                                     -atom: bands weighted by the partial charge of these inequivalent atoms
                                     (also lapw2 -band; CASE.qtl of the path is kept as CASE.qtl_band); -part:
                                     which part (total; or a heading of the atom's list in CASE.qtl such as
@@ -390,6 +406,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         ["spaghetti", case, ref options @ ..] => programs::spaghetti(case, options),
         ["tetra", case, ref options @ ..] => programs::tetra(case, options),
+        ["irrep", case, ref options @ ..] => programs::irrep(case, options),
         ["kpath", case, ref options @ ..] => bands::kpath(case, options),
         ["bands", case, ref options @ ..] => bands::bands(case, options),
         ["dos", case, ref options @ ..] => dos::dos(case, options),

@@ -3,6 +3,7 @@
 
 pub mod bands;
 pub mod dos;
+pub mod irreps;
 pub mod kmesh;
 pub mod kmesh_files;
 mod kpath;

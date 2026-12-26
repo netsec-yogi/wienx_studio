@@ -775,6 +775,87 @@ pub fn spaghetti(structure: &str, insp: &str, output1: &str, name: &str, qtl: Op
     })
 }
 
+/// Which eigenvalue of a k-point is joined to which of the next one by a line of the band structure.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Links {
+    /// Per k-point but the last: for every eigenvalue of the k-point (from zero, in the order of the energy) the
+    /// eigenvalue of the next k-point that the line goes to; `None` where the original draws no line.
+    pub to: Vec<Vec<Option<usize>>>,
+    /// Whether the lines follow the irreducible representations of `case.irrep` (else the order of the energy).
+    pub by_symmetry: bool,
+    /// With `case.irrep`: per k-point its point group and per eigenvalue the name of its representation
+    /// (`G1`, `G5+`, a sum for states that happen to have one energy; empty where `irrep` found none).
+    pub names: Vec<(String, Vec<String>)>,
+}
+
+/// Point group and names of the irreducible representations of the eigenvalues of every k-point of `case.irrep`.
+///
+/// # Errors
+/// If the file cannot be read as one that `irrep` wrote.
+pub fn names(irrep: &str) -> Result<Vec<(String, Vec<String>)>> {
+    Ok(crate::irreps::connect::read(irrep)?
+        .iter()
+        .map(|s| (s.group.trim_end().to_string(), s.names()))
+        .collect())
+}
+
+/// The lines between the eigenvalues of neighbouring k-points, as `spaghetti` draws them: with `case.irrep` of
+/// the program `irrep` bands of different symmetry cross and bands of the same symmetry do not, without it the
+/// lowest eigenvalue is joined to the lowest, the second to the second and so on. As in the original no line is
+/// drawn between two k-points that both have a name (two corners of the path next to each other).
+///
+/// # Errors
+/// If `case.irrep` was written for other k-points or eigenvalues than `case.output1` holds, or where the
+/// original stops because a compatibility relation is missing.
+pub fn links(output1: &str, irrep: Option<&str>) -> Result<Links> {
+    use crate::irreps::connect;
+    let read = eigenvalues(output1)?;
+    let symmetry = match irrep {
+        Some(text) => connect::read(text)?,
+        None => Vec::new(),
+    };
+    let n = read.points.len();
+    let stale = || {
+        Error::Invalid(
+            "case.irrep does not fit the eigenvalues of case.output1 (another number of k-points or of \
+             eigenvalues): run irrep again after lapw1 -band, or remove the file"
+                .into(),
+        )
+    };
+    if !symmetry.is_empty() && symmetry.len() < n {
+        return Err(stale());
+    }
+    let unnamed = |k: usize| read.names[k].starts_with(' ');
+    let mut to = Vec::with_capacity(n.saturating_sub(1));
+    for k in 0..n.saturating_sub(1) {
+        let (here, next) = (read.energies[k].len(), read.energies[k + 1].len());
+        let mut line: Vec<Option<usize>> = (0..here).map(Some).collect();
+        if !symmetry.is_empty() {
+            if symmetry[k].parts.len() != here || symmetry[k + 1].parts.len() != next {
+                return Err(stale());
+            }
+            if unnamed(k) || unnamed(k + 1) {
+                line = connect::connect(&symmetry[k], &symmetry[k + 1])?;
+            }
+        }
+        for (band, target) in line.iter_mut().enumerate() {
+            if !(unnamed(k) || unnamed(k + 1)) || band >= next {
+                *target = None;
+            }
+        }
+        to.push(line);
+    }
+    Ok(Links {
+        to,
+        by_symmetry: !symmetry.is_empty(),
+        names: symmetry
+            .iter()
+            .take(n)
+            .map(|s| (s.group.trim_end().to_string(), s.names()))
+            .collect(),
+    })
+}
+
 /// A corner of a path: its name and its coordinates as fractions, in the units of `case.klist` (for the
 /// lattices F, B and the centred ones the reciprocal vectors of the conventional cell).
 #[derive(Clone, Debug, PartialEq, Eq)]
