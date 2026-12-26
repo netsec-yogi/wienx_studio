@@ -395,6 +395,8 @@ try {
     await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
     await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
     await dialog.getByLabel("Band structure").selectOption({ label: "After the cycle has converged" });
+    await dialog.getByLabel("Atom that weights the bands").fill("1");
+    await dialog.getByLabel("Part of its charge").selectOption({ label: "p" });
     await dialog.getByLabel("Densities of states").selectOption({ label: "After the cycle has converged" });
     await dialog.getByRole("button", { name: "Start calculation" }).click();
     await page.getByRole("heading", { level: 1, name: "si bands" }).waitFor();
@@ -405,14 +407,14 @@ try {
     const plot = page.getByRole("img", { name: /^Band structure: \d+ bands along the path, energies in eV$/ });
     await plot.waitFor();
     const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
-    assert.deepEqual(job.job.bands_options, []);
+    assert.deepEqual(job.job.bands_options, ["-atom", "1", "-part", "p"]);
     const bands = (await api("GET", `/jobs/${job.job.id}/bands`)).body;
     const [spin] = bands.spins;
     // the usual path of the fcc lattice, about 100 k-points, no jump
     assert.deepEqual(spin.ticks.map((t) => t.label), ["W", "L", "GAMMA", "X", "W", "K"]);
     assert.equal(spin.distance.length, 101);
     assert.deepEqual(spin.jumps, []);
-    assert.equal(await plot.locator("path").count(), spin.bands.length);
+    assert.equal(await plot.locator("path.chart__line").count(), spin.bands.length);
     // silicon: four valence bands, their top at GAMMA and near the Fermi energy of the cycle, and a gap above
     const gamma = spin.distance.indexOf(spin.ticks[2].distance);
     const top = Math.max(...spin.bands[3]);
@@ -420,9 +422,16 @@ try {
     assert.ok(Math.abs(top) < 0.2, `valence band maximum at ${top} eV`);
     const gap = Math.min(...spin.bands[4]) - top;
     assert.ok(gap > 0.3 && gap < 0.9, `gap on the path ${gap} eV`);
+    // the bands are weighted by the p charge of the atom: the lowest band is s-like at GAMMA, the top of the
+    // valence band p-like, and the plot shows dots for it
+    assert.deepEqual(bands.weight, { atoms: [1], part: "p" });
+    assert.ok(spin.weights[0][gamma] < 1e-3, `p share of the lowest state at GAMMA ${spin.weights[0][gamma]}`);
+    assert.ok(spin.weights[3][gamma] > 0.2, `p share of the valence band maximum ${spin.weights[3][gamma]}`);
+    assert.ok((await plot.locator("path.bands__weight").count()) > 0);
+    await page.getByText(/The dots grow with the p charge of atom 1/).waitFor();
     // the k-mesh files of the cycle are as before: the list of files still holds them
     const files = (await api("GET", `/jobs/${job.job.id}/files`)).body.map((f) => f.name);
-    for (const name of ["case.energy", "case.vector", "case.bands.agr", "case.spaghetti_ene", "case.klist_band", "case.bands.json"]) assert.ok(files.includes(name), name);
+    for (const name of ["case.energy", "case.vector", "case.bands.agr", "case.spaghetti_ene", "case.klist_band", "case.bands.json", "case.qtl_band"]) assert.ok(files.includes(name), name);
     // the densities of states: the total first, the parts of the atom to choose from
     await page.getByRole("tab", { name: "Densities of states" }).click();
     await page.getByRole("img", { name: /^Density of states, Total: \d+ energies from / }).waitFor();

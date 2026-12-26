@@ -181,6 +181,11 @@ CalculationSettings   all optional; unknown entries are refused
   band_structure: bool             after a cycle that converged also the band structure along a path through
                                    the Brillouin zone (wienx bands: lapw1 on the k-points of the path and
                                    spaghetti, for each spin); default false
+  band_weight_atom: int            only with band_structure: the inequivalent atom (from 1, in the order of the
+                                   struct file the calculation works on) whose partial charge weights the bands
+                                   (also lapw2 on the path); an atom that is not there ends the job after the
+                                   initialisation
+  band_weight_part: string         only with band_weight_atom: "total" (default), "s", "p", "d" or "f"
   density_of_states: bool          after a cycle that converged also the densities of states (wienx dos: lapw2
                                    -qtl and tetra for each spin): the total and the total, s, p and d parts of
                                    every atom, from the k-mesh of the cycle; default false
@@ -313,6 +318,9 @@ unit: "eV" | "Ry"                  eV: energies relative to the Fermi energy of 
 fermi_level: number                where the Fermi energy lies on the energy axis (0 with eV)
 fermi_energy_ry: number            the Fermi energy of the last iteration, as in case.scf
 window: [number, number]           range of the energy axis, as in case.insp
+weight: { atoms: [int], part: string } | null
+                                   what weights the bands, if anything: the atoms and the heading of the column
+                                   of case.qtl ("tot", "s", "p", "d", "f", "PX", ...)
 spins: [{
   spin: "up" | "dn" | null         null without spin polarization
   distance: [number]               of every k-point from the first one along the path, 1/bohr; a jump counts as
@@ -322,6 +330,9 @@ spins: [{
   first_band: int                  number of the first band given, counted from 1
   bands: [[number]]                energy of every band at every k-point; bands are numbered by energy at each
                                    k-point and are not followed through crossings
+  weights: [[number]] | null       with weight: for every band and k-point the share of the state (0 to 1) that
+                                   is this charge inside one sphere of the atom ("tot": inside all its
+                                   equivalent spheres), summed over the atoms, the mean over degenerate states
 }]
 ```
 

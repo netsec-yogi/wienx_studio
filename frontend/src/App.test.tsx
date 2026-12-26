@@ -200,13 +200,15 @@ describe("calculations", () => {
     expect(await within(dialog).findByText(/The path is a list of corners/)).toBeTruthy();
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
     fireEvent.change(within(dialog).getByLabelText("Path of the bands"), { target: { value: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0" } });
+    fireEvent.change(within(dialog).getByLabelText("Atom that weights the bands"), { target: { value: "2" } });
+    fireEvent.change(within(dialog).getByLabelText("Part of its charge"), { target: { value: "d" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     expect(backend.requests("POST", "/jobs")[0]?.body).toEqual({
       project_id: "p1",
       name: "si",
       struct_file: "struct text\n",
-      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud", band_structure: true, band_path: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0" },
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud", band_structure: true, band_path: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0", band_weight_atom: 2, band_weight_part: "d" },
     });
 
     // The page of the new job says what the engine is doing and invents no numbers.
@@ -380,6 +382,38 @@ describe("calculations", () => {
     expect(screen.getByText("Γ")).toBeTruthy();
     expect(screen.getByText("X | K")).toBeTruthy();
     expect(screen.getByText(/2 bands at 5 k-points, bands 1 to 2\. Energies in eV, relative to the Fermi energy of the cycle \(0\.3923813137 Ry/)).toBeTruthy();
+    expect(screen.queryByText(/The dots grow/)).toBeNull();
+
+    // the same bands weighted by the p charge of atom 1: dots in eight sizes, none for a state without it
+    cleanup();
+    const [plain] = bands.spins;
+    if (plain === undefined) throw new Error("no spin");
+    const fat: BandStructure = {
+      ...bands,
+      weight: { atoms: [1], part: "p" },
+      spins: [
+        {
+          ...plain,
+          weights: [
+            [0, 0.01, 0.1, 0.5, 0.26],
+            [1, 0.9, 0.126, 0, 0.3],
+          ],
+        },
+      ],
+    };
+    installFakeBackend({ jobs: [withBands, JOB], bands: fat });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Band structure" }));
+    const weighted = await screen.findByRole("img", { name: "Band structure: 2 bands along the path, energies in eV" });
+    const dots = [...weighted.querySelectorAll("path.bands__weight")].map((path) => [path.getAttribute("stroke-width"), path.getAttribute("d")]);
+    expect(dots).toEqual([
+      ["3.75", "M300.0,343.7h0"],
+      ["5.5", "M300.0,138.2h0"],
+      ["7.25", "M600.0,293.6h0M600.0,171.0h0"],
+      ["9", "M450.0,272.9h0"],
+      ["16", "M0.0,158.9h0M150.0,148.5h0"],
+    ]);
+    expect(screen.getByText(/The dots grow with the p charge of atom 1 inside its sphere, in eight steps up to the whole state; the largest share here is 1\.000\./)).toBeTruthy();
 
     // a calculation for which none was asked has no such tab
     cleanup();

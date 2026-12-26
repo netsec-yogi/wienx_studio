@@ -102,8 +102,11 @@ const USAGE: &str = "usage:
   wienx spaghetti CASE [-up|-dn]    band structure along the path: reads CASE.insp, CASE.struct and
                                     CASE.output1 of lapw1 -band; writes CASE.spaghetti_ene (k, distance
                                     along the path, energy for every band) and CASE.bands.agr (xmgrace)
-                                    not available: bands weighted by partial charges, irreducible
-                                    representations, the PostScript drawing, CASE.outputsp
+                                    with atoms in the last lines of CASE.insp (atom, column of CASE.qtl,
+                                    size [, power]) the points get a size from the partial charges of
+                                    CASE.qtl of lapw2 -band (fat bands)
+                                    not available: the charges of CASE.qtlmstar (a negative atom),
+                                    irreducible representations, the PostScript drawing, CASE.outputsp
   wienx tetra CASE [-up|-dn]        densities of states: reads CASE.int (energy mesh, method, the columns
                                     wanted, sums), CASE.kgen and CASE.qtl of lapw2 -qtl (CASE.klist for the
                                     weights if a line shape is used); writes CASE.dos1, CASE.dos1ev (seven
@@ -119,6 +122,7 @@ const USAGE: &str = "usage:
                                     for F, B and C lattices in the reciprocal vectors of the conventional
                                     cell); '|' where the path jumps
   wienx bands CASE [-points N] [-corners '...'] [-klist] [-insp] [-emin E] [-emax E]
+                   [-atom N[,M...] [-part total|s|p|d|f|HEADING] [-size S]]
                                     the band structure of a converged calculation in one step: the path (as
                                     kpath; -klist keeps CASE.klist_band), CASE.insp with the Fermi energy of
                                     CASE.scf and the range -emin..-emax in eV around it (-14..8; -insp keeps
@@ -126,6 +130,10 @@ const USAGE: &str = "usage:
                                     writes CASE.spaghetti_ene, CASE.bands.agr (spin-polarized:
                                     spaghettiup_ene, bandsup.agr and dn), CASE.output1_band and
                                     CASE.bands.json (distances, ticks and energies for a plot)
+                                    -atom: bands weighted by the partial charge of these inequivalent atoms
+                                    (also lapw2 -band; CASE.qtl of the path is kept as CASE.qtl_band); -part:
+                                    which part (total; or a heading of the atom's list in CASE.qtl such as
+                                    PX or DZ2), -size: the factor of spaghetti for the size of a point (0.2)
                                     CASE.energy, CASE.vector and the other files of lapw1 for the k-mesh
                                     are set aside and brought back: the cycle can continue afterwards
   wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int]
@@ -139,7 +147,7 @@ const USAGE: &str = "usage:
                                     and dn) and CASE.dos.json (energies and densities for a plot)
                                     uses the eigenvectors of the k-mesh of the cycle: for smooth curves
                                     converge the calculation with a dense mesh
-  wienx lapw2 CASE [-c] [-fermi] [-qtl] [-up|-dn]
+  wienx lapw2 CASE [-c] [-fermi] [-qtl] [-band] [-up|-dn]
                                     Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
                                     function (TEMP, TEMPS), and the valence density (TOT); -fermi or FERMI in
                                     CASE.in2: only the first part
@@ -155,6 +163,9 @@ const USAGE: &str = "usage:
                                     state in the spheres by angular momentum, split as ISPLIT of CASE.struct
                                     says -> CASE.qtl (CASE.qtlup, CASE.qtldn), what tetra reads; the other
                                     files stay as they are
+                                    -band (as x lapw2 -band -qtl): the same for the k-points of a path, after
+                                    lapw1 -band (for both spins of a spin-polarized case); the Fermi energy
+                                    in the head of the file is found by counting states (ROOT)
                                     not available: GAUSS, ROOT, ALL; EFG, forces (FOR), CASE.output2, ISPLIT
                                     15, 88 and 99
   wienx mixer CASE                  the density for the next iteration and the total energy, by straight

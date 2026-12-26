@@ -73,6 +73,15 @@ pub struct CalculationSettings {
     /// About how many k-points the path has, 10 to 2000 (default 100). Only with `band_structure`.
     #[serde(default)]
     pub band_points: Option<u32>,
+    /// The inequivalent atom, counted from one in the order of the struct file the calculation works on,
+    /// whose partial charge weights the bands ("fat bands": `lapw2 -band` on the path). Only with
+    /// `band_structure`.
+    #[serde(default)]
+    pub band_weight_atom: Option<u32>,
+    /// Which part of the charge of that atom: `total` (default), `s`, `p`, `d` or `f`. Only with
+    /// `band_weight_atom`.
+    #[serde(default)]
+    pub band_weight_part: Option<String>,
     /// After a cycle that converged also the densities of states (`wienx dos`: `lapw2 -qtl` and `tetra`): the
     /// total and the total, s, p and d parts of every atom, from the k-mesh of the cycle.
     #[serde(default)]
@@ -189,9 +198,10 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
 pub fn band_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
     let Some(s) = settings else { return Ok(None) };
     if !s.band_structure {
-        if s.band_path.is_some() || s.band_points.is_some() {
+        if s.band_path.is_some() || s.band_points.is_some() || s.band_weight_atom.is_some() {
             return Err(
-                "a path or a number of k-points for the bands was given, but no band structure is asked for".into(),
+                "a path, a number of k-points or an atom for the bands was given, but no band structure is asked for"
+                    .into(),
             );
         }
         return Ok(None);
@@ -211,6 +221,20 @@ pub fn band_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec
             );
         }
         options.extend(["-corners".to_string(), path.to_string()]);
+    }
+    match (s.band_weight_atom, s.band_weight_part.as_deref()) {
+        (None, Some(_)) => return Err("a part of the charge was given, but no atom that weights the bands".into()),
+        (None, None) => {}
+        (Some(atom @ 1..=9999), part) => {
+            let part = part.unwrap_or("total");
+            if !["total", "s", "p", "d", "f"].contains(&part) {
+                return Err(format!(
+                    "the part of the charge that weights the bands is total, s, p, d or f, got {part}"
+                ));
+            }
+            options.extend(["-atom".to_string(), atom.to_string(), "-part".into(), part.into()]);
+        }
+        (Some(atom), _) => return Err(format!("atoms are counted from one, got {atom}")),
     }
     Ok(Some(options))
 }
@@ -368,12 +392,32 @@ mod tests {
                 "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0"
             ]
         );
+        assert_eq!(
+            band_options(Some(&settings(
+                json!({ "band_structure": true, "band_weight_atom": 2, "band_weight_part": "d" })
+            )))
+            .unwrap()
+            .unwrap(),
+            ["-atom", "2", "-part", "d"]
+        );
+        assert_eq!(
+            band_options(Some(&settings(
+                json!({ "band_structure": true, "band_weight_atom": 1 })
+            )))
+            .unwrap()
+            .unwrap(),
+            ["-atom", "1", "-part", "total"]
+        );
         for bad in [
             json!({ "band_points": 60 }),
             json!({ "band_path": "GAMMA 0 0 0, X 1 0 0" }),
             json!({ "band_structure": true, "band_points": 5 }),
             json!({ "band_structure": true, "band_path": "-klist" }),
             json!({ "band_structure": true, "band_path": "GAMMA 0 0 0; X 1 0 0" }),
+            json!({ "band_weight_atom": 1 }),
+            json!({ "band_structure": true, "band_weight_part": "p" }),
+            json!({ "band_structure": true, "band_weight_atom": 0 }),
+            json!({ "band_structure": true, "band_weight_atom": 1, "band_weight_part": "-insp" }),
         ] {
             assert!(band_options(Some(&settings(bad.clone()))).is_err(), "{bad}");
         }

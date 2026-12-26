@@ -74,6 +74,7 @@ wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEs
 # band structure of a converged calculation: wienx bands CASE [-points N] [-corners 'GAMMA 0 0 0, X 1/2 0 0 | ...']
 # (path, case.insp, lapw1 -band, spaghetti; writes CASE.spaghetti_ene, CASE.bands.agr, CASE.bands.json);
 # single steps: wienx kpath CASE, wienx lapw1 CASE -band, wienx spaghetti CASE [-up|-dn]
+# weighted by a partial charge ("fat bands"): wienx bands CASE -atom 1 -part p (also runs wienx lapw2 CASE -band)
 # densities of states of a converged calculation: wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int]
 # (case.int, lapw2 -qtl, tetra; writes CASE.qtl, CASE.dos1, CASE.dos1ev, ..., CASE.dos.json);
 # single steps: wienx lapw2 CASE -qtl [-up|-dn], wienx tetra CASE [-up|-dn]
@@ -101,6 +102,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/scf_with_wienx.sh FILE.struct WORKDIR lapw0,lapw1` | Runs a full SCF of the original twice, once with the named programs replaced by WienX commands, and compares every iteration |
 | `validation/compare_spin.py WORKDIR` | `wienx lapw2 -up/-dn` against the original on spin-polarized cases (potentials and eigenvectors from WienX) |
 | `validation/compare_tetra.py WORKDIR CASEDIR...` | `wienx lapw2 -qtl` and `wienx tetra` against `x lapw2 -qtl` and `x tetra` on converged calculations of the original, with every `ISPLIT` and eight versions of `case.int` |
+| `validation/compare_fatbands.py WORKDIR CASEDIR...` | `wienx lapw2 -band`, `wienx spaghetti` with atoms in `case.insp` and `wienx bands -atom` against `x lapw2 -band -qtl` and `x spaghetti` on converged calculations of the original |
 | `validation/compare_bands.py WORKDIR [CASEDIR...]` | `wienx lapw1 -band`, `wienx spaghetti` and `wienx bands` against `x lapw1 -band` and `x spaghetti` on crystals of all lattice types and on converged calculations |
 | `validation/compare_instgen.py WORKDIR` | `wienx instgen` against `instgen_lapw` for every element with `-up`, `-dn`, `-nm` and `-ask` |
 | `validation/compare_spin_mixer.py WORKDIR` | `wienx mixer` with two spins against the comparison build of the original: `PRATT`, first `MSR1` step, superposed core, equal spins |

@@ -1,5 +1,6 @@
 //! The band structure of a converged calculation in one step: the path of k-points, `lapw1 -band` for every
-//! spin and `spaghetti`, without losing the eigenvalues of the k-mesh that the cycle needs to continue.
+//! spin and `spaghetti`, without losing the eigenvalues of the k-mesh that the cycle needs to continue. With
+//! atoms given also `lapw2 -band` for the partial charges that weight the bands.
 
 use crate::programs::{self, read, write, Flags};
 use serde_json::{json, Value};
@@ -9,6 +10,8 @@ use wienx_electronic_structure::bands;
 
 /// Files of `lapw1` that a run over the path replaces; they are set aside and brought back.
 const OF_THE_MESH: [&str; 5] = ["energy", "vector", "output1", "scf1", "nsh"];
+/// The partial charges of the k-mesh (of `wienx dos`), which `lapw2 -band` replaces.
+const CHARGES: &str = "qtl";
 
 fn filled(case: &str, extension: &str) -> bool {
     std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0)
@@ -51,8 +54,79 @@ pub fn kpath(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
-/// `case.insp` as the template of WIEN2k, with the Fermi energy and the energy range.
-fn insp(fermi: &str, low: f64, high: f64) -> String {
+/// The atoms whose partial charges weight the bands, the part of the charge and the factor for the size of
+/// the points in the files of `spaghetti`.
+#[derive(Clone, Debug, PartialEq)]
+struct Weight {
+    atoms: Vec<usize>,
+    part: String,
+    size: f64,
+}
+
+/// The column of `case.qtl` for a part of the charge (`total`, `s`, `p`, `d`, `f`, or a heading of the list
+/// of the atom such as `PX`, `DZ2`, `D-eg`), which must be the same for all atoms given.
+fn column_of(structure: &wienx_crystal::Structure, weight: &Weight) -> Result<usize> {
+    let heading = match weight.part.as_str() {
+        "total" => "tot",
+        "s" => "0",
+        "p" => "1",
+        "d" => "2",
+        "f" => "3",
+        other => other,
+    };
+    let mut found = None;
+    for atom in &weight.atoms {
+        let site = structure.sites.get(atom.wrapping_sub(1)).ok_or_else(|| {
+            Error::Invalid(format!(
+                "-atom {atom}: the struct file has the inequivalent atoms 1 to {}",
+                structure.sites.len()
+            ))
+        })?;
+        let (_, headings) = wienx_electronic_structure::valence::output::columns(site.isplit).ok_or_else(|| {
+            Error::Invalid(format!(
+                "atom {atom}: the partial charges of ISPLIT = {} are not available",
+                site.isplit
+            ))
+        })?;
+        let column = headings.split(',').position(|h| h == heading).ok_or_else(|| {
+            Error::Invalid(format!(
+                "-part {}: atom {atom} has the parts total, s, p, d, f and {}",
+                weight.part,
+                headings
+                    .split(',')
+                    .filter(|h| h.len() > 1 && *h != "tot")
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        })? + 1;
+        if found.is_some_and(|c| c != column) {
+            return Err(Error::Invalid(format!(
+                "-part {}: the atoms given have this part in different columns of case.qtl (their ISPLIT \
+                 differs); weight the bands by one of them",
+                weight.part
+            )));
+        }
+        found = Some(column);
+    }
+    found.ok_or_else(|| Error::Invalid("-atom: no atom given".into()))
+}
+
+/// `case.insp` as the template of WIEN2k, with the Fermi energy and the energy range, and with the atoms
+/// whose charges weight the bands.
+fn insp(fermi: &str, low: f64, high: f64, weight: Option<(&Weight, usize)>) -> String {
+    let atoms = match weight {
+        None => "0      1    0.2                    # jatom, jcol, size  of heavier plotting\n".to_string(),
+        Some((weight, column)) => weight
+            .atoms
+            .iter()
+            .map(|atom| {
+                format!(
+                    "{atom:<6} {column:<4} {:<22} # jatom, jcol, size  of heavier plotting\n",
+                    weight.size
+                )
+            })
+            .collect(),
+    };
     format!(
         "### Figure configuration\n 5.0   3.0                         # paper offset of plot\n\
          10.0  15.0   3.0                   # xsize,ysize [cm], linebreak-parameter\n \
@@ -63,7 +137,7 @@ fn insp(fermi: &str, low: f64, high: f64) -> String {
          {low:.3} {high:.3} 2                # energy range, energy switch (1:Ry, 2:eV)\n\
          1      {fermi}                     # Fermi switch,  Fermi-level (in Ry units)\n\
          1   999                            # number of bands for heavier plotting   1,1\n\
-         0      1    0.2                    # jatom, jcol, size  of heavier plotting\n"
+         {atoms}"
     )
 }
 
@@ -73,10 +147,10 @@ struct Aside {
 }
 
 impl Aside {
-    fn new(case: &str, spins: &[&str]) -> Result<Self> {
+    fn new(case: &str, spins: &[&str], charges: bool) -> Result<Self> {
         let mut pairs = Vec::new();
         for spin in spins {
-            for extension in OF_THE_MESH {
+            for extension in OF_THE_MESH.into_iter().chain(charges.then_some(CHARGES)) {
                 let file = format!("{case}.{extension}{spin}");
                 if Path::new(&file).exists() {
                     let kept = format!("{file}.of_the_mesh");
@@ -107,6 +181,7 @@ struct Asked {
     keep_path: bool,
     keep_insp: bool,
     window: (f64, f64),
+    weight: Option<Weight>,
 }
 
 fn asked(options: &[&str]) -> Result<Asked> {
@@ -117,7 +192,39 @@ fn asked(options: &[&str]) -> Result<Asked> {
     let keep_insp = flags.switch("-insp");
     let low: f64 = flags.value("-emin")?.unwrap_or(-14.0);
     let high: f64 = flags.value("-emax")?.unwrap_or(8.0);
+    let atoms: Option<String> = flags.value("-atom")?;
+    let part: Option<String> = flags.value("-part")?;
+    let size: Option<f64> = flags.value("-size")?;
     flags.finish()?;
+    let weight = match atoms {
+        None if part.is_some() || size.is_some() => {
+            return Err(Error::Invalid(
+                "-part and -size belong to -atom, the atoms whose charges weight the bands".into(),
+            ));
+        }
+        None => None,
+        Some(text) => {
+            let atoms = text
+                .split(',')
+                .map(|a| a.trim().parse::<usize>().ok().filter(|a| *a > 0))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| Error::Invalid("-atom: numbers of inequivalent atoms, such as 1 or 1,2".into()))?;
+            let size = size.unwrap_or(0.2);
+            if size.is_nan() || size <= 0.0 || size > 100.0 {
+                return Err(Error::Invalid("-size: a factor above 0, such as 0.2".into()));
+            }
+            if keep_insp {
+                return Err(Error::Invalid(
+                    "-insp keeps the file with its atoms; do not give -atom as well".into(),
+                ));
+            }
+            Some(Weight {
+                atoms,
+                part: part.unwrap_or_else(|| "total".into()),
+                size,
+            })
+        }
+    };
     if keep_path && corners.is_some() {
         return Err(Error::Invalid(
             "-klist keeps the path of the file; do not give -corners as well".into(),
@@ -139,6 +246,7 @@ fn asked(options: &[&str]) -> Result<Asked> {
         keep_path,
         keep_insp,
         window: (low, high),
+        weight,
     })
 }
 
@@ -147,6 +255,9 @@ pub(crate) fn check(case: &str, options: &[&str]) -> Result<()> {
     let asked = asked(options)?;
     if !asked.keep_path {
         path_of(&read(case, "struct")?, asked.corners.as_deref(), asked.points)?;
+    }
+    if let Some(weight) = &asked.weight {
+        column_of(&crate::load(&format!("{case}.struct"))?, weight)?;
     }
     Ok(())
 }
@@ -159,6 +270,7 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
         keep_path,
         keep_insp,
         window: (low, high),
+        weight,
     } = asked(options)?;
     let spin_polarized = filled(case, "vspup") && filled(case, "vspdn");
     if !spin_polarized && !filled(case, "vsp") {
@@ -187,35 +299,65 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
             return Err(Error::Invalid(format!("-insp: {case}.insp is not there")));
         }
     } else {
-        write(case, "insp", &insp(fermi, low, high))?;
+        let column = match &weight {
+            Some(weight) => Some(column_of(&crate::load(&format!("{case}.struct"))?, weight)?),
+            None => None,
+        };
+        write(case, "insp", &insp(fermi, low, high, weight.as_ref().zip(column)))?;
     }
+    // with atoms in case.insp, also in a file that was kept, the partial charges on the path are needed
+    let weighted = wienx_electronic_structure::bands::settings(&read(case, "insp")?)?
+        .atoms
+        .first()
+        .is_some_and(|a| *a != 0);
     let complex = Path::new(&format!("{case}.in1c")).exists();
     let spins: &[&str] = if spin_polarized { &["up", "dn"] } else { &[""] };
     let mut drawn: Vec<Value> = Vec::new();
     let mut unit = "eV";
     let mut level = 0.0;
+    let mut label = String::new();
     {
-        let _aside = Aside::new(case, spins)?;
-        for spin in spins {
-            let mut options = vec!["-band"];
+        let _aside = Aside::new(case, spins, weighted)?;
+        let of = |spin: &str| {
+            let mut options: Vec<String> = vec!["-band".into()];
             if complex {
-                options.push("-c");
+                options.push("-c".into());
             }
-            let of_spin = format!("-{spin}");
             if !spin.is_empty() {
-                options.push(&of_spin);
+                options.push(format!("-{spin}"));
             }
-            programs::lapw1(case, &options)?;
+            options
+        };
+        // the eigenvalues of both spins first: the Fermi energy in the head of case.qtl is found from both
+        for spin in spins {
+            let options = of(spin);
+            programs::lapw1(case, &options.iter().map(String::as_str).collect::<Vec<_>>())?;
+        }
+        for spin in spins {
+            if weighted {
+                let options = of(spin);
+                programs::lapw2(case, &options.iter().map(String::as_str).collect::<Vec<_>>())?;
+            }
             let files = programs::spaghetti_of(case, spin)?;
-            // the output of lapw1 on the path stays, under a name of its own; the large file of vectors does not
+            if let Some((band, k)) = files.weights_cut {
+                return Err(Error::Invalid(format!(
+                    "{case}.qtl{spin} does not hold the charges of all states of the path (band {band}, k-point {k})"
+                )));
+            }
+            // the output of lapw1 on the path stays, under a name of its own, and so do the partial charges;
+            // the large file of vectors does not
             std::fs::rename(format!("{case}.output1{spin}"), format!("{case}.output1{spin}_band"))?;
-            for extension in OF_THE_MESH {
-                let _ = std::fs::remove_file(format!("{case}.{extension}{spin}"));
+            if weighted {
+                std::fs::rename(
+                    format!("{case}.{CHARGES}{spin}"),
+                    format!("{case}.{CHARGES}{spin}_band"),
+                )?;
             }
             if !files.in_ev {
                 unit = "Ry";
                 level = files.fermi;
             }
+            label.clone_from(&files.weight_label);
             drawn.push(json!({
                 "spin": if spin.is_empty() { Value::Null } else { json!(spin) },
                 "distance": files.distance,
@@ -223,15 +365,23 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
                 "jumps": files.jumps,
                 "first_band": files.first_band,
                 "bands": files.bands,
+                "weights": files.weights,
             }));
         }
+        for spin in spins {
+            for extension in OF_THE_MESH {
+                let _ = std::fs::remove_file(format!("{case}.{extension}{spin}"));
+            }
+        }
     }
-    let window = bands::settings(&read(case, "insp")?)?.window;
+    let asked_for = bands::settings(&read(case, "insp")?)?;
+    let window = asked_for.window;
     let all = json!({
         "unit": unit,
         "fermi_level": level,
         "fermi_energy_ry": fermi.parse::<f64>().unwrap_or(0.0),
         "window": [window.0, window.1],
+        "weight": if weighted { json!({ "atoms": asked_for.atoms, "part": label }) } else { Value::Null },
         "spins": drawn,
     });
     write(case, "bands.json", &format!("{all}\n"))?;

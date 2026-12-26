@@ -169,6 +169,53 @@ pub fn occupation_of_spin(
     finish(input, bands, gmax, electrons, found)
 }
 
+/// The Fermi energy of the method `ROOT`: the states of all k-points (of both spins, if `other` is given) are
+/// taken in the order of their energy, each with the weight of its k-point, until the electrons are used up;
+/// the energy of the state that takes the last of them, raised by 2e-8 Ry. `x lapw2 -band -qtl` of WIEN2k
+/// sets this method, because the k-points of a path have no tetrahedra; the number goes into the head of
+/// `case.qtl` and nowhere else.
+///
+/// # Errors
+/// If there are not enough states for the electrons.
+pub fn root_energy(input: &Input, bands: &Bands, other: Option<&Bands>) -> Result<f64> {
+    let electrons = input.electrons - 1e-10;
+    let spins: Vec<&Bands> = std::iter::once(bands).chain(other).collect();
+    let sum: f64 = spins.iter().flat_map(|b| b.weights.iter()).sum();
+    // both spins must have the same k-points: the original compares the sums of their weights
+    let first: f64 = bands.weights.iter().sum();
+    if other.is_some() && (2.0 * first - sum).abs() > 2.0e-8 {
+        return Err(Error::Invalid(
+            "the eigenvalues of the two spins are not those of the same k-points (sums of the weights differ): \
+             run lapw1 for both spins on the same list"
+                .into(),
+        ));
+    }
+    // (energy, weight of the k-point) in the order in which the original runs through its table
+    let mut states: Vec<(f64, f64)> = Vec::new();
+    for spin in &spins {
+        for k in 0..spin.points() {
+            let weight = spin.weights[k] * 2.0 / sum;
+            states.extend((0..spin.counts[k]).map(|band| (spin.energy(k, band), weight)));
+        }
+    }
+    // a stable sort: among equal energies the first one found comes first, as in the search of the original
+    states.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut filled = 0.0;
+    for (n, (energy, weight)) in states.iter().enumerate() {
+        filled += weight;
+        if filled > electrons {
+            return Ok(energy + 2.0e-8);
+        }
+        if n + 1 == states.len() {
+            break;
+        }
+    }
+    Err(Error::Invalid(format!(
+        "case.energy holds too few states for {} electrons (method ROOT)",
+        input.electrons
+    )))
+}
+
 /// The eigenvalues of this spin followed, k-point by k-point (`interleaved`) or as further k-points, by those of
 /// the other spin, both in rows of the larger number of bands.
 fn both(bands: &Bands, other: &Bands, interleaved: bool) -> (usize, Vec<f64>) {

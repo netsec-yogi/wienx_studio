@@ -114,9 +114,22 @@ without symmetry, 7 in which the original fails.
     of the two `lapw1` differ do not reach the four or five decimals of these files). `wienx bands` with its
     own path and `case.insp`, then the original on these two files: **16 of 16 files identical**, and the
     files of the k-mesh unchanged.
-  - Not taken over: bands weighted by partial charges (an atom in `case.insp` is refused with a message),
-    irreducible representations (`case.irrep`), the PostScript drawing (`case.spaghetti_ps`) and the report
-    `case.outputsp`. Usual paths exist for five kinds of lattice only; others need the corners.
+  - **Bands weighted by partial charges** ("fat bands"; `wienx lapw2 -band`, atoms in the last lines of
+    `case.insp`, `wienx bands -atom N [-part p] [-size S]`, settings `band_weight_atom` and
+    `band_weight_part`, fields of a new calculation, dots in the plot). `lapw2 -band` writes `case.qtl` for the
+    k-points of the path as `x lapw2 -band -qtl` does (method `ROOT` for the Fermi energy in its head);
+    `spaghetti` reads it, sums the column asked for over the atoms given, shares it among degenerate states
+    as the original does and writes it as the size of every point into `case.bands.agr`. Against WIEN2k 24.1
+    (`validation/compare_fatbands.py`; run on 2026-12-26; the 8 converged cases of the densities of states):
+    **12 of 12 `case.qtl` on the path byte-identical; 306 of 306 files of `spaghetti` byte-identical** (every
+    column of the first atom, so every heading of the title, two atoms together, an atom with the
+    interstitial, a size with a power, energies in Ry with a range of bands); `wienx bands -atom 1 -part p`
+    in one step: 24 of 24 files identical to those of the original run on its path and `case.insp`, files of
+    the k-mesh unchanged (also `case.qtl` of the k-mesh, which is set aside; the one of the path is kept as
+    `case.qtl_band`).
+  - Not taken over: the charges of `case.qtlmstar` (a negative atom in `case.insp` is refused with a
+    message), irreducible representations (`case.irrep`), the PostScript drawing (`case.spaghetti_ps`) and
+    the report `case.outputsp`. Usual paths exist for five kinds of lattice only; others need the corners.
   - In the application the plot draws only the eigenvalues, joined in the order of their energy, with the
     Fermi energy and the corners of the path; an end-to-end step runs silicon with bands in the real engine.
 - `dstart` migrated and validated: 110 cases (312 runs) give the same density files as the original
@@ -713,6 +726,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-Bands weighted by partial charges (`case.qtl` on the path, `spaghetti` with an atom in `case.insp`) and a
-denser k-mesh for the densities of states. Then the remaining pieces for magnetic materials (`runafm`, fixed
-spin moment) and usual k-paths for the other lattices.
+A denser k-mesh for the densities of states and usual k-paths for the other lattices; then the remaining
+pieces for magnetic materials (`runafm`, fixed spin moment).

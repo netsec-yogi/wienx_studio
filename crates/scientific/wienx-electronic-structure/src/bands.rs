@@ -4,7 +4,8 @@
 //! k-points are brought to Cartesian coordinates, the path is cut into its straight lines, and the bands are
 //! written as `case.spaghetti_ene` (k-point, distance along the path, energy) and as the xmgrace file
 //! `case.bands.agr`. The PostScript drawing of the original is not made, nor is its report `case.outputsp`.
-//! Bands weighted by partial charges ("fat bands", an atom in `case.insp`) are not available yet.
+//! With atoms in the last lines of `case.insp` the points of the bands get a size from the partial charges of
+//! `case.qtl` ("fat bands"); the charges of `case.qtlmstar` (a negative atom) are not available.
 //!
 //! The steps follow `SRC_spaghetti` (`spag.f`, `get_k.f`, `get_ei.f`, `cartco.f`, `bz_lin.f`, `inview.f`,
 //! `con_ev.f`) operation for operation, so that the two files are those of the original byte for byte.
@@ -34,6 +35,13 @@ pub struct Settings {
     pub header: bool,
     /// The atoms whose partial charges weight the bands; the first one is 0 for none.
     pub atoms: Vec<i32>,
+    /// The column of `case.qtl` that weights the bands, counted from one (1 is the whole charge of the atom),
+    /// the factor that makes the size of a point from the charge, and the power the product is raised to.
+    pub column: usize,
+    /// See `column`.
+    pub size: f64,
+    /// See `column`.
+    pub power: f64,
     /// A step between two k-points longer than this many steps of the line before is a break of the path.
     pub break_factor: f64,
 }
@@ -101,13 +109,21 @@ pub fn settings(insp: &str) -> Result<Settings> {
     let bands = list(&lines, &mut at, 2).ok_or_else(|| bad("no band numbers"))?;
     // the lines of atoms, as long as they can be read
     let mut atoms = Vec::new();
+    let (mut column, mut size, mut power) = (0.0, 0.2, 1.0);
     while let Some(line) = lines.get(at) {
         let values = of_line(line, 4);
         if values.len() < 3 {
             break;
         }
         atoms.push(values[0] as i32);
+        (column, size) = (values[1], values[2]);
+        if let Some(p) = values.get(3) {
+            power = *p;
+        }
         at += 1;
+    }
+    if atoms.first().is_some_and(|a| *a != 0) && !(1.0..=13.0).contains(&column) {
+        return Err(bad("the column of the partial charges is between 1 and 13"));
     }
     if switches[1] as i64 > 3 {
         return Err(bad("line switch > 3"));
@@ -133,6 +149,9 @@ pub fn settings(insp: &str) -> Result<Settings> {
         bands: (bands[0] as usize, bands[1] as usize),
         header,
         atoms,
+        column: column as usize,
+        size,
+        power,
         break_factor,
     })
 }
@@ -337,6 +356,196 @@ pub struct Files {
     pub fermi: f64,
     /// Indices (from zero) of the k-points after which the path jumps.
     pub jumps: Vec<usize>,
+    /// With atoms in `case.insp`: for every band in `bands` and every k-point the partial charge that weights
+    /// it (the column asked for, summed over the atoms given, the mean over degenerate states), as a share
+    /// of the state between 0 and 1.
+    pub weights: Option<Vec<Vec<f64>>>,
+    /// What the weights are: the heading of the column in `case.qtl` (`tot`, `s`, `p`, `PX`, ...).
+    pub weight_label: String,
+    /// If `case.qtl` ended or could not be read before all bands were through: band and k-point (from one)
+    /// where that happened. As in the original the bands read until then keep their weights.
+    pub weights_cut: Option<(usize, usize)>,
+}
+
+/// Assigns to the characters `from..=to` (counted from one) of a Fortran string, padding with blanks.
+fn put(text: &mut [u8; 51], from: usize, to: usize, new: &[u8]) {
+    for (n, i) in (from..=to.min(50)).enumerate() {
+        text[i] = new.get(n).copied().unwrap_or(b' ');
+    }
+}
+
+/// The heading of a column for the title of the xmgrace file: `PX`, `DZ2`, `DX2Y2` and so on become letters
+/// with subscripts and superscripts, by the string operations of the original.
+fn xmgrace_label(label: &[u8; 12]) -> String {
+    let mut x = [b' '; 51];
+    x[1..=12].copy_from_slice(label);
+    let part = |x: &[u8; 51], from: usize, to: usize| {
+        if to < from {
+            Vec::new()
+        } else {
+            x[from..=to.min(50)].to_vec()
+        }
+    };
+    let is = |x: &[u8; 51], at: usize, word: &[u8]| at + word.len() <= 51 && &x[at..at + word.len()] == word;
+    // what is found, what replaces it, by how much the rest moves, and how many characters are replaced
+    let first: [(&[u8], &[u8], usize, usize); 3] = [
+        (b"PX", b"p\\sx\\N", 4, 6),
+        (b"PY", b"p\\sy\\N", 4, 6),
+        (b"PZ", b"p\\sz\\N", 4, 6),
+    ];
+    let second: [(&[u8], &[u8], usize, usize); 4] = [
+        (b"DZ2", b"d\\sz\\S2\\N", 6, 9),
+        (b"DXY", b"d\\sxy\\N\\N", 4, 7),
+        (b"DXZ", b"d\\sxz\\N\\N", 4, 7),
+        (b"DYZ", b"d\\syz\\N\\N", 4, 7),
+    ];
+    let third: [(&[u8], &[u8], usize, usize); 1] = [(b"DX2Y2", b"d\\sx\\S2\\N\\s-y\\S2\\N", 13, 18)];
+    let mut shift = 0;
+    for _ in 0..3 {
+        for group in [&first[..], &second[..], &third[..]] {
+            for i in 1..=39 {
+                for (word, new, by, length) in group {
+                    if is(&x, i, word) {
+                        shift += by;
+                        let moved = part(&x, i + word.len(), 12 + shift - by);
+                        put(&mut x, i + length, 12 + shift, &moved);
+                        put(&mut x, i, i + length - 1, new);
+                    }
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(&x[1..]).into_owned()
+}
+
+/// The partial charges of `case.qtl` as sizes of the points of the bands.
+struct Characters {
+    /// For every k-point and every state the size (`charr`).
+    sizes: Vec<Vec<f64>>,
+    /// The heading of the column (`label1`) and what the title of the xmgrace file shows for it.
+    label: String,
+    title: String,
+    cut: Option<(usize, usize)>,
+}
+
+/// Reads `case.qtl` as the main program of `spaghetti` does and averages over degenerate states.
+/// `energies` are those of the plot (after the change to eV), `fewest` the smallest number of states at a
+/// k-point; a state without charge has the size `base`.
+fn characters(
+    qtl: &str,
+    asked: &Settings,
+    (size, power, base): (f64, f64, f64),
+    atoms: usize,
+    energies: &[Vec<f64>],
+    fewest: usize,
+) -> Characters {
+    let mut found = Characters {
+        sizes: energies.iter().map(|e| vec![base; e.len()]).collect(),
+        label: String::new(),
+        title: " ".repeat(50),
+        cut: None,
+    };
+    let mut lines = qtl.lines();
+    // the head: the list of columns of the first atom asked for, up to the first band
+    loop {
+        let Some(line) = lines.next() else {
+            return found;
+        };
+        let line = format!("{line:<120}");
+        let bytes = line.as_bytes();
+        if &bytes[1..5] == b"JATO" && columns(&line, 7, 2).trim().parse::<i32>().ok() == asked.atoms.first().copied() {
+            // the commas of the list, which begins in column 32; the last entry is one character long
+            let mut commas = vec![31];
+            commas.extend((32..=120).filter(|i| bytes[i - 1] == b','));
+            commas.push(commas[commas.len() - 1] + 2);
+            if let (Some(from), Some(to)) = (commas.get(asked.column - 1), commas.get(asked.column)) {
+                let mut label = [b' '; 12];
+                for (n, i) in (from + 1..*to).take(12).enumerate() {
+                    label[n] = bytes[i - 1];
+                }
+                label[0] = match label[0] {
+                    b'0' => b's',
+                    b'1' => b'p',
+                    b'2' => b'd',
+                    b'3' => b'f',
+                    other => other,
+                };
+                found.label = String::from_utf8_lossy(&label).trim().to_string();
+                found.title = xmgrace_label(&label);
+            }
+        }
+        if &bytes[1..5] == b"BAND" {
+            break;
+        }
+    }
+    // (13X,F8.5,3X,12F8.5): the charge of the atom and its parts
+    let value = |line: &str| -> Option<f64> {
+        let at = if asked.column == 1 {
+            13
+        } else {
+            24 + 8 * (asked.column - 2)
+        };
+        let field = columns(line, at, 8);
+        if field.trim().is_empty() {
+            Some(0.0)
+        } else {
+            read_real(field.trim())
+        }
+    };
+    let mut band = 0;
+    'bands: loop {
+        band += 1;
+        let wanted = band >= asked.bands.0 && band <= asked.bands.1;
+        for k in 0..energies.len() {
+            for atom in 1..=atoms + 1 {
+                let read = lines.next().and_then(|line| {
+                    if wanted && asked.atoms.contains(&(atom as i32)) {
+                        value(line)
+                    } else {
+                        Some(0.0)
+                    }
+                });
+                let Some(charge) = read else {
+                    found.cut = Some((band, k + 1));
+                    break 'bands;
+                };
+                if wanted && asked.atoms.contains(&(atom as i32)) {
+                    if let Some(point) = found.sizes[k].get_mut(band - 1) {
+                        *point += (charge * size).powf(power);
+                    }
+                }
+            }
+        }
+        if band == fewest {
+            break;
+        }
+        if lines.next().is_none() {
+            found.cut = Some((band, energies.len()));
+            break;
+        }
+    }
+    // degenerate states (up to six) share the mean of their sizes
+    for (k, of_point) in energies.iter().enumerate() {
+        let n = of_point.len();
+        let sizes = &mut found.sizes[k];
+        let mut je = 0;
+        loop {
+            let mut together = 1;
+            while together < 6 && je + together < n && of_point[je] - of_point[je + together] > -5.0e-6 {
+                together += 1;
+            }
+            if together > 1 {
+                let mean = sizes[je..je + together].iter().fold(0.0, |sum, c| sum + c) / together as f64;
+                sizes[je..je + together].fill(mean);
+            }
+            je += together;
+            // counted from one the original goes on while je + 5 < n
+            if je + 6 >= n {
+                break;
+            }
+        }
+    }
+    found
 }
 
 /// Lattice type, lengths and angles of the cell from the text of a struct file.
@@ -354,22 +563,41 @@ fn cell_of(structure: &str) -> Result<(String, [f64; 3], [f64; 3])> {
     ))
 }
 
-/// The band structure: `spaghetti` without partial charges and without its drawing.
+/// The band structure: `spaghetti` without its drawing.
 ///
 /// `structure` is `case.struct`, `insp` is `case.insp`, `output1` the output of `lapw1` for the k-points of
-/// the path, `name` the name of the case (it becomes the title).
+/// the path, `name` the name of the case (it becomes the title), `qtl` the partial charges of `lapw2 -band`
+/// for the same k-points, needed if `case.insp` names atoms.
 ///
 /// # Errors
 /// If a file cannot be read as the original reads it, fewer than two k-points are there, or `case.insp` asks
-/// for bands weighted by partial charges.
-pub fn spaghetti(structure: &str, insp: &str, output1: &str, name: &str) -> Result<Files> {
+/// for bands weighted by partial charges that are not given.
+pub fn spaghetti(structure: &str, insp: &str, output1: &str, name: &str, qtl: Option<&str>) -> Result<Files> {
     let asked = settings(insp)?;
-    if asked.atoms.first().is_some_and(|a| *a != 0) {
-        return Err(Error::Invalid(
-            "case.insp asks for bands weighted by the partial charges of an atom; that is not available yet \
-             (set the atom in its last line to 0)"
-                .into(),
-        ));
+    let weighted = asked.atoms.first().is_some_and(|a| *a != 0);
+    let atoms = structure
+        .lines()
+        .nth(1)
+        .and_then(|l| columns(l, 27, 3).trim().parse::<usize>().ok())
+        .ok_or_else(|| Error::Invalid("the struct file has no number of atoms".into()))?;
+    if weighted {
+        if asked.atoms[0] < 0 {
+            return Err(Error::Invalid(
+                "case.insp asks for bands weighted by case.qtlmstar (a negative atom); that is not available".into(),
+            ));
+        }
+        if asked.atoms.len() > atoms + 1 || asked.atoms.iter().any(|a| *a < 1 || *a as usize > atoms + 1) {
+            return Err(Error::Invalid(format!(
+                "case.insp: the atoms whose charges weight the bands are numbered 1 to {atoms}, {} is what lies \
+                 between the spheres",
+                atoms + 1
+            )));
+        }
+        if qtl.is_none() {
+            return Err(Error::Invalid(
+                "case.insp asks for bands weighted by partial charges: case.qtl of lapw2 -band is needed".into(),
+            ));
+        }
     }
     let (lattice, lengths, angles) = cell_of(structure)?;
     let mut read = eigenvalues(output1)?;
@@ -451,9 +679,37 @@ pub fn spaghetti(structure: &str, insp: &str, output1: &str, name: &str) -> Resu
             *e = (*e - asked.fermi) * RYDBERG_EV;
         }
     }
+    let fat = match qtl {
+        Some(text) if weighted => {
+            let sizes = characters(
+                text,
+                &asked,
+                (asked.size, asked.power, PLAIN_POINT),
+                atoms,
+                &read.energies,
+                fewest,
+            );
+            // the same once more for the charges themselves, which a plot of one's own scales as it likes
+            let charges = characters(text, &asked, (1.0, 1.0, 0.0), atoms, &read.energies, fewest);
+            Some((sizes, charges))
+        }
+        _ => None,
+    };
     if asked.header && !asked.atoms.is_empty() {
         let title: String = name.split('.').next().unwrap_or("").chars().take(12).collect();
-        let _ = writeln!(agr, " @ title \"{title:<12}\"");
+        match &fat {
+            Some((sizes, _)) => {
+                let _ = writeln!(
+                    agr,
+                    " @ title \"{title:<12} atom {} {}\"",
+                    int_or_stars(i64::from(asked.atoms[0]), 2),
+                    sizes.title
+                );
+            }
+            None => {
+                let _ = writeln!(agr, " @ title \"{title:<12}\"");
+            }
+        }
     }
     let _ = writeln!(agr, " #    k       ene     character");
 
@@ -464,6 +720,9 @@ pub fn spaghetti(structure: &str, insp: &str, output1: &str, name: &str) -> Resu
         let _ = writeln!(ene, "  bandindex:{}", int_or_stars(band as i64, 12));
         let number = format!("{:<10}", int_or_stars(band as i64, 4).trim_start());
         let _ = writeln!(agr, " @ autoscale onread none\n @ target g0.s{number}\n @ type xysize");
+        if fat.is_some() {
+            let _ = writeln!(agr, " @ s{number}symbol 1");
+        }
         let _ = writeln!(agr, "\n # bandindex:{}", int_or_stars(band as i64, 4));
         bands.push(read.energies.iter().map(|at| at[band - 1]).collect());
         for k in 0..n {
@@ -473,7 +732,11 @@ pub fn spaghetti(structure: &str, insp: &str, output1: &str, name: &str) -> Resu
                 "{}{}{}",
                 f(way.distance[k], 10, 4),
                 f(e, 10, 4),
-                f(PLAIN_POINT * 7.0, 10, 4)
+                f(
+                    fat.as_ref().map_or(PLAIN_POINT, |(sizes, _)| sizes.sizes[k][band - 1]) * 7.0,
+                    10,
+                    4
+                )
             );
             let v = read.points[k];
             let _ = writeln!(
@@ -502,6 +765,13 @@ pub fn spaghetti(structure: &str, insp: &str, output1: &str, name: &str) -> Resu
         in_ev: asked.in_ev,
         fermi: asked.fermi,
         jumps: way.jumps,
+        weights: fat.as_ref().map(|(_, charges)| {
+            (asked.bands.0..=last)
+                .map(|band| charges.sizes.iter().map(|at| at[band - 1]).collect())
+                .collect()
+        }),
+        weight_label: fat.as_ref().map(|(sizes, _)| sizes.label.clone()).unwrap_or_default(),
+        weights_cut: fat.as_ref().and_then(|(sizes, _)| sizes.cut),
     })
 }
 
@@ -830,5 +1100,80 @@ mod tests {
         let mut v = [[1.0, 0.5, 0.0]];
         cartesian(&mut v, "F   ", [10.0, 10.0, 10.0], [90.0, 90.0, 90.0]);
         assert!((v[0][0] - 0.2 * PI).abs() < 1e-12 && (v[0][1] - 0.1 * PI).abs() < 1e-12 && v[0][2].abs() < 1e-12);
+    }
+
+    #[test]
+    fn headings_of_columns_become_labels_for_xmgrace() {
+        let label = |text: &str| {
+            let mut bytes = [b' '; 12];
+            bytes[..text.len()].copy_from_slice(text.as_bytes());
+            xmgrace_label(&bytes).trim_end().to_string()
+        };
+        // as in the titles of the original's files (validation/compare_fatbands.py)
+        assert_eq!(label("DXY"), "d\\sxy\\N");
+        assert_eq!(label("DX2Y2+DXY"), "d\\sx\\S2\\N\\s-y\\S2\\N+d\\sxy\\N");
+        assert_eq!(label("DXZ+DYZ"), "d\\sxz\\N+d\\syz\\N");
+        assert_eq!(label("tot"), "tot");
+        assert_eq!(label("PX"), "p\\sx\\N");
+        assert_eq!(label("PX+PY"), "p\\sx\\N+p\\sy\\N");
+        assert_eq!(label("DZ2"), "d\\sz\\S2\\N");
+        assert_eq!(label("D-eg"), "D-eg");
+    }
+
+    #[test]
+    fn partial_charges_become_sizes_shared_by_degenerate_states() {
+        // one atom, two k-points, nine states each
+        let line = |e: f64, atom: usize, total: f64, s: f64, p: f64| {
+            if atom == 1 {
+                format!("{e:10.5}{atom:3}{total:8.5}   {s:8.5}{p:8.5}{:8.5}{:8.5}\n", 0.0, 0.0)
+            } else {
+                format!("{e:10.5}{atom:3}{total:8.5}\n")
+            }
+        };
+        let mut qtl = String::from("title\n\n LATTICE\n  1 < NMAT <  2   SPIN=1   NAT=  1      SO 0\n");
+        qtl.push_str(" JATOM  1  MULT= 1  ISPLIT= 0  tot,0,1,2,3\n");
+        let p_of = |band: usize, k: usize| 0.1 * band as f64 + 0.01 * k as f64;
+        for band in 1..=9 {
+            qtl.push_str(&format!(" BAND{band:5}\n"));
+            for k in 0..2 {
+                qtl.push_str(&line(band as f64, 1, 0.9, 0.05, p_of(band, k)));
+                qtl.push_str(&line(band as f64, 2, 0.1, 0.0, 0.0));
+            }
+        }
+        let insp = INSP.replace("\n0      1    0.2", "\n1      3    0.5");
+        let asked = settings(&insp).unwrap();
+        assert_eq!(
+            (asked.atoms.clone(), asked.column, asked.size, asked.power),
+            (vec![1], 3, 0.5, 1.0)
+        );
+        // at the first k-point the states 2 and 3 are degenerate, and so are 8 and 9, which the original
+        // does not look at any more: it stops five states before the last
+        let energies = vec![
+            vec![1.0, 2.0, 2.0, 4.0, 5.0, 6.0, 7.0, 8.0, 8.0],
+            vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+        ];
+        let found = characters(&qtl, &asked, (asked.size, asked.power, PLAIN_POINT), 1, &energies, 9);
+        assert_eq!(
+            (found.label.as_str(), found.title.trim_end(), found.cut),
+            ("p", "p", None)
+        );
+        let size = |band: usize, k: usize| PLAIN_POINT + p_of(band, k) * 0.5;
+        assert!((found.sizes[0][0] - size(1, 0)).abs() < 1e-12);
+        let mean = (size(2, 0) + size(3, 0)) / 2.0;
+        assert!((found.sizes[0][1] - mean).abs() < 1e-12 && (found.sizes[0][2] - mean).abs() < 1e-12);
+        assert!((found.sizes[1][1] - size(2, 1)).abs() < 1e-12 && (found.sizes[1][2] - size(3, 1)).abs() < 1e-12);
+        assert!((found.sizes[0][7] - size(8, 0)).abs() < 1e-12 && (found.sizes[0][8] - size(9, 0)).abs() < 1e-12);
+        // a file that ends early: the bands read until then keep their sizes, the place is reported
+        let short: String = qtl.lines().take(5 + 3 * 5 + 2).map(|l| format!("{l}\n")).collect();
+        let found = characters(&short, &asked, (1.0, 1.0, 0.0), 1, &energies, 9);
+        assert_eq!(found.cut, Some((4, 1)));
+        assert!((found.sizes[1][2] - p_of(3, 1)).abs() < 1e-12 && found.sizes[1][3] == 0.0);
+        // weights without the file, and the charges of case.qtlmstar, are refused
+        let structure = "t\nP   LATTICE,NONEQUIV.ATOMS:  1\nMODE OF CALC=RELA\n 10.000000 10.000000 10.000000 90.000000 90.000000 90.000000\n";
+        let error = spaghetti(structure, &insp, "", "c", None).unwrap_err().to_string();
+        assert!(error.contains("case.qtl of lapw2 -band is needed"), "{error}");
+        let minus = INSP.replace("\n0      1    0.2", "\n-1     3    0.5");
+        let error = spaghetti(structure, &minus, "", "c", None).unwrap_err().to_string();
+        assert!(error.contains("qtlmstar"), "{error}");
     }
 }

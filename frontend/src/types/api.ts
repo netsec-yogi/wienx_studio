@@ -391,6 +391,10 @@ export interface CalculationSettings {
   band_path?: string;
   /** About how many k-points the path has, 10 to 2000. */
   band_points?: number;
+  /** Inequivalent atom (from 1) whose partial charge weights the bands. */
+  band_weight_atom?: number;
+  /** Which part of its charge: total (default), s, p, d or f. */
+  band_weight_part?: "total" | "s" | "p" | "d" | "f";
   /** After a cycle that converged also the densities of states: the total and the parts of every atom. */
   density_of_states?: boolean;
 }
@@ -429,6 +433,8 @@ export interface BandsOfSpin {
   first_band: number;
   /** Energy of every band at every k-point. */
   bands: number[][];
+  /** With weighted bands: the share (0 to 1) of every state that is the partial charge asked for. */
+  weights?: number[][] | null;
 }
 
 export interface BandStructure {
@@ -438,6 +444,8 @@ export interface BandStructure {
   fermi_energy_ry: number;
   /** Range of the energy axis. */
   window: [number, number];
+  /** What weights the bands, if anything: inequivalent atoms and the heading of the column of case.qtl (tot, s, p, d, f, PX, ...). */
+  weight?: { atoms: number[]; part: string } | null;
   spins: BandsOfSpin[];
 }
 

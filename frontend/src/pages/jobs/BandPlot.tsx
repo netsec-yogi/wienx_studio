@@ -25,6 +25,38 @@ export function bandLine(energies: readonly number[], x: (index: number) => numb
   return energies.map((energy, index) => `${index === 0 || jumps.includes(index - 1) ? "M" : "L"}${x(index).toFixed(1)},${y(energy).toFixed(1)}`).join("");
 }
 
+const CLASSES = 8;
+
+/**
+ * The points of weighted bands, sorted into eight sizes: for each size one SVG path of strokes without length,
+ * which round line ends draw as dots of that diameter in pixels. States with less than a fiftieth of the
+ * charge and energies outside the window get no dot.
+ */
+export function weightDots(
+  bands: readonly (readonly number[])[],
+  weights: readonly (readonly number[])[],
+  x: (index: number) => number,
+  y: (energy: number) => number,
+  window: readonly [number, number],
+): { diameter: number; d: string }[] {
+  const paths: string[] = Array.from({ length: CLASSES }, () => "");
+  bands.forEach((energies, band) => {
+    energies.forEach((energy, index) => {
+      const weight = weights[band]?.[index] ?? 0;
+      if (!(weight >= 0.02) || energy < window[0] || energy > window[1]) return;
+      const size = Math.min(CLASSES, Math.ceil(weight * CLASSES));
+      paths[size - 1] = `${paths[size - 1] ?? ""}M${x(index).toFixed(1)},${y(energy).toFixed(1)}h0`;
+    });
+  });
+  return paths.map((d, index) => ({ diameter: 2 + 1.75 * (index + 1), d })).filter((entry) => entry.d !== "");
+}
+
+/** In words what weights the bands: "p charge of atom 1". */
+export function weightLabel(weight: { atoms: number[]; part: string }): string {
+  const part = weight.part === "tot" ? "whole" : weight.part;
+  return `${part} charge of atom${weight.atoms.length > 1 ? "s" : ""} ${weight.atoms.join(", ")}`;
+}
+
 /** The corners of the path with their positions; the two ends of a jump share one label. */
 export function cornerLabels(spin: BandsOfSpin): { distance: number; label: string }[] {
   const jumpEnds = new Set(spin.jumps.map((index) => spin.distance[index]));
@@ -54,6 +86,8 @@ function Plot({ bands }: { bands: BandStructure }) {
   const percentX = (distance: number) => `${((distance / end) * 100).toFixed(2)}%`;
   const ticks = energyTicks(low, high);
   const count = first.bands.length;
+  const weighted = (bands.weight ?? null) !== null && bands.spins.some((spin) => (spin.weights ?? null) !== null) ? (bands.weight ?? null) : null;
+  const largest = Math.max(0, ...bands.spins.flatMap((spin) => (spin.weights ?? []).flat()));
   return (
     <figure className="chart">
       <div className="bands">
@@ -81,6 +115,11 @@ function Plot({ bands }: { bands: BandStructure }) {
                 />
               )),
             )}
+            {bands.spins.map((spin, which) =>
+              weightDots(spin.bands, spin.weights ?? [], (index) => ((spin.distance[index] ?? 0) / end) * WIDTH, y, bands.window).map((dots) => (
+                <path key={`${which}-w${dots.diameter}`} className={`bands__weight ${which === 0 ? "bands__weight--primary" : "bands__weight--secondary"}`} strokeWidth={dots.diameter} d={dots.d} />
+              )),
+            )}
             <line className="bands__fermi" x1={0} x2={WIDTH} y1={y(bands.fermi_level)} y2={y(bands.fermi_level)} />
           </svg>
         </div>
@@ -97,6 +136,8 @@ function Plot({ bands }: { bands: BandStructure }) {
           {count} bands at {first.distance.length} k-points, bands {first.first_band} to {first.first_band + count - 1}. Energies in {bands.unit}
           {bands.unit === "eV" ? `, relative to the Fermi energy of the cycle (${bands.fermi_energy_ry} Ry, thin line)` : "; the thin line is the Fermi energy"}. Only
           computed eigenvalues are drawn, joined by straight lines in the order of their energy.
+          {weighted !== null &&
+            ` The dots grow with the ${weightLabel(weighted)} inside its sphere, in eight steps up to the whole state; the largest share here is ${largest.toFixed(3)}.`}
         </span>
         {bands.spins.length > 1 && (
           <span className="chart__legend">

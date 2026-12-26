@@ -42,6 +42,14 @@ const SPIN = [
   { value: "yes", label: "Spin-polarized (collinear)" },
 ] as const;
 
+const PARTS = [
+  { value: "total", label: "Whole charge in the sphere" },
+  { value: "s", label: "s" },
+  { value: "p", label: "p" },
+  { value: "d", label: "d" },
+  { value: "f", label: "f" },
+] as const;
+
 const BANDS = [
   { value: "no", label: "No" },
   { value: "yes", label: "After the cycle has converged" },
@@ -82,6 +90,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [moments, setMoments] = useState("");
   const [bands, setBands] = useState<"no" | "yes">("no");
   const [bandPath, setBandPath] = useState("");
+  const [bandAtom, setBandAtom] = useState("");
+  const [bandPart, setBandPart] = useState<"total" | "s" | "p" | "d" | "f">("total");
   const [dos, setDos] = useState<"no" | "yes">("no");
   const [kpoints, setKpoints] = useState("");
   const [rkmax, setRkmax] = useState("");
@@ -111,6 +121,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       bands === "yes" && bandPath.trim() !== "" && !/^[A-Za-z0-9_'+]+(\s+[-+]?[0-9./]+){3}(\s*[,|]\s*[A-Za-z0-9_'+]+(\s+[-+]?[0-9./]+){3})+\s*$/.test(bandPath.trim())
         ? "The path is a list of corners, each a name and three coordinates, such as: GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0"
         : null,
+    bandAtom: bands === "yes" ? integerError(bandAtom, "The atom", 1, 9999) : null,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),
     rkmax: decimalError(rkmax, "RKmax") ?? rkmaxRange,
     broadening: decimalError(broadening, "The broadening") ?? broadeningRange,
@@ -145,6 +156,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (spin === "yes" && moments.trim() !== "") settings.moments = moments.trim();
     if (bands === "yes") settings.band_structure = true;
     if (bands === "yes" && bandPath.trim() !== "") settings.band_path = bandPath.trim();
+    if (bands === "yes" && bandAtom.trim() !== "") {
+      settings.band_weight_atom = Number(bandAtom);
+      settings.band_weight_part = bandPart;
+    }
     if (dos === "yes") settings.density_of_states = true;
     if (source === "file" && radii === "set") settings.set_radii = true;
     if (symmetry !== null) settings.find_symmetry = symmetry !== "given";
@@ -306,6 +321,17 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               hint="Empty: the usual path of the lattice, which exists for cubic F, B and P lattices, hexagonal and simple tetragonal ones; other lattices need the corners, and the calculation ends after the initialisation without them. Corners as in case.klist: name and three coordinates, commas between corners, | where the path jumps, such as GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0."
             />
           )}
+          {bands === "yes" && (
+            <TextField
+              label="Atom that weights the bands"
+              value={bandAtom}
+              onChange={setBandAtom}
+              error={shown(errors.bandAtom)}
+              hint="Empty: plain bands. A number: the inequivalent atom, counted from 1 in the order of the struct file the calculation works on; the points of the bands then grow with the share of each state inside its sphere (lapw2 on the path)."
+              numeric
+            />
+          )}
+          {bands === "yes" && bandAtom.trim() !== "" && <SelectField label="Part of its charge" value={bandPart} options={PARTS} onChange={setBandPart} />}
           <SelectField
             label="Densities of states"
             value={dos}

@@ -76,12 +76,29 @@ pub fn partial_charges(
     let atoms = system.atoms.len();
     let points: Vec<usize> = system.atoms.iter().map(|a| a.points).collect();
     let band_list = bands::read(files.energy, atoms)?;
-    let tetrahedra = tetrahedron::read(files.kgen, band_list.points())?;
     let other = match files.energy_other {
         Some(text) => Some(bands::read(text, atoms)?),
         None => None,
     };
-    let occupation = fermi::occupation_of_spin(input, &band_list, other.as_ref(), &tetrahedra)?;
+    let occupation = if input.method.trim_end() == "ROOT" {
+        // k-points without tetrahedra, those of a path: only the Fermi energy for the head of the file is
+        // found, the weights of the states are not needed for their charges
+        Occupation {
+            fermi: fermi::root_energy(input, &band_list, other.as_ref())?,
+            shifted: 9.0,
+            entropy_term: 0.0,
+            weights: vec![0.0; band_list.width * band_list.points()],
+            width: band_list.width,
+            occupied_bands: 0,
+            gap: None,
+            separation: -999.0,
+            scf: String::new(),
+            weight_file: String::new(),
+        }
+    } else {
+        let tetrahedra = tetrahedron::read(files.kgen, band_list.points())?;
+        fermi::occupation_of_spin(input, &band_list, other.as_ref(), &tetrahedra)?
+    };
     let basis = Basis::new(&lapw::input::read(files.in1, atoms)?)?;
     let (_, vsp) = read_spherical(files.vsp, &points)?;
     let geometry = Geometry::new(structure, &system)?;

@@ -832,6 +832,8 @@ pub fn spaghetti(case: &str, options: &[&str]) -> Result<bool> {
 pub(crate) fn spaghetti_of(case: &str, spin: &str) -> Result<wienx_electronic_structure::bands::Files> {
     let output1 = format!("output1{spin}");
     let name = Path::new(case).file_name().and_then(|n| n.to_str()).unwrap_or(case);
+    // the partial charges are read only if case.insp names atoms
+    let qtl = std::fs::read_to_string(format!("{case}.qtl{spin}")).ok();
     let files = in_file(
         case,
         &output1,
@@ -840,8 +842,15 @@ pub(crate) fn spaghetti_of(case: &str, spin: &str) -> Result<wienx_electronic_st
             &read(case, "insp")?,
             &read(case, &output1)?,
             name,
+            qtl.as_deref(),
         ),
     )?;
+    if let Some((band, k)) = files.weights_cut {
+        eprintln!(
+            "spaghetti: {case}.qtl{spin} does not fit the k-points of the path (band {band}, k-point {k}): the \
+             bands from there on are not weighted; run lapw2 -band after lapw1 -band"
+        );
+    }
     write(case, &format!("spaghetti{spin}_ene"), &files.energies)?;
     write(case, &format!("bands{spin}.agr"), &files.xmgrace)?;
     println!(
@@ -895,7 +904,9 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let complex = flags.switch("-c");
     let only_fermi = flags.switch("-fermi");
-    let partial_charges = flags.switch("-qtl");
+    // -band, as for x lapw2 of WIEN2k: the partial charges at the k-points of a path, which have no tetrahedra
+    let on_path = flags.switch("-band");
+    let partial_charges = flags.switch("-qtl") || on_path;
     // One spin of a spin-polarized calculation: its files are named after it, and the eigenvalues of the other
     // spin are read too, for the Fermi energy.
     let (spin, other) = match (flags.switch("-up"), flags.switch("-dn")) {
@@ -920,7 +931,10 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     let structure = load(&format!("{case}.struct"))?;
     let atoms = structure.sites.len();
     let extension = if complex { "in2c" } else { "in2" };
-    let input = in_file(case, extension, input::read(&read(case, extension)?, atoms))?;
+    let mut input = in_file(case, extension, input::read(&read(case, extension)?, atoms))?;
+    if on_path {
+        input.method = "ROOT ".into();
+    }
     let report = |out: &fermi::Occupation| match out.gap {
         Some(gap) => println!(
             "lapw2: Fermi energy {:.10} Ry, {} occupied bands, gap {gap:.6} Ry",
@@ -948,7 +962,8 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     let (in1, energy, kgen, vsp) = (
         read(case, if complex { "in1c" } else { "in1" })?,
         read(case, &name("energy"))?,
-        read(case, "kgen")?,
+        // the k-points of a path have no tetrahedra
+        if on_path { String::new() } else { read(case, "kgen")? },
         read(case, &name("vsp"))?,
     );
     let files = run::Files {
