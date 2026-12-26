@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 356 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput` and the search for the operation between the spins) |
+| `cargo test --workspace` | 362 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput`, the search for the operation between the spins and the usual paths of all lattices) |
 | `npm test` (frontend unit tests) | 69 passed, 0 failed (2026-12-26) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 19 steps passed (2026-12-26; one spin-polarized calculation of bcc Fe, one antiferromagnetic of Cr and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -142,23 +142,57 @@ without symmetry, 7 in which the original fails.
   from `SRC_spaghetti`: `spag.f`, `get_k`, `get_ei`, `cartco`, `bz_lin`, `inview`, `con_ev`) reads `case.insp`,
   `case.struct` and `case.output1`, brings the k-points to Cartesian coordinates, cuts the path into its lines
   and writes `case.spaghetti_ene` and the xmgrace file `case.bands.agr`. `kpath` writes `case.klist_band` for
-  the usual path of the lattice (cubic F, B and P, hexagonal, tetragonal and orthorhombic P) or for corners given as fractions,
+  the usual path of the lattice (every lattice of WIEN2k has one: the templates of WIEN2k for cubic F, B, P and for H, the paths of Setyawan and Curtarolo with corners that follow the cell for the others, DECISIONS D-054) or for corners given as fractions,
   with `|` where the path jumps, the k-points shared among the lines by their length. `bands` does the whole
   for a converged calculation and each spin, writes `case.bands.json` for the plot, and sets the files of
   `lapw1` for the k-mesh aside and brings them back, so that the cycle can continue (DECISIONS D-044).
   - Against `x lapw1 -band` and `x spaghetti` of WIEN2k 24.1 (`validation/compare_bands.py`; run on
-    2026-12-26, again after the weighted bands and the orthorhombic path were added): 17 cases — twelve
-    crystals of the lattices H, B, F, P (cubic, tetragonal, orthorhombic, triclinic), R, CXY, CYZ and CXZ
-    with an oblique angle, with the potential of the starting density, and five converged calculations (Si;
+    2026-12-26, again after the usual paths of the remaining lattices were added): 29 cases — 24
+    crystals with the potential of the starting density (the lattices H, B, F, P cubic, tetragonal,
+    orthorhombic, monoclinic and triclinic, R below and above 90 degrees, CXY, CYZ, CXZ with right angles and
+    with an oblique one; B and F also tetragonal and orthorhombic) and five converged calculations (Si;
     FeF2, Fe2P with the complex programs, antiferromagnetic Cr, all three spin-polarized; bcc Fe) — each on
     a path with a jump and on the template path of WIEN2k where it has one, else on the usual path of
-    `wienx kpath` where it knows one (simple tetragonal; simple orthorhombic, with three jumps), with two
-    versions of `case.insp` (eV relative to the Fermi energy; Ry with a range of bands, another length of
-    the break and no title). `wienx spaghetti` on the `case.output1` of the original: **132 of 132 files
-    byte-identical**. After `wienx lapw1 -band` as well: **132 of 132 byte-identical** (the last digits in which the eigenvalues
-    of the two `lapw1` differ do not reach the four or five decimals of these files). `wienx bands` with its
-    own path and `case.insp`, then the original on these two files: **16 of 16 files identical**, and the
-    files of the k-mesh unchanged.
+    `wienx kpath`, with two versions of `case.insp` (eV relative to the Fermi energy; Ry with a range of
+    bands, another length of the break and no title). `wienx spaghetti` on the `case.output1` of the
+    original: **256 of 256 files byte-identical**. After `wienx lapw1 -band` as well: **256 of 256
+    byte-identical** (the last digits in which the eigenvalues of the two `lapw1` differ do not reach the
+    four or five decimals of these files). `wienx bands` with its own path and `case.insp`, then the
+    original on these two files: **16 of 16 files identical**, and the files of the k-mesh unchanged.
+    (Until this run the script read the cell of a struct file wrongly and therefore took the path of
+    `wienx kpath` for the simple cubic crystal instead of the template of WIEN2k; it takes the template now.)
+  - **The usual path of every lattice** (DECISIONS D-054; `wienx kpath`, `wienx bands`, the choice Band
+    structure with an empty field of corners). Cubic F, B, P and H keep the paths of the templates of
+    WIEN2k and the simple tetragonal and orthorhombic lattices theirs; B and F that are not cubic, CXY, CXZ,
+    CYZ, R and monoclinic P and CXZ have the paths of Setyawan and Curtarolo (2010), whose corners follow
+    the cell: they are computed for the cell of the struct file as it is (any order of the axes, an oblique
+    angle above or below 90 degrees, F or B or C settings of a tetragonal lattice) and rounded to 1/1000 of
+    a reciprocal vector; a triclinic cell gets the lines from GAMMA to the seven other points that are their
+    own inverse. A k-point that the columns of `case.klist_band` cannot hold exactly is now the nearest
+    that they can hold (at least four digits) instead of a refusal.
+    - The cell of a monoclinic lattice is chosen by a geometric test — every corner of the path in the
+      first Brillouin zone — because the order of axes of the paper does not settle it: for 89 of 200
+      centred monoclinic lattices drawn at random no cell that keeps that order is right.
+    - Checked three ways (2026-12-26). (1) Geometry, in the unit tests and in `validation/compare_kpath.py`:
+      no corner of any path has a point of the reciprocal lattice nearer than the origin, the reciprocal
+      lattice written down as `lapw1` uses it and without the tables. (2) `compare_kpath.py` against the
+      Atomic Simulation Environment 3.30, which is no part of WienX: 377 cells per run, most drawn at
+      random, two runs: names of the corners and every line agree for all of them (for the centred
+      monoclinic lattice ASE itself finds a right cell in 74 of 156 cases only; for the other 82 the path
+      is that of its table on a cell found by the geometric test). (3) In `lapw1`, `compare_bands.py`: on
+      14 crystals the corners that are one point of the crystal (N and N1: the one is the other inverted
+      and moved by a vector of the reciprocal lattice) have the same energies, **30 pairs to 4e-14 Ry**;
+      and in all 29 cases a k-point moved by a vector of the reciprocal lattice, written in the units of
+      `case.klist`, has the same energies to 1e-11 Ry, which is the test of those units (primitive for R
+      and for CXZ with an oblique angle, conventional for the other centred lattices).
+    - One calculation of a centred monoclinic crystal (one Al atom) from the struct file to
+      `case.bands.json` in WienX alone: 84 k-points on 10 lines with 4 jumps.
+    - Found on the way (docs/NUMERICAL_ALGORITHMS.md, D-36): for CXZ with an oblique angle `spaghetti` of
+      WIEN2k measures the lengths of the lines with the reciprocal vectors of the conventional cell, though
+      the k-points are in those of the primitive cell; the axis of its plot is therefore not true to
+      length for this lattice. WienX writes the same files.
+    - Not done: irreducible representations; a path that follows the space group of the crystal, not only
+      its lattice (a crystal of lower symmetry than its lattice has more lines that are not equivalent).
   - **Bands weighted by partial charges** ("fat bands"; `wienx lapw2 -band`, atoms in the last lines of
     `case.insp`, `wienx bands -atom N [-part p] [-size S]`, settings `band_weight_atom` and
     `band_weight_part`, fields of a new calculation, dots in the plot). `lapw2 -band` writes `case.qtl` for the

@@ -175,3 +175,47 @@ fn silicon_as_lapw1_band_and_spaghetti() {
     assert!(String::from_utf8_lossy(&run.stderr).contains("partial charges"));
     let _ = std::fs::remove_dir_all(&work);
 }
+
+/// The usual paths of lattices whose corners follow the cell, as recorded when they were compared with the
+/// tables of another program and, through the energies of corners that are one point, with `lapw1`
+/// (`validation/compare_kpath.py`, `validation/compare_bands.py`): centred monoclinic, body-centred
+/// tetragonal, rhombohedral and face-centred orthorhombic.
+#[test]
+fn usual_paths_whose_corners_follow_the_cell() {
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/golden/kpath");
+    let work = std::env::temp_dir().join(format!("wienx-kpath-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    for (name, corners) in [("mclc", 16), ("bct", 13), ("rhl", 13), ("orcf", 18)] {
+        std::fs::copy(
+            golden.join(format!("{name}.struct")),
+            work.join(format!("{name}.struct")),
+        )
+        .unwrap();
+        let run = Command::new(env!("CARGO_BIN_EXE_wienx"))
+            .args(["kpath", name, "-points", "60"])
+            .current_dir(&work)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let mine = std::fs::read_to_string(work.join(format!("{name}.klist_band"))).unwrap();
+        let theirs = std::fs::read_to_string(golden.join(format!("{name}.klist_band"))).unwrap();
+        assert_eq!(mine, theirs, "{name}");
+        assert_eq!(
+            mine.lines().filter(|l| !l.starts_with(' ') && *l != "END").count(),
+            corners,
+            "{name}"
+        );
+    }
+    // 2000 k-points: more on a line than the columns hold exactly between corners in 1/1000
+    let run = Command::new(env!("CARGO_BIN_EXE_wienx"))
+        .args(["kpath", "mclc", "-points", "2000"])
+        .current_dir(&work)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let many = std::fs::read_to_string(work.join("mclc.klist_band")).unwrap();
+    assert!(many.lines().count() > 1990);
+    assert!(many.lines().all(|l| l == "END" || l.len() == 35 || l.len() == 45));
+    let _ = std::fs::remove_dir_all(&work);
+}

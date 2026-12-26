@@ -792,7 +792,9 @@ fn corner(name: &str, k: [(i64, i64); 3]) -> Corner {
 /// The usual path for the lattice of a struct file, where WienX knows one: face-centred and body-centred
 /// cubic, hexagonal, simple cubic (the corners of the templates of WIEN2k), simple tetragonal and simple
 /// orthorhombic (there the names follow the axes of the struct file: X on the first, Y on the second, Z on
-/// the third reciprocal axis, whichever is the longest). Each inner list is a piece without a jump.
+/// the third reciprocal axis, whichever is the longest), and for the other lattices the paths of Setyawan and
+/// Curtarolo (see the module `kpath`), whose corners follow the cell and are rounded to 1/1000. `None` for a
+/// lattice that WIEN2k does not have. Each inner list is a piece without a jump.
 ///
 /// # Errors
 /// If the struct file has no line of lattice parameters.
@@ -864,7 +866,7 @@ pub fn standard(structure: &str) -> Result<Option<Vec<Vec<Corner>>>> {
             corner("A", [h, h, h]),
             corner("Z", [o, o, h]),
         ],
-        _ => return Ok(None),
+        _ => return Ok(crate::kpath::usual(&lattice, lengths, angles)),
     };
     Ok(Some(vec![path]))
 }
@@ -945,9 +947,13 @@ pub fn corners(text: &str) -> Result<Vec<Vec<Corner>>> {
 /// `case.klist_band` for a path: about `points` k-points, shared among the lines by their lengths, so that
 /// the steps are about equally long everywhere. Only the corners carry names.
 ///
+/// The k-points are exact fractions wherever the columns of the file can hold them (five digits, four for a
+/// negative number); a k-point of a line with so many steps, or between corners in so fine fractions, that
+/// they cannot is the nearest one that the columns can hold, at least four digits of it.
+///
 /// # Errors
-/// If the struct file has no lattice parameters, the path has no line, or its numbers do not fit the columns
-/// of the file.
+/// If the struct file has no lattice parameters, the path has no line, or a corner lies too far out for the
+/// columns of the file.
 pub fn klist(structure: &str, pieces: &[Vec<Corner>], points: usize) -> Result<String> {
     let (lattice, lengths, angles) = cell_of(structure)?;
     let real = |c: &Corner| [0, 1, 2].map(|i| c.k[i].0 as f64 / c.k[i].1 as f64);
@@ -978,12 +984,24 @@ pub fn klist(structure: &str, pieces: &[Vec<Corner>], points: usize) -> Result<S
         let divisor = common * steps;
         let first = usize::from(before == Some(piece));
         for i in first as i64..=steps {
-            let k =
+            let mut k =
                 [0, 1, 2].map(|j| a.k[j].0 * (common / a.k[j].1) * (steps - i) + b.k[j].0 * (common / b.k[j].1) * i);
-            if divisor > 99999 || k.iter().any(|v| !(-9999..=99999).contains(v)) {
-                return Err(Error::Invalid(
-                    "the path has too many k-points on a line for the columns of case.klist_band".into(),
-                ));
+            let mut divisor = divisor;
+            let fits = |k: &[i64; 3], divisor: i64| divisor <= 99999 && k.iter().all(|v| (-9999..=99999).contains(v));
+            if !fits(&k, divisor) {
+                // the columns cannot hold this k-point as it is: the nearest one that they can hold
+                let exact = k.map(|v| v as f64 / divisor as f64);
+                let room = exact.iter().fold(99999.0f64, |room, x| {
+                    let most = if *x < 0.0 { 9999.0 } else { 99999.0 };
+                    room.min(if x.abs() > 1.0 { most / x.abs() } else { most })
+                });
+                divisor = room.floor() as i64;
+                k = exact.map(|x| (x * divisor as f64).round() as i64);
+                if divisor < 1000 || !fits(&k, divisor) {
+                    return Err(Error::Invalid(
+                        "a corner of the path lies too far out for the columns of case.klist_band".into(),
+                    ));
+                }
             }
             let name = if i == 0 {
                 &a.name
@@ -1074,7 +1092,25 @@ mod tests {
         let path = standard(FCC).unwrap().unwrap();
         let names: Vec<&str> = path[0].iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["W", "L", "GAMMA", "X", "W", "K"]);
-        assert!(standard(&FCC.replace("F   ", "CXY ")).unwrap().is_none());
+        assert!(standard(&FCC.replace("F   ", "X   ")).unwrap().is_none());
+        // a lattice whose corners follow the cell: body-centred tetragonal, c > a
+        let tetragonal = FCC
+            .replace("F   ", "B   ")
+            .replace(" 10.000000 10.000000 10", " 10.000000 10.000000 16");
+        let pieces = standard(&tetragonal).unwrap().unwrap();
+        let names: Vec<&str> = pieces[0].iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["GAMMA", "X", "Y", "SIGMA", "GAMMA", "Z", "SIGMA1", "N", "P", "Y1", "Z"]
+        );
+        // 400 k-points: more steps on a line than the columns hold exactly with corners in 1/1000
+        let list = klist(&tetragonal, &pieces, 400).unwrap();
+        assert!(
+            list.lines().all(|l| l == "END" || l.len() == 35 || l.len() == 45),
+            "{list}"
+        );
+        let sigma: Vec<&str> = list.lines().filter(|l| l.starts_with("SIGMA ")).collect();
+        assert_eq!(sigma.len(), 1);
         // a simple orthorhombic lattice: the faces of the zone, then its three edges along z, with jumps
         let orthorhombic = FCC
             .replace("F   ", "P   ")
@@ -1093,12 +1129,11 @@ mod tests {
         let list = klist(&orthorhombic, &pieces, 80).unwrap();
         assert_eq!(list.lines().filter(|l| l.starts_with("S ")).count(), 2);
         assert!(list.ends_with("END\n"));
-        // an orthorhombic F lattice has other corners
-        assert!(
-            standard(&FCC.replace(" 10.000000 10.000000 10", " 10.000000 11.000000 10"))
-                .unwrap()
-                .is_none()
-        );
+        // an F lattice that is not cubic has other corners than the cubic one
+        let other = standard(&FCC.replace(" 10.000000 10.000000 10", " 10.000000 11.000000 10"))
+            .unwrap()
+            .unwrap();
+        assert!(other.iter().flatten().all(|c| c.name != "W" && c.name != "K"));
         let mine = corners("GAMMA 0 0 0, X 0.5 0 0, M 1/2 1/2 0 | R -1/2 .5 0.5, GAMMA 0 0 0").unwrap();
         assert_eq!(mine.len(), 2);
         assert_eq!(mine[0][1], corner("X", [(1, 2), (0, 1), (0, 1)]));

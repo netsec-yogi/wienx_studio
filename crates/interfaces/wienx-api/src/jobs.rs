@@ -80,8 +80,8 @@ pub struct CalculationSettings {
     #[serde(default)]
     pub band_structure: bool,
     /// The corners of the path, as `wienx kpath -corners` takes them: `NAME x y z` separated by commas, `|`
-    /// where the path jumps. Without it the usual path of the lattice, which exists for cubic F, B and P, for
-    /// H and for tetragonal and orthorhombic P; for other lattices the corners are needed. Only with `band_structure`.
+    /// where the path jumps. Without it the usual path of the lattice, which exists for every lattice of
+    /// WIEN2k. Only with `band_structure`.
     #[serde(default)]
     pub band_path: Option<String>,
     /// About how many k-points the path has, 10 to 2000 (default 100). Only with `band_structure`.

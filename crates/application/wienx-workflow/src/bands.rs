@@ -23,8 +23,8 @@ fn path_of(structure: &str, given: Option<&str>, points: usize) -> Result<String
         Some(text) => bands::corners(text)?,
         None => bands::standard(structure)?.ok_or_else(|| {
             Error::Invalid(
-                "there is no usual path for this lattice (WienX knows those of cubic F, B and P, of H and of \
-                 tetragonal and orthorhombic P): give the corners, such as 'GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0'"
+                "there is no usual path for this lattice (WienX knows those of the lattices P, F, B, CXY, CXZ, \
+                 CYZ, H and R of WIEN2k): give the corners, such as 'GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0'"
                     .into(),
             )
         })?,

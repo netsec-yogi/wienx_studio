@@ -123,7 +123,12 @@ const USAGE: &str = "usage:
                                     without -corners the usual path of the lattice: cubic F (W L GAMMA X W K),
                                     cubic B (GAMMA H N GAMMA P), H (GAMMA M K GAMMA A), cubic P (R GAMMA X M
                                     GAMMA), tetragonal P (GAMMA X M GAMMA Z R A Z), orthorhombic P (GAMMA X S
-                                    Y GAMMA Z U R T Z | Y T | U X | S R; X, Y, Z on the axes of the file)
+                                    Y GAMMA Z U R T Z | Y T | U X | S R; X, Y, Z on the axes of the file);
+                                    for the other lattices (B and F that are not cubic, CXY, CXZ, CYZ, R,
+                                    monoclinic P and CXZ) the paths of Setyawan and Curtarolo (2010), whose
+                                    corners follow the cell and are rounded to 1/1000 of a reciprocal
+                                    vector; for a triclinic cell the lines from GAMMA to the seven other
+                                    points that are their own inverse, named by the axes of the file
                                     -corners: coordinates as in CASE.klist (fractions such as 1/3 or 0.25;
                                     for F, B and C lattices in the reciprocal vectors of the conventional
                                     cell); '|' where the path jumps
