@@ -1,0 +1,60 @@
+:GAP (global)   :    0.0    Ry =     0.0   eV (metal)
+:BAN00009:   9    0.211176    0.577549  1.00000000
+        Energy to separate low and high energystates:    0.16118
+
+:NOE  : NUMBER OF ELECTRONS          =   36.000
+
+:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.7527029347
+:GMA  : POTENTIAL AND CHARGE CUT-OFF  16.00 Ry**.5
+
+:POS001: ATOM   -1 X,Y,Z = 0.10000 0.10000 0.10000  MULT= 1  ZZ= 28.000  Atom1
+
+       LMMAX  5
+       LM=   0 0  2 0  4 0  4 3  6 0
+
+:CHA001: TOTAL VALENCE CHARGE INSIDE SPHERE   1 =   9.6087    (RMT=  2.3000 )
+:PCS001: PARTIAL CHARGES SPHERE =  1 S,P,D,F,      D-EG,D-T2G 
+:QTL001: 2.4022 3.1322 2.3158 0.0088 0.0000 0.0000 0.0000 0.6721 1.6437 0.0000 0.0000 0.0000
+        Q-s-low E-s-low   Q-p-low E-p-low   Q-d-low E-d-low   Q-f-low E-f-low
+:EPL001:  0.9973 -4.5381    2.9696 -2.4318    0.0009 -2.4932    0.0001 -2.5142
+        Q-s-hi  E-s-hi    Q-p-hi  E-p-hi    Q-d-hi  E-d-hi    Q-f-hi  E-f-hi 
+:EPH001:  0.1527  0.4376    0.1626  0.5922    2.3149  0.6100    0.0081  0.6277
+
+:POS002: ATOM   -2 X,Y,Z = 0.20000 0.20000 0.20000  MULT= 1  ZZ= 28.000  Atom2
+
+       LMMAX  5
+       LM=   0 0  2 0  4 0  4 3  6 0
+
+:CHA002: TOTAL VALENCE CHARGE INSIDE SPHERE   2 =   8.7960    (RMT=  2.3000 )
+:PCS002: PARTIAL CHARGES SPHERE =  2 S,P,D,F,      D-EG,D-T2G 
+:QTL002: 2.1990 3.1322 2.3158 0.0088 0.0000 0.0000 0.0000 0.6721 1.6437 0.0000 0.0000 0.0000
+        Q-s-low E-s-low   Q-p-low E-p-low   Q-d-low E-d-low   Q-f-low E-f-low
+:EPL002:  0.9973 -4.5381    2.9696 -2.4318    0.0009 -2.4932    0.0002 -2.5142
+        Q-s-hi  E-s-hi    Q-p-hi  E-p-hi    Q-d-hi  E-d-hi    Q-f-hi  E-f-hi 
+:EPH002:  0.1527  0.4376    0.1626  0.5922    2.3149  0.6100    0.0082  0.6277
+
+:POS003: ATOM   -3 X,Y,Z = 0.30000 0.30000 0.30000  MULT= 1  ZZ= 28.000  Atom3
+
+       LMMAX  5
+       LM=   0 0  2 0  4 0  4 3  6 0
+
+:CHA003: TOTAL VALENCE CHARGE INSIDE SPHERE   3 =   4.1234    (RMT=  2.3000 )
+:PCS003: PARTIAL CHARGES SPHERE =  3 S,P,D,F,      D-EG,D-T2G 
+:QTL003: 1.0309 3.1322 2.3158 0.0088 0.0000 0.0000 0.0000 0.6721 1.6437 0.0000 0.0000 0.0000
+        Q-s-low E-s-low   Q-p-low E-p-low   Q-d-low E-d-low   Q-f-low E-f-low
+:EPL003:  0.9973 -4.5381    2.9696 -2.4318    0.0009 -2.4932    0.0003 -2.5142
+        Q-s-hi  E-s-hi    Q-p-hi  E-p-hi    Q-d-hi  E-d-hi    Q-f-hi  E-f-hi 
+:EPH003:  0.1527  0.4376    0.1626  0.5922    2.3149  0.6100    0.0083  0.6277
+
+:CHA  : TOTAL VALENCE CHARGE INSIDE UNIT CELL =      18.000000
+
+:SUM  : SUM OF EIGENVALUES =         -19.931915065
+
+       VALENCE-FORCE IN mRy/a.u. = |F|    Fx             Fy             Fz
+:FVA001:   1.ATOM      1.250000000000      0.500000000000     -0.750000000000      0.875000000000
+:FVA002:   2.ATOM      2.250000000000      1.500000000000     -1.750000000000      1.875000000000
+:FVA003:   3.ATOM      3.250000000000      2.500000000000     -2.750000000000      2.875000000000
+a line after the forces
+:FSU001:   1.ATOM      4.250000000000      0.500000000000     -0.750000000000      0.125000000000
+:FSU002:   2.ATOM      5.250000000000      1.500000000000     -1.750000000000      1.125000000000
+:FSU003:   3.ATOM      6.250000000000      2.500000000000     -2.750000000000      2.125000000000

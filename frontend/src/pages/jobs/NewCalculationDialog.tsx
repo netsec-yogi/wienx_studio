@@ -80,6 +80,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
   const [spin, setSpin] = useState<"no" | "yes">("no");
   const [moments, setMoments] = useState("");
+  const [fixedMoment, setFixedMoment] = useState("");
   const [bands, setBands] = useState<"no" | "yes">("no");
   const [bandPath, setBandPath] = useState("");
   const [bandAtom, setBandAtom] = useState("");
@@ -109,6 +110,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     moments:
       spin === "yes" && moments.trim() !== "" && !/^[udn]+$/.test(moments.trim())
         ? "The starting moments are one letter for each atom: u, d or n."
+        : null,
+    fixedMoment:
+      spin === "yes" && fixedMoment.trim() !== "" && !(/^-?(\d+\.?\d*|\.\d+)$/.test(fixedMoment.trim()) && Math.abs(Number(fixedMoment)) <= 1000)
+        ? "The fixed spin moment is a decimal number of Bohr magnetons, such as 2.2 or 0."
         : null,
     bandPath: bands === "yes" ? bandPathError(bandPath) : null,
     bandAtom: bands === "yes" ? integerError(bandAtom, "The atom", 1, 9999) : null,
@@ -145,6 +150,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (iterations.trim() !== "") settings.max_iterations = Number(iterations);
     if (spin === "yes") settings.spin_polarized = true;
     if (spin === "yes" && moments.trim() !== "") settings.moments = moments.trim();
+    if (spin === "yes" && fixedMoment.trim() !== "") settings.fixed_moment = fixedMoment.trim();
     if (bands === "yes") settings.band_structure = true;
     if (bands === "yes" && bandPath.trim() !== "") settings.band_path = bandPath.trim();
     if (bands === "yes" && bandAtom.trim() !== "") {
@@ -266,6 +272,17 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               onChange={setMoments}
               error={shown(errors.moments)}
               hint="Empty: all up. For an antiferromagnetic start one letter for each inequivalent atom in the order of the struct file: u (up), d (down), n (none), such as ud. Atoms that are to differ must be different atoms of the structure; with the symmetry search the order is that of its result, and a wrong count ends the calculation with the list of atoms."
+            />
+          )}
+          {spin === "yes" && (
+            <TextField
+              label="Fixed spin moment"
+              value={fixedMoment}
+              onChange={setFixedMoment}
+              error={shown(errors.fixedMoment)}
+              unit="μB"
+              hint="Empty: the moment is found by the cycle. A number: the spin moment of the whole cell is kept at this value in every iteration (runfsm_lapw -m of WIEN2k); each spin then has a Fermi energy of its own, and the total energy is that of this moment."
+              numeric
             />
           )}
           <TextField

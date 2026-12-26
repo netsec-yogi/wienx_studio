@@ -46,7 +46,10 @@ impl Programs for Fake {
                 write("vsp", format!("potential {n}\n"))?;
                 write("vspup", format!("potential up {n}\n"))?;
             }
-            Step::Lapw1 => write(&format!("scf1{s}"), format!("lapw1{tag} {n}\n"))?,
+            Step::Lapw1 => {
+                write(&format!("scf1{s}"), format!("lapw1{tag} {n}\n"))?;
+                write(&format!("energy{s}"), format!("eigenvalues{tag} {n}\n"))?;
+            }
             Step::Lapw2 => write(
                 &format!("scf2{s}"),
                 // spin down prints another Fermi energy here, to show which one the cycle takes
@@ -82,7 +85,12 @@ impl Programs for Fake {
                     let stop = PathBuf::from(case).parent().unwrap().join(".stop");
                     std::fs::write(stop, "")?;
                 }
+            } // the stand-in for clmcopy: spin down is what spin up is
+            Step::SpinDown => {
+                std::fs::copy(format!("{case}.scf2up"), format!("{case}.scf2dn"))?;
+                write("clmvaldn", format!("valence of spin down {n}\n"))?;
             }
+            Step::SpinDownTotal => write("clmdn", format!("dn {}\n", self.mixed))?,
         }
         Ok(())
     }
@@ -362,4 +370,130 @@ fn a_spin_polarized_cycle_runs_the_programs_for_both_spins() {
     ] {
         assert!(dayfile.contains(line), "{line}: {dayfile}");
     }
+}
+
+/// A fixed spin moment: the order of `runfsm_lapw`, with the input of `lapw2` and the eigenvalues exchanged
+/// around each call, and the input of `lapw2` as it was at the end.
+#[test]
+fn a_fixed_moment_runs_lapw2_of_each_spin_with_its_own_electrons() {
+    let case = case("fsm", false);
+    std::fs::write(format!("{case}.clmup"), "up 0\n").unwrap();
+    std::fs::write(format!("{case}.clmdn"), "dn 0\n").unwrap();
+    let in2 = "TOT\n  -9.0   8.0   0.50 0.05  1   EMIN, NE, ESEPERMIN, ESEPER0, iqtlsave\nTETRA\n";
+    std::fs::write(format!("{case}.in2"), in2).unwrap();
+    std::fs::write(format!("{case}.energyup"), "eigenvalues up\n").unwrap();
+    std::fs::write(format!("{case}.energydn"), "eigenvalues dn\n").unwrap();
+    let mut fake = Fake::new(&ENERGIES, &DISTANCES);
+    let fixed = Settings {
+        spin_polarized: true,
+        fixed_moment: Some("1.5".into()),
+        ..settings(None, None, 1)
+    };
+    run(&case, &fixed, &mut fake, &mut |_| ()).unwrap();
+    let (up, down) = (Some(Spin::Up), Some(Spin::Down));
+    let order = [
+        (Step::Lapw0, None),
+        (Step::Lapw1, up),
+        (Step::Lapw2, up),
+        (Step::Lapw1, down),
+        (Step::Lapw2, down),
+        (Step::Lcore, up),
+        (Step::Lcore, down),
+        (Step::Mixer, None),
+    ];
+    assert_eq!(fake.spins, order);
+    let text = |ending: &str| std::fs::read_to_string(format!("{case}.{ending}")).unwrap();
+    assert_eq!(text("in2"), in2);
+    assert_eq!(text("in2_fsm"), in2);
+    assert!(
+        text("in2up").contains("      -9.0      9.5     0.50 0.05      1 "),
+        "{}",
+        text("in2up")
+    );
+    assert!(
+        text("in2dn").contains("      -9.0      6.5     0.50 0.05      1 "),
+        "{}",
+        text("in2dn")
+    );
+    assert_eq!(text("energyUP"), "eigenvalues up 1\n");
+    assert_eq!(text("energyDN"), "eigenvalues dn 1\n");
+    assert_eq!(text("energyup"), "eigenvalues up 1\n");
+
+    // without two spins there is nothing to fix
+    let alone = Settings {
+        fixed_moment: Some("1.5".into()),
+        ..settings(None, None, 1)
+    };
+    let refused = run(&case, &alone, &mut Fake::new(&ENERGIES, &DISTANCES), &mut |_| ()).unwrap_err();
+    assert!(
+        refused.to_string().contains("needs a spin-polarized calculation"),
+        "{refused}"
+    );
+}
+
+/// An antiferromagnet: the order of `runafm_lapw`. `lapw1` and `lapw2` run for spin up only, spin down is made
+/// from spin up after `lapw2` and once more after the mixer, the eigenvalues of spin up stand for both spins,
+/// and the record has no part of `lapw1` for spin down.
+#[test]
+fn an_antiferromagnet_runs_lapw1_and_lapw2_for_one_spin() {
+    let case = case("afm", false);
+    std::fs::write(format!("{case}.clmup"), "up 0\n").unwrap();
+    std::fs::write(format!("{case}.clmdn"), "dn 0\n").unwrap();
+    std::fs::write(format!("{case}.energyup"), "eigenvalues up\n").unwrap();
+    std::fs::write(format!("{case}.scf1dn"), "left by an earlier calculation\n").unwrap();
+    let afm = Settings {
+        spin_polarized: true,
+        antiferromagnetic: true,
+        ..settings(None, None, 2)
+    };
+    // the rules are needed
+    let refused = run(&case, &afm, &mut Fake::new(&ENERGIES, &DISTANCES), &mut |_| ()).unwrap_err();
+    assert!(
+        refused.to_string().contains("a.inclmcopy is missing or empty"),
+        "{refused}"
+    );
+    std::fs::write(format!("{case}.inclmcopy"), "rules\n").unwrap();
+    // and a fixed moment contradicts the symmetry
+    let both = Settings {
+        fixed_moment: Some("1".into()),
+        ..afm.clone()
+    };
+    let refused = run(&case, &both, &mut Fake::new(&ENERGIES, &DISTANCES), &mut |_| ()).unwrap_err();
+    assert!(refused.to_string().contains("zero by symmetry"), "{refused}");
+
+    let mut fake = Fake::new(&ENERGIES, &DISTANCES);
+    let summary = run(&case, &afm, &mut fake, &mut |_| ()).unwrap();
+    assert_eq!(summary.iterations.len(), 2);
+    let (up, down) = (Some(Spin::Up), Some(Spin::Down));
+    let order = [
+        (Step::Lapw0, None),
+        (Step::Lapw1, up),
+        (Step::Lapw2, up),
+        (Step::SpinDown, None),
+        (Step::Lcore, up),
+        (Step::Lcore, down),
+        (Step::Mixer, None),
+        (Step::SpinDownTotal, None),
+    ];
+    assert_eq!(fake.spins.len(), 16);
+    assert!(fake.spins.chunks(8).all(|c| c == order), "{:?}", fake.spins);
+    let text = |ending: &str| std::fs::read_to_string(format!("{case}.{ending}")).unwrap();
+    assert_eq!(text("energydn"), "eigenvalues up 2\n");
+    assert_eq!(text("clmdn"), "dn 2\n");
+    assert_eq!(text("clmdn_old"), "dn 1\n");
+    assert_eq!(text("vspup_old"), "potential up 2\n");
+    let scf = text("scf");
+    assert!(scf.contains("lapw1 up 2\nlapw2 up 2\n"), "{scf}");
+    assert_eq!(
+        scf.matches("lapw2 up 2\n").count(),
+        2,
+        "the record of spin down is that of spin up: {scf}"
+    );
+    assert!(!scf.contains("left by an earlier calculation"), "{scf}");
+    assert!(text("in1").contains(" 0.2000000000  (WFFIL"), "{}", text("in1"));
+    let dayfile = text("dayfile");
+    assert!(
+        dayfile.contains(">   clmcopy\t(") && dayfile.contains(">   clmcopy -sum\t("),
+        "{dayfile}"
+    );
 }

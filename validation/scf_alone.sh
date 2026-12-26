@@ -14,6 +14,12 @@
 # MOMENTS in the environment (with SP=1): one letter for each atom of the struct file, u, d or n; the
 # configurations are then those of instgen_lapw -ask with these answers (an antiferromagnetic start), and a
 # second initialisation by `wienx init -sp -moments` must leave the same files.
+# FSM=M in the environment (with SP=1): a fixed spin moment of M Bohr magnetons in the cell (runfsm_lapw -m M and
+# wienx scf -fsm M); the inputs of lapw2 for the two spins (case.in2up, case.in2dn) must be the same files.
+# AFM in the environment (with SP=1 and MOMENTS): an antiferromagnet whose spin down follows from spin up by a
+# symmetry operation (runafm_lapw and wienx scf -afm). The value is the operation as afminput asks for it, three
+# lines "R R R T" separated by ";" (for bcc Cr: AFM="1 0 0 0.5;0 1 0 0.5;0 0 1 0.5"); afminput of WIEN2k
+# writes case.inclmcopy from it for both runs.
 # DSTART in the environment: a dstart of WIEN2k to use in place of the one of the reference, for a case with the
 # file .lcore: there run_lapw calls dstart -lcore in every iteration, and the unchanged dstart never defines its
 # variable tau_mode (docs/NUMERICAL_ALGORITHMS.md D-18), so that it superposes the core densities in one of two
@@ -32,6 +38,8 @@ if [ -n "$DSTART" ]; then
   cp "$(realpath "$DSTART")" "$w/wienroot/dstart"; ref=$w/wienroot
 fi
 if [ -n "$SP" ]; then sp=-sp; run=runsp_lapw; else sp=; run=run_lapw; fi
+if [ -n "$FSM" ]; then run="runfsm_lapw -m $FSM"; fi
+if [ -n "$AFM" ]; then run=runafm_lapw; fi
 export SCRATCH=./ EDITOR=cat OMP_NUM_THREADS=$t OPENBLAS_NUM_THREADS=$t OMP_STACKSIZE=256M; ulimit -s unlimited
 i=$w/init/$n; rm -rf "$w/init"; mkdir -p "$i"; cat "$src" > "$i/$n.struct"
 if [ -n "$MOMENTS" ]; then
@@ -48,6 +56,10 @@ if [ -n "$MOMENTS" ]; then
   done
   echo "init with the moments $MOMENTS: $same files of init_lapw and wienx init identical; different:${other:- none}"
 fi
+if [ -n "$AFM" ]; then
+  ( cd "$i"; export WIENROOT=$ref PATH=$ref:$PATH; echo "$AFM" | tr ';' '\n' | x afminput > afminput.log 2>&1; cp "$n.inclmcopy_st" "$n.inclmcopy" )
+  [ -s "$i/$n.inclmcopy" ] || { echo "afminput wrote no rules: $(tail -3 "$i/afminput.log")"; exit 2; }
+fi
 [ "${SCHEME:-PRATT}" = PRATT ] && sed -i '1s/^...../PRATT/' "$i/$n.inm"
 for kind in original wienx; do
   d=$w/$kind/$n; rm -rf "$w/$kind"; mkdir -p "$w/$kind"; cp -r "$i" "$d"
@@ -59,8 +71,8 @@ for kind in original wienx; do
       if [ -n "$RESTART" ]; then $run -ec 0.000001 -cc 0.00001 -i "$RESTART" -NI > first.log 2>&1 || true; keep=${KEEP:+-NI}; else keep=-NI; fi
       $run -ec 0.000001 -cc 0.00001 -i 200 $keep > run.log 2>&1 || echo "$run ended with an error: $(tail -2 run.log | tr '\n' ' ')" )
   else
-    ( cd "$d"; if [ -n "$RESTART" ]; then "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i "$RESTART" > first.log 2>&1 || true; fi
-      "$new" scf "$n" -ec 0.000001 -cc 0.00001 -i 200 ${RESTART:+${KEEP:+-NI}} > run.log 2>&1 || echo "wienx scf did not converge: $(tail -1 run.log)" )
+    ( cd "$d"; if [ -n "$RESTART" ]; then "$new" scf "$n" ${FSM:+-fsm $FSM} ${AFM:+-afm} -ec 0.000001 -cc 0.00001 -i "$RESTART" > first.log 2>&1 || true; fi
+      "$new" scf "$n" ${FSM:+-fsm $FSM} ${AFM:+-afm} -ec 0.000001 -cc 0.00001 -i 200 ${RESTART:+${KEEP:+-NI}} > run.log 2>&1 || echo "wienx scf did not converge: $(tail -1 run.log)" )
   fi
   echo "$kind: $(grep -c ':ITE' "$d/$n.scf") iterations in $(( $(date +%s) - start )) s, $(grep ':ENE' "$d/$n.scf" | tail -1), $(grep ':FER' "$d/$n.scf" | tail -1)"
 done
@@ -72,7 +84,7 @@ def values(path, label):
 def lines(path):
     return [l for l in open(path, errors="replace") if ":LABEL" not in l]
 a, b = sys.argv[1:3]
-for label in (":ENE", ":FER", ":DEN", ":SUM", ":GAP", ":MMTOT", ":MMI001", ":DIS"):
+for label in (":ENE", ":FER", ":DEN", ":SUM", ":GAP", ":MMTOT", ":MMI001", ":MMI002", ":MMI003", ":DIS"):
     x, y = values(a, label), values(b, label)
     m = min(len(x), len(y))
     if not m: continue
@@ -83,4 +95,10 @@ import difflib
 changed = sum(1 for l in difflib.unified_diff(x, y, lineterm="", n=0) if l.startswith("-") and not l.startswith("---"))
 print(f"case.scf: {len(x)} and {len(y)} lines without the labels; {changed} lines of the original are not in the other record as they stand")
 PY
+if [ -n "$FSM" ]; then
+  for e in in2up in2dn in2cup in2cdn in2 in2c in2_fsm; do
+    [ -e "$w/original/$n/$n.$e" ] || continue
+    cmp -s "$w/original/$n/$n.$e" "$w/wienx/$n/$n.$e" && echo "$n.$e: identical" || echo "$n.$e: DIFFERENT"
+  done
+fi
 head -1 "$w/original/$n/$n.in1"* "$w/wienx/$n/$n.in1"* | grep EF=

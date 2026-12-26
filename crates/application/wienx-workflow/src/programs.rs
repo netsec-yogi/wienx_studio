@@ -643,6 +643,74 @@ pub fn lapw0(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
+/// The rules of `case.inclmcopy`.
+fn spin_rules(case: &str) -> Result<wienx_density::spin_copy::Rules> {
+    in_file(case, "inclmcopy", read(case, "inclmcopy")?.parse())
+}
+
+/// `clmcopy`: in an antiferromagnet, the density and the record of spin down from those of spin up. Without
+/// option the valence density (`case.clmvalup` to `case.clmvaldn`), with `-sum` the whole density of a spin
+/// (`case.clmup` to `case.clmdn`); `case.scf2up` becomes `case.scf2dn` either way.
+pub fn clmcopy(case: &str, options: &[&str]) -> Result<bool> {
+    let mut flags = Flags(options.to_vec());
+    let name = if flags.switch("-sum") { "clm" } else { "clmval" };
+    for unsupported in ["-vresp", "-tau"] {
+        if flags.switch(unsupported) {
+            return Err(Error::Invalid(format!(
+                "clmcopy {unsupported} is not available yet; use the original clmcopy for it"
+            )));
+        }
+    }
+    flags.finish()?;
+    if std::fs::metadata(format!("{case}.dmatup")).is_ok_and(|m| m.len() > 0) {
+        return Err(Error::Invalid(format!(
+            "{case}.dmatup holds a density matrix, and clmcopy cannot turn density matrices yet; use the \
+             original clmcopy for a calculation with orbital potentials"
+        )));
+    }
+    let rules = spin_rules(case)?;
+    let s = load(&format!("{case}.struct"))?;
+    let (up, down) = (format!("{name}up"), format!("{name}dn"));
+    let density = in_file(
+        case,
+        &up,
+        wienx_density::spin_copy::density(&rules, &s, &read(case, &up)?),
+    )?;
+    wienx_core::files::write(format!("{case}.{down}"), density)?;
+    println!("{case}.{down} written");
+    if let Ok(record) = std::fs::read(format!("{case}.scf2up")) {
+        let record = wienx_density::spin_copy::record(&rules, s.sites.len(), &String::from_utf8_lossy(&record));
+        wienx_core::files::write(format!("{case}.scf2dn"), record)?;
+        println!("{case}.scf2dn written");
+    }
+    Ok(true)
+}
+
+/// `struct_afm_check`: whether the operation of `case.inclmcopy` turns the atoms of each pair into each other;
+/// writes `case.outputstruct_afm_check` and `case.struct_afm_check`, the structure with the positions made so.
+/// The result is true if the structure can stay as it is.
+pub fn struct_afm_check(case: &str) -> Result<bool> {
+    let rules = spin_rules(case)?;
+    let text = read(case, "struct")?;
+    let s = load(&format!("{case}.struct"))?;
+    let found = in_file(
+        case,
+        "inclmcopy",
+        wienx_density::spin_copy::check_positions(&rules, &s, &text),
+    )?;
+    print!("{}", found.report);
+    wienx_core::files::write(format!("{case}.outputstruct_afm_check"), &found.report)?;
+    let fits = found.adapted.is_none();
+    wienx_core::files::write(
+        format!("{case}.struct_afm_check"),
+        found.adapted.as_deref().unwrap_or(&text),
+    )?;
+    if !fits {
+        println!("{case}.struct_afm_check holds the structure with the positions that the operation gives");
+    }
+    Ok(fits)
+}
+
 /// `dstart`.
 pub fn dstart(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
@@ -1196,7 +1264,7 @@ impl wienx_scf::cycle::Programs for Cycle {
         if step == Step::CoreSuperposition {
             options.push("-lcore");
         }
-        if !matches!(step, Step::Lapw0 | Step::Mixer) {
+        if !matches!(step, Step::Lapw0 | Step::Mixer | Step::SpinDown | Step::SpinDownTotal) {
             match spin {
                 Some(Spin::Up) => options.push("-up"),
                 Some(Spin::Down) => options.push("-dn"),
@@ -1213,6 +1281,8 @@ impl wienx_scf::cycle::Programs for Cycle {
             Step::Lcore => lcore(case, &options),
             Step::CoreSuperposition => dstart(case, &options),
             Step::Mixer => mixer(case, &options),
+            Step::SpinDown => clmcopy(case, &options),
+            Step::SpinDownTotal => clmcopy(case, &["-sum"]),
         }?;
         if done {
             Ok(())
@@ -1242,6 +1312,10 @@ pub(crate) fn scf_reporting(
     let iterations: Option<u32> = flags.value("-i")?;
     let keep_history = flags.switch("-NI");
     let asked_for_spins = flags.switch("-sp");
+    // a fixed spin moment of the cell, as runfsm_lapw -m
+    let fixed_moment: Option<String> = flags.value("-fsm")?;
+    // an antiferromagnet: spin down from spin up, as runafm_lapw
+    let antiferromagnetic = flags.switch("-afm");
     flags.finish()?;
     // a band structure or densities of states that were ended from outside left the files of the k-mesh aside
     crate::bands::bring_back(case)?;
@@ -1273,8 +1347,29 @@ pub(crate) fn scf_reporting(
         command: format!("wienx scf {case} {}", options.join(" ")).trim_end().to_string(),
         version: format!("WienX {}", env!("CARGO_PKG_VERSION")),
         spin_polarized,
+        fixed_moment,
+        antiferromagnetic,
         ..defaults
     };
+    if antiferromagnetic {
+        if !spin_polarized {
+            return Err(Error::Invalid(format!(
+                "-afm: an antiferromagnetic calculation starts from the densities {case}.clmup and {case}.clmdn, \
+                 which are missing or empty"
+            )));
+        }
+        if !filled("inclmcopy") {
+            return Err(Error::Invalid(format!(
+                "-afm: {case}.inclmcopy is missing or empty; it names the atoms that change places between the \
+                 two spins and the operation that does it (afminput of WIEN2k writes it)"
+            )));
+        }
+        // as runafm_lapw: positions that the operation does not turn into each other exactly are made so
+        if !struct_afm_check(case)? {
+            wienx_core::files::copy(format!("{case}.struct_afm_check"), format!("{case}.struct"))?;
+            println!("{case}.struct: positions adapted to the symmetry between the spins");
+        }
+    }
     let mut observe = |event: &Event| {
         report(event);
         match event {

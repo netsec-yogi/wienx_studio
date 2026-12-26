@@ -3,7 +3,7 @@ name = "wienx-density"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Starting electron density by superposition of atomic densities (dstart of WIEN2k)"
+description = "Starting electron density by superposition of atomic densities (dstart of WIEN2k); density of one spin from the other in an antiferromagnet (clmcopy)"
 
 [lints]
 workspace = true

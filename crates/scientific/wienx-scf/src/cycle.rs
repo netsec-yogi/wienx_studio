@@ -14,6 +14,21 @@
 //! ..., `case.clmsum`, `case.clmup`, `case.clmdn`; `case.scf1up`, `scf1dn`, `scf2up`, `scf2dn`, `scfcup`,
 //! `scfcdn`), and the Fermi energy for the input of `lapw1` is that of `case.scf2up`, as in the original.
 //!
+//! With a fixed spin moment ([`Settings::fixed_moment`]) the loop is that of `runfsm_lapw`: the programs are
+//! the same, and each spin gets a Fermi energy of its own through the files. `case.in2up` and `case.in2dn`
+//! are `case.in2` with the number of electrons raised and lowered by the moment; `lapw2` of one spin runs with
+//! its file as `case.in2` and with its eigenvalues copied over those of the other spin, so that the Fermi
+//! energy it finds "for both spins" is that of this spin alone with half of the electrons of its file. The
+//! order is `lapw1 -up`, `lapw2 -up`, `lapw1 -dn`, `lapw2 -dn`. The script leaves the eigenvalues of spin
+//! down in `case.energyup` (those of spin up are in `case.energyUP`); here they are put back at the end of
+//! the iteration, which changes no result and keeps `case.energyup` what its name says.
+//!
+//! For an antiferromagnet ([`Settings::antiferromagnetic`]) the loop is that of `runafm_lapw`: `lapw1` and
+//! `lapw2` run for spin up only, and the density of spin down is that of spin up with the atoms of the two
+//! spins exchanged (`clmcopy` with the rules of `case.inclmcopy`): the valence density after `lapw2`, and the
+//! whole density once more after the mixer. `lcore` runs for both spins. The eigenvalues of spin up are copied
+//! to `case.energydn`, so that `lapw2` finds the Fermi energy with both spins filled alike.
+//!
 //! Differences from the script, on purpose: `case.scfso`, `case.scf1s` and `case.scf2s` are not added to
 //! `case.scf`, because this cycle does not produce them and a file left by an earlier calculation would end up
 //! in the record; the labels at the start of `case.scf` and the day file name WienX; times are in UTC.
@@ -41,6 +56,10 @@ pub enum Step {
     CoreSuperposition,
     /// Density for the next iteration and total energy.
     Mixer,
+    /// In an antiferromagnet, the valence density of spin down from that of spin up (`clmcopy`).
+    SpinDown,
+    /// In an antiferromagnet, the whole density of spin down from that of spin up (`clmcopy -sum`).
+    SpinDownTotal,
 }
 
 impl Step {
@@ -54,6 +73,7 @@ impl Step {
             Step::Lcore => "lcore",
             Step::CoreSuperposition => "dstart",
             Step::Mixer => "mixer",
+            Step::SpinDown | Step::SpinDownTotal => "clmcopy",
         }
     }
 }
@@ -106,6 +126,64 @@ pub struct Settings {
     pub version: String,
     /// True for a spin-polarized calculation (the cycle of `runsp_lapw`).
     pub spin_polarized: bool,
+    /// The spin moment of the cell that is kept fixed, in Bohr magnetons, as given (`runfsm_lapw -m`); only
+    /// with `spin_polarized`.
+    pub fixed_moment: Option<String>,
+    /// True for an antiferromagnet whose density of spin down follows from that of spin up (the cycle of
+    /// `runafm_lapw`); only with `spin_polarized`, and not with `fixed_moment`.
+    pub antiferromagnetic: bool,
+}
+
+/// A number as `awk` prints it (`%.6g`): six significant digits, no zeros at the end, an integer without a
+/// point.
+fn awk_number(x: f64) -> String {
+    if x == x.trunc() && x.abs() < 1.0e15 {
+        return format!("{x:.0}");
+    }
+    let magnitude = x.abs().log10().floor() as i32;
+    if !(-5..6).contains(&magnitude) {
+        // the exponent form of %g; not reached by a number of electrons
+        return format!("{x:e}");
+    }
+    let decimals = (5 - magnitude).max(0) as usize;
+    let text = format!("{x:.decimals$}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// `case.in2` with the number of electrons changed by `moment`, as the `awk` line of `runfsm_lapw` writes
+/// `case.in2up` and `case.in2dn`: every line that contains `NE` is put together again from its first nine
+/// words, the second one with the moment added.
+///
+/// # Errors
+/// If the number of electrons of such a line is not a number.
+pub fn with_moment(in2: &str, moment: f64) -> Result<String> {
+    let mut out = String::new();
+    for line in in2.lines() {
+        if line.contains("NE") {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let word = |n: usize| words.get(n).copied().unwrap_or("");
+            let electrons: f64 = word(1)
+                .parse()
+                .map_err(|_| Error::Invalid(format!("case.in2: no number of electrons in the line {line:?}")))?;
+            let _ = writeln!(
+                out,
+                "      {}      {}     {} {}      {} {} {} {} {} ",
+                word(0),
+                awk_number(electrons + moment),
+                word(2),
+                word(3),
+                word(4),
+                word(5),
+                word(6),
+                word(7),
+                word(8)
+            );
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    Ok(out)
 }
 
 impl Default for Settings {
@@ -117,6 +195,8 @@ impl Default for Settings {
             command: String::new(),
             version: String::new(),
             spin_polarized: false,
+            fixed_moment: None,
+            antiferromagnetic: false,
         }
     }
 }
@@ -266,6 +346,9 @@ impl Run<'_> {
         if step == Step::CoreSuperposition {
             version.push_str(" -lcore");
         }
+        if step == Step::SpinDownTotal {
+            version.push_str(" -sum");
+        }
         if let Some(spin) = spin {
             let _ = write!(version, " -{}", spin.ending());
         }
@@ -360,7 +443,33 @@ pub fn run(
     };
     // The files of one spin or of both, by their endings.
     let polarized = settings.spin_polarized;
-    let (potentials, parts, densities, up): (&[&str], &[&str], &[&str], &str) = if polarized {
+    let afm = settings.antiferromagnetic;
+    if afm && !polarized {
+        return Err(Error::Invalid(
+            "an antiferromagnetic calculation needs the densities of both spins to start from".into(),
+        ));
+    }
+    if afm && settings.fixed_moment.is_some() {
+        return Err(Error::Invalid(
+            "the spin moment of an antiferromagnet is zero by symmetry: a fixed spin moment cannot be asked for \
+             together with it"
+                .into(),
+        ));
+    }
+    if afm && !present(&format!("{case}.inclmcopy")) {
+        return Err(Error::Invalid(format!(
+            "{name}.inclmcopy is missing or empty: it names the atoms that change places between the two spins"
+        )));
+    }
+    let (potentials, parts, densities, up): (&[&str], &[&str], &[&str], &str) = if afm {
+        // as runafm_lapw: the potentials are kept with the densities, and there is no record of lapw1 -dn
+        (
+            &[],
+            &["scf0", "scf1up", "scf2up", "scf2dn", "scfcup", "scfcdn"],
+            &["clmsum", "clmup", "clmdn", "vspup", "vspdn", "vnsup", "vnsdn"],
+            "up",
+        )
+    } else if polarized {
         (
             &["vspup", "vspdn", "vnsup", "vnsdn", "r2v", "r2vdn"],
             &["scf0", "scf1up", "scf1dn", "scf2up", "scf2dn", "scfcup", "scfcdn"],
@@ -375,6 +484,49 @@ pub fn run(
             "",
         )
     };
+    // a fixed spin moment: the inputs of lapw2 for the two spins, as runfsm_lapw writes them at its start
+    let in2 = format!("{case}.in2{}", if complex { "c" } else { "" });
+    let fixed = match &settings.fixed_moment {
+        None => None,
+        Some(text) => {
+            let moment: f64 = text
+                .trim()
+                .parse()
+                .ok()
+                .filter(|m: &f64| m.is_finite())
+                .ok_or_else(|| Error::Invalid(format!("the fixed spin moment must be a number, got '{text}'")))?;
+            if !polarized {
+                return Err(Error::Invalid(
+                    "a fixed spin moment needs a spin-polarized calculation".into(),
+                ));
+            }
+            let kept = format!("{case}.in2_fsm");
+            if !present(&kept) {
+                wienx_core::files::copy(&in2, &kept)?;
+            }
+            let given = wienx_core::files::read_to_string(&kept)?;
+            wienx_core::files::write(format!("{in2}up"), with_moment(&given, moment)?)?;
+            wienx_core::files::write(format!("{in2}dn"), with_moment(&given, -moment)?)?;
+            Some(kept)
+        }
+    };
+    let input = if complex {
+        format!("{case}.in1c")
+    } else {
+        format!("{case}.in1")
+    };
+    // What the script x does after lapw2 -up (or lapw2 without spin): the Fermi energy goes into the input of
+    // lapw1.
+    let fermi_into_input = |up: &str| -> Result<()> {
+        let printed = std::fs::read_to_string(format!("{case}.scf2{up}")).unwrap_or_default();
+        if let Some(new) = crate::in1::update(&wienx_core::files::read_to_string(&input)?, &printed)? {
+            // old or new, never a part: the file lives on into the next iteration and into a run continued
+            let beside = format!("{input}.writing");
+            wienx_core::files::write(&beside, new)?;
+            wienx_core::files::rename(&beside, &input)?;
+        }
+        Ok(())
+    };
     let mut iterations: Vec<Iteration> = Vec::new();
     let end = loop {
         let number = iterations.len() as u32 + 1;
@@ -387,20 +539,45 @@ pub fn run(
             keep(case, name)?;
         }
         run.step(Step::Lapw0)?;
-        run.each_spin(Step::Lapw1)?;
-        run.each_spin(Step::Lapw2)?;
-        // What the script x does after lapw2: the Fermi energy goes into the input of lapw1.
-        let input = if complex {
-            format!("{case}.in1c")
+        if afm {
+            let copy = |from: &str, to: &str| -> Result<()> {
+                if present(&format!("{case}.{from}")) {
+                    wienx_core::files::copy(format!("{case}.{from}"), format!("{case}.{to}"))?;
+                }
+                Ok(())
+            };
+            run.step_of(Step::Lapw1, Some(Spin::Up))?;
+            // both spins have the same eigenvalues
+            copy("energyup", "energydn")?;
+            copy("nshup", "nshdn")?;
+            run.step_of(Step::Lapw2, Some(Spin::Up))?;
+            fermi_into_input(up)?;
+            let total = format!("{case}.clmsc");
+            if Path::new(&total).exists() {
+                wienx_core::files::remove(&total)?;
+            }
+            run.step(Step::SpinDown)?;
+        } else if let Some(kept) = &fixed {
+            let copy = |from: &str, to: &str| wienx_core::files::copy(format!("{case}.{from}"), format!("{case}.{to}"));
+            run.step_of(Step::Lapw1, Some(Spin::Up))?;
+            // lapw2 -up finds the Fermi energy of "both spins": both are spin up now
+            copy("energyup", "energyUP")?;
+            copy("energyup", "energydn")?;
+            wienx_core::files::copy(format!("{in2}up"), &in2)?;
+            run.step_of(Step::Lapw2, Some(Spin::Up))?;
+            fermi_into_input(up)?;
+            run.step_of(Step::Lapw1, Some(Spin::Down))?;
+            copy("energydn", "energyDN")?;
+            copy("energydn", "energyup")?;
+            wienx_core::files::copy(format!("{in2}dn"), &in2)?;
+            run.step_of(Step::Lapw2, Some(Spin::Down))?;
+            wienx_core::files::copy(kept, &in2)?;
+            // not in the script: the eigenvalues of spin up back under their name
+            copy("energyUP", "energyup")?;
         } else {
-            format!("{case}.in1")
-        };
-        let printed = std::fs::read_to_string(format!("{case}.scf2{up}")).unwrap_or_default();
-        if let Some(new) = crate::in1::update(&wienx_core::files::read_to_string(&input)?, &printed)? {
-            // old or new, never a part: the file lives on into the next iteration and into a run continued
-            let beside = format!("{input}.writing");
-            wienx_core::files::write(&beside, new)?;
-            wienx_core::files::rename(&beside, &input)?;
+            run.each_spin(Step::Lapw1)?;
+            run.each_spin(Step::Lapw2)?;
+            fermi_into_input(up)?;
         }
         if present(&format!("{case}.inc")) {
             run.each_spin(Step::Lcore)?;
@@ -442,7 +619,13 @@ pub fn run(
         for name in densities {
             keep(case, name)?;
         }
+        if afm && present(&format!("{case}.weightup")) {
+            wienx_core::files::copy(format!("{case}.weightup"), format!("{case}.weightdn"))?;
+        }
         run.step(Step::Mixer)?;
+        if afm {
+            run.step(Step::SpinDownTotal)?;
+        }
         append(&scf, &wienx_core::files::read_to_string(format!("{case}.scfm"))?)?;
 
         // The tests read the whole record, also what earlier runs left in it, as the original does.
@@ -503,6 +686,23 @@ mod tests {
         let month: u32 = text[5..7].parse().unwrap();
         let day: u32 = text[8..10].parse().unwrap();
         assert!((1..=12).contains(&month) && (1..=31).contains(&day), "{text}");
+    }
+
+    #[test]
+    fn the_inputs_of_lapw2_for_a_fixed_moment_are_those_of_the_awk_line() {
+        let in2 = "TOT             (TOT,FOR,QTL,EFG,FERMI)\n  -12.0      16.0   0.50 0.05  1   EMIN, NE, ESEPERMIN, ESEPER0, iqtlsave\nTETRA    0.000      (GAUSS,ROOT,TEMP,TETRA,ALL      eval)\n";
+        let up = with_moment(in2, 2.2).unwrap();
+        assert_eq!(
+            up.lines().nth(1).unwrap(),
+            "      -12.0      18.2     0.50 0.05      1 EMIN, NE, ESEPERMIN, ESEPER0, "
+        );
+        assert_eq!(up.lines().next(), in2.lines().next());
+        assert_eq!(up.lines().nth(2), in2.lines().nth(2));
+        let down = with_moment(in2, -2.0).unwrap();
+        assert!(down.lines().nth(1).unwrap().starts_with("      -12.0      14     0.50"));
+        assert_eq!(awk_number(13.799_999_999), "13.8");
+        assert_eq!(awk_number(0.25), "0.25");
+        assert_eq!(awk_number(123.456_789), "123.457");
     }
 
     #[test]

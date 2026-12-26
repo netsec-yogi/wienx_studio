@@ -392,6 +392,8 @@ export interface CalculationSettings {
   spin_polarized?: boolean;
   /** One letter for each inequivalent atom in the order of the struct file: u, d or n. Only with spin_polarized. */
   moments?: string;
+  /** The spin moment of the cell in Bohr magnetons that the cycle keeps fixed, as a decimal number. Only with spin_polarized. */
+  fixed_moment?: string;
   /** Absent: looked for in the structure of a project, not in a struct file. */
   find_symmetry?: boolean;
   /** For rounded positions: the symmetry is found with this tolerance and the structure made exact for it. */

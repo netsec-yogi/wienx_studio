@@ -193,6 +193,7 @@ describe("calculations", () => {
     expect(await within(dialog).findByText("The starting moments are one letter for each atom: u, d or n.")).toBeTruthy();
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
     fireEvent.change(within(dialog).getByLabelText("Starting moments"), { target: { value: "ud" } });
+    fireEvent.change(within(dialog).getByLabelText("Fixed spin moment (μB)"), { target: { value: "0" } });
     // a band structure with a path of one's own: what is not a list of corners is not sent
     fireEvent.change(within(dialog).getByLabelText("Band structure"), { target: { value: "yes" } });
     fireEvent.change(within(dialog).getByLabelText("Path of the bands"), { target: { value: "GAMMA to X" } });
@@ -210,7 +211,7 @@ describe("calculations", () => {
       project_id: "p1",
       name: "si",
       struct_file: "struct text\n",
-      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud", band_structure: true, band_path: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0", band_weight_atom: 2, band_weight_part: "d", density_of_states: true, dos_kpoints: 800 },
+      settings: { precision: 1, functional: "LDA", kpoints: 200, energy_limit: "0.00001", max_iterations: 40, set_radii: true, spin_polarized: true, moments: "ud", fixed_moment: "0", band_structure: true, band_path: "GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 0.5, GAMMA 0 0 0", band_weight_atom: 2, band_weight_part: "d", density_of_states: true, dos_kpoints: 800 },
     });
 
     // The page of the new job says what the engine is doing and invents no numbers.

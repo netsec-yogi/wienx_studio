@@ -24,9 +24,9 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 317 passed, 0 failed (2026-12-25, with the spin-polarized cycle, starting moments and the precisions 2 and 3) |
-| `npm test` (frontend unit tests) | 64 passed, 0 failed (2026-12-25) |
-| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 16 steps passed (2026-12-25; one spin-polarized calculation of bcc Fe and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
+| `cargo test --workspace` | 345 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle and `clmcopy`) |
+| `npm test` (frontend unit tests) | 68 passed, 0 failed (2026-12-26) |
+| `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 18 steps passed (2026-12-26; one spin-polarized calculation of bcc Fe and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
 | `validation/compare_dstart.py` | 110 of 110 cases identical (312 runs) |
 | `validation/compare_coulomb.py` | 114 of 114 cases identical (28.3 million numbers, and the `vcoul` files) |
@@ -450,8 +450,31 @@ without symmetry, 7 in which the original fails.
     the moment in the table of iterations and the moment in the result. End-to-end step 16 starts bcc Fe
     from the dialog (100 k-points, energy limit 0.001 Ry): 10 iterations, −2545.59815276 Ry, 2.21235 μB on
     the page, which is what `init_lapw -b -sp -prec 1 -numk 100` and `runsp_lapw -ec 0.001` give.
-  - **Not migrated:** all other options of `run_lapw` and `runsp_lapw` (spin-orbit coupling, fixed spin
-    moment, orbital potentials, forces, moving atoms, k-points in parallel, hybrid functionals, iterative
+  - **Fixed spin moment** (`wienx scf CASE -fsm M`, the cycle of `runfsm_lapw -m M`; D-050): `case.in2up`
+    and `case.in2dn` are `case.in2` with the number of electrons raised and lowered by `M`, written as the
+    `awk` line of the script writes them; `lapw2` of each spin runs with its file and with its own
+    eigenvalues in the place of the other spin's, so that each spin gets its own Fermi energy. Against
+    `runfsm_lapw` from the same initialisation (`FSM=M scf_alone.sh`): bcc Fe with 1.5 μB, 13 iterations in
+    both, final energy and Fermi energy as printed; Fe2P (complex) with 5 μB, 32 iterations in both, final
+    energies within 6e-8 Ry (table in SCIENTIFIC_VALIDATION). In the application: the field "Fixed spin
+    moment" of a new spin-polarized calculation (API setting `fixed_moment`). Bands and densities of states
+    made afterwards use the one Fermi energy that `lapw2` finds for both spins, as after any spin-polarized
+    cycle, not the two of the fixed moment.
+  - **Antiferromagnet with the symmetry between the spins** (`wienx scf CASE -afm`, the cycle of
+    `runafm_lapw`; D-051): `lapw1` and `lapw2` run for spin up only; `wienx clmcopy` (crate
+    `wienx-density`, module `spin_copy`) makes the valence density and the record of spin down from those of
+    spin up after `lapw2`, and the whole density once more after the mixer, by the rules of
+    `case.inclmcopy`; `wienx struct_afm_check` tests the positions before the first iteration. `clmcopy`
+    against the original (`validation/compare_clmcopy.sh`): densities of the three test cases that come with
+    `afminput` (NiO, CuO, Cr) byte-identical to the original built with double-precision phases, and within
+    2e-24 of the unchanged original (defect D-31); the record `case.scf2dn` byte-identical on made-up
+    records with and without forces, with the lines that the original leaves out left out (D-32). Whole
+    calculations against `runafm_lapw` (`AFM=... scf_alone.sh`): bcc Cr in 19 iterations and NiO in 16
+    iterations in both programs, final energies, moments and Fermi energies as printed, converged densities
+    within 3e-11. **Not there yet:** `afminput`, which writes `case.inclmcopy` (the file of WIEN2k is read);
+    for that reason no setting in the application; density matrices in `clmcopy`.
+  - **Not migrated:** all other options of `run_lapw` and `runsp_lapw` (spin-orbit coupling, orbital
+    potentials, forces, moving atoms, k-points in parallel, hybrid functionals, iterative
     diagonalization).
 - **Initialisation** (`wienx init CASE [options]`, crate `wienx-init`): `init_lapw` in batch mode with
   `instgen_lapw`, as one command over the migrated programs: `nn` (regrouped atoms taken over from
@@ -771,5 +794,5 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-Usual k-paths for the other lattices; then the remaining pieces for magnetic materials (`runafm`, fixed spin
-moment).
+`afminput` (the rules `case.inclmcopy` of an antiferromagnet, now taken from WIEN2k), then the antiferromagnetic
+cycle as a setting in the application; usual k-paths for the other lattices.

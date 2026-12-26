@@ -179,6 +179,12 @@ CalculationSettings   all optional; unknown entries are refused
                                    works on (after the symmetry search, if there is one): u up, d down, n none,
                                    as the answers to instgen_lapw -ask; becomes -moments of the initialisation.
                                    A wrong count ends the job with a message that lists the atoms
+  fixed_moment: string             only with spin_polarized: the spin moment of the cell in Bohr magnetons that
+                                   the cycle keeps fixed, a decimal number without exponent, 0 and negative
+                                   values included, at most 1000 in size (runfsm_lapw -m; becomes -fsm of the
+                                   cycle). Each spin then has a Fermi energy of its own; both are in the
+                                   record (case.scf), and fermi_energy of the events is the one printed last,
+                                   that of spin down
   band_structure: bool             after a cycle that converged also the band structure along a path through
                                    the Brillouin zone (wienx bands: lapw1 on the k-points of the path and
                                    spaghetti, for each spin); default false

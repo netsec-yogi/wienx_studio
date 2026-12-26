@@ -201,6 +201,17 @@ const USAGE: &str = "usage:
                                     CASE.inm (spin flips among them), the files that steer single steps
                                     (.pratt, .msec and so on), density matrices, orbital
                                     potentials, moving atoms
+  wienx clmcopy CASE [-sum]         in an antiferromagnet, spin down from spin up (clmcopy): CASE.clmvaldn from
+                                    CASE.clmvalup, or with -sum CASE.clmdn from CASE.clmup, and CASE.scf2dn
+                                    from CASE.scf2up, by the rules of CASE.inclmcopy (the atoms that change
+                                    places, the harmonics that change sign, the operation between the spins)
+                                    the phases of the plane waves are kept in double precision (the original
+                                    rounds them to single precision)
+                                    not available: -vresp, -tau, density matrices (CASE.dmatup)
+  wienx struct_afm_check CASE       whether the operation of CASE.inclmcopy turns the atoms of each pair into
+                                    each other (struct_afm_check): writes CASE.outputstruct_afm_check and
+                                    CASE.struct_afm_check, the structure with the positions made so; ends
+                                    with 1 if a position had to be changed
   wienx instgen CASE [-up | -dn | -nm | -ask LETTERS]
                                     the atomic configurations CASE.inst from CASE.struct (instgen_lapw):
                                     all atoms with their moment up (default), down, or without a moment;
@@ -228,7 +239,7 @@ const USAGE: &str = "usage:
                                     touching spheres, or with X = Si:2.0,O:1.6 the radii named
                                     not available: sgroup (it changes no file in batch mode), -nodstart,
                                     the day file
-  wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI] [-sp]
+  wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI] [-sp] [-fsm M | -afm]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
                                     mixer in turn (with the file .lcore, which the initialisation leaves when
                                     core charge leaks out of a sphere, also dstart -lcore after lcore) until the total energy (-ec, default 0.0001 Ry; not tested
@@ -239,10 +250,19 @@ const USAGE: &str = "usage:
                                     spin-polarized (runsp_lapw) if CASE.clmup and CASE.clmdn are there and
                                     not empty: lapw1, lapw2 and lcore run for each spin; -sp insists on it
                                     and stops if the two densities are missing
+                                    -fsm M: the spin moment of the cell is kept at M Bohr magnetons
+                                    (runfsm_lapw -m M): lapw2 runs for each spin with a number of electrons
+                                    of its own (CASE.in2up, CASE.in2dn: that of CASE.in2 plus and minus M) and
+                                    finds a Fermi energy of its own; CASE.in2 is kept as CASE.in2_fsm
+                                    -afm: an antiferromagnet whose spin down follows from spin up by a
+                                    symmetry operation (runafm_lapw): lapw1 and lapw2 run for spin up only,
+                                    clmcopy makes the density of spin down after lapw2 and after the mixer;
+                                    needs CASE.inclmcopy; first struct_afm_check, whose positions replace
+                                    those of CASE.struct if they differ
                                     adds to CASE.scf, writes CASE.dayfile and the files of the five programs
                                     not available: everything the five programs refuse (mixing schemes
-                                    other than PRATT and MSR1, ...), spin-orbit coupling, a fixed spin
-                                    moment, orbital potentials, k-points in
+                                    other than PRATT and MSR1, ...), spin-orbit coupling,
+                                    orbital potentials, k-points in
                                     parallel, forces, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-init OPTIONS...] [-scf OPTIONS...]
                   [-bands OPTIONS...] [-dos OPTIONS...]
@@ -351,6 +371,8 @@ pub fn run(args: &[String]) -> ExitCode {
         ["bands", case, ref options @ ..] => bands::bands(case, options),
         ["dos", case, ref options @ ..] => dos::dos(case, options),
         ["mixer", case, ref options @ ..] => programs::mixer(case, options),
+        ["clmcopy", case, ref options @ ..] => programs::clmcopy(case, options),
+        ["struct_afm_check", case] => programs::struct_afm_check(case),
         ["instgen", case, ref options @ ..] => init::instgen(case, options),
         ["init", case, ref options @ ..] => init::init(case, options),
         ["scf", case, ref options @ ..] => programs::scf(case, options),

@@ -48,6 +48,11 @@ pub struct CalculationSettings {
     /// answers to `instgen_lapw -ask`. Only with `spin_polarized`; without it all moments are up.
     #[serde(default)]
     pub moments: Option<String>,
+    /// The spin moment of the cell in Bohr magnetons that the cycle keeps fixed, as a decimal number, 0 and
+    /// negative values included (`runfsm_lapw -m`, `wienx scf -fsm`): each spin gets a Fermi energy of its
+    /// own. Only with `spin_polarized`.
+    #[serde(default)]
+    pub fixed_moment: Option<String>,
     /// Set the sphere radii from the distances to the nearest neighbours before the initialisation, as
     /// `setrmt_lapw` does (default: the radii of the struct file are used).
     #[serde(default)]
@@ -247,6 +252,25 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
         }
         add(&mut init, "-moments", m.clone());
     }
+    if let Some(m) = &s.fixed_moment {
+        if !s.spin_polarized {
+            return Err("a fixed spin moment was given, but the calculation is not spin-polarized".into());
+        }
+        let t = m.trim();
+        let digits = t.strip_prefix('-').unwrap_or(t);
+        let well_formed = !digits.is_empty()
+            && t.len() <= 12
+            && digits.chars().any(|c| c.is_ascii_digit())
+            && digits.chars().all(|c| c.is_ascii_digit() || c == '.')
+            && digits.matches('.').count() <= 1;
+        if !well_formed || !t.parse::<f64>().is_ok_and(|v| v.abs() <= 1000.0) {
+            return Err(format!(
+                "the fixed spin moment must be a decimal number of Bohr magnetons such as 2.2, got '{}'",
+                m.chars().take(40).collect::<String>()
+            ));
+        }
+        add(&mut scf, "-fsm", t.to_string());
+    }
     Ok((init, scf))
 }
 
@@ -431,6 +455,13 @@ mod tests {
         );
         let (init, _) = options(Some(&settings(json!({ "spin_polarized": true, "moments": "udn" })))).unwrap();
         assert_eq!(init, ["-sp", "-moments", "udn"]);
+        let (_, scf) = options(Some(&settings(
+            json!({ "spin_polarized": true, "fixed_moment": " 2.2 " }),
+        )))
+        .unwrap();
+        assert_eq!(scf, ["-sp", "-fsm", "2.2"]);
+        let (_, scf) = options(Some(&settings(json!({ "spin_polarized": true, "fixed_moment": "-1" })))).unwrap();
+        assert_eq!(scf, ["-sp", "-fsm", "-1"]);
     }
 
     #[test]
@@ -558,6 +589,11 @@ mod tests {
             json!({ "spin_polarized": true, "moments": "" }),
             json!({ "spin_polarized": true, "moments": "u d" }),
             json!({ "spin_polarized": true, "moments": "-sp" }),
+            json!({ "fixed_moment": "2" }),
+            json!({ "spin_polarized": true, "fixed_moment": "" }),
+            json!({ "spin_polarized": true, "fixed_moment": "2e0" }),
+            json!({ "spin_polarized": true, "fixed_moment": "-NI" }),
+            json!({ "spin_polarized": true, "fixed_moment": "--2" }),
         ] {
             assert!(options(Some(&settings(bad.clone()))).is_err(), "{bad}");
         }
