@@ -120,7 +120,8 @@ const USAGE: &str = "usage:
                                     Brillouin zone, with steps of about the same length on every line
                                     without -corners the usual path of the lattice: cubic F (W L GAMMA X W K),
                                     cubic B (GAMMA H N GAMMA P), H (GAMMA M K GAMMA A), cubic P (R GAMMA X M
-                                    GAMMA), tetragonal P (GAMMA X M GAMMA Z R A Z)
+                                    GAMMA), tetragonal P (GAMMA X M GAMMA Z R A Z), orthorhombic P (GAMMA X S
+                                    Y GAMMA Z U R T Z | Y T | U X | S R; X, Y, Z on the axes of the file)
                                     -corners: coordinates as in CASE.klist (fractions such as 1/3 or 0.25;
                                     for F, B and C lattices in the reciprocal vectors of the conventional
                                     cell); '|' where the path jumps

@@ -9,8 +9,10 @@ triclinic cell), each initialised by init_lapw of WIEN2k and given the potential
 `x lapw0`; and every CASEDIR, the directory of a calculation of WIEN2k that holds a potential (with
 case.vspup both spins are done, with case.in1c the complex programs are used).
 
-Paths: the template of WIEN2k for the lattice where there is one (fcc, bcc, hcp, simple cubic), and for every
-case a path of four lines with a jump between two of them, which the original draws as a break.
+Paths: the template of WIEN2k for the lattice where there is one (fcc, bcc, hcp, simple cubic), else the
+usual path of `wienx kpath` if it knows one (simple tetragonal and orthorhombic lattices, the latter with three
+jumps), and for every case a path of four lines with a jump between two of them, which the original draws as
+a break.
 case.insp: the template of WIEN2k with the Fermi energy of the case (eV relative to it), and one in Ry with a
 range of bands, another length of a break and no title.
 
@@ -37,7 +39,8 @@ env = dict(os.environ, WIENROOT=root, PATH=f"{root}:{os.environ['PATH']}", SCRAT
            OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", OMP_STACKSIZE="256M")
 
 # the CYZ crystal of compare_dstart.py has spheres that overlap, which init_lapw refuses: one atom instead
-CRYSTALS = dict(ds.CRYSTALS, se_cyz=("CYZ", (8.2, 7.4, 9.1, 90, 90, 90), [("Se", 34, 2.1, 5e-5, [(0, 0, 0)])]))
+CRYSTALS = dict(ds.CRYSTALS, se_cyz=("CYZ", (8.2, 7.4, 9.1, 90, 90, 90), [("Se", 34, 2.1, 5e-5, [(0, 0, 0)])]),
+                al_ortho=("P", (5.9, 6.6, 7.4, 90, 90, 90), [("Al", 13, 2.3, 1e-4, [(0, 0, 0)])]))
 
 def sh(command, d, timeout=3600):
     r = subprocess.run(["bash", "-c", "ulimit -s unlimited; " + command], cwd=d, env=env, capture_output=True, text=True, timeout=timeout)
@@ -89,6 +92,8 @@ def case(job):
     template = {"F": "fcc", "B": "bcc", "H": "hcp"}.get(lattice)
     if lattice == "P" and len(set(cell[:3])) == 1 and cell[3:] == [90, 90, 90]: template = "simple_cubic"
     paths = [("jump", generic())] + ([(template, open(f"{templates}/{template}.klist").read())] if template else [])
+    if not template and sh(f"{new} kpath {c} -points 60", d)[0] == 0:
+        paths.append(("usual", open(f"{d}/{c}.klist_band").read()))
     bad, seen = [], {"exact": 0, "whole": 0, "same": 0, "delta": 0.0}
     for label, klist in paths:
         open(f"{d}/{c}.klist_band", "w").write(klist)

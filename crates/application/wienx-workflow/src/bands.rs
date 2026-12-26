@@ -24,7 +24,7 @@ fn path_of(structure: &str, given: Option<&str>, points: usize) -> Result<String
         None => bands::standard(structure)?.ok_or_else(|| {
             Error::Invalid(
                 "there is no usual path for this lattice (WienX knows those of cubic F, B and P, of H and of \
-                 tetragonal P): give the corners, such as 'GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0'"
+                 tetragonal and orthorhombic P): give the corners, such as 'GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0'"
                     .into(),
             )
         })?,

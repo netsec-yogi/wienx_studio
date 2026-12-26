@@ -106,18 +106,20 @@ without symmetry, 7 in which the original fails.
   from `SRC_spaghetti`: `spag.f`, `get_k`, `get_ei`, `cartco`, `bz_lin`, `inview`, `con_ev`) reads `case.insp`,
   `case.struct` and `case.output1`, brings the k-points to Cartesian coordinates, cuts the path into its lines
   and writes `case.spaghetti_ene` and the xmgrace file `case.bands.agr`. `kpath` writes `case.klist_band` for
-  the usual path of the lattice (cubic F, B and P, hexagonal, tetragonal P) or for corners given as fractions,
+  the usual path of the lattice (cubic F, B and P, hexagonal, tetragonal and orthorhombic P) or for corners given as fractions,
   with `|` where the path jumps, the k-points shared among the lines by their length. `bands` does the whole
   for a converged calculation and each spin, writes `case.bands.json` for the plot, and sets the files of
   `lapw1` for the k-mesh aside and brings them back, so that the cycle can continue (DECISIONS D-044).
   - Against `x lapw1 -band` and `x spaghetti` of WIEN2k 24.1 (`validation/compare_bands.py`; run on
-    2026-12-26): 16 cases — eleven crystals of the lattices H, B, F, P (cubic, tetragonal, triclinic), R, CXY,
-    CYZ and CXZ with an oblique angle, with the potential of the starting density, and five converged
-    calculations (Si; FeF2, Fe2P with the complex programs, antiferromagnetic Cr, all three spin-polarized;
-    bcc Fe) — each on a path with a jump and, where WIEN2k has one, on its template path, with two versions of
-    `case.insp` (eV relative to the Fermi energy; Ry with a range of bands, another length of the break and
-    no title). `wienx spaghetti` on the `case.output1` of the original: **108 of 108 files byte-identical**.
-    After `wienx lapw1 -band` as well: **108 of 108 byte-identical** (the last digits in which the eigenvalues
+    2026-12-26, again after the weighted bands and the orthorhombic path were added): 17 cases — twelve
+    crystals of the lattices H, B, F, P (cubic, tetragonal, orthorhombic, triclinic), R, CXY, CYZ and CXZ
+    with an oblique angle, with the potential of the starting density, and five converged calculations (Si;
+    FeF2, Fe2P with the complex programs, antiferromagnetic Cr, all three spin-polarized; bcc Fe) — each on
+    a path with a jump and on the template path of WIEN2k where it has one, else on the usual path of
+    `wienx kpath` where it knows one (simple tetragonal; simple orthorhombic, with three jumps), with two
+    versions of `case.insp` (eV relative to the Fermi energy; Ry with a range of bands, another length of
+    the break and no title). `wienx spaghetti` on the `case.output1` of the original: **132 of 132 files
+    byte-identical**. After `wienx lapw1 -band` as well: **132 of 132 byte-identical** (the last digits in which the eigenvalues
     of the two `lapw1` differ do not reach the four or five decimals of these files). `wienx bands` with its
     own path and `case.insp`, then the original on these two files: **16 of 16 files identical**, and the
     files of the k-mesh unchanged.

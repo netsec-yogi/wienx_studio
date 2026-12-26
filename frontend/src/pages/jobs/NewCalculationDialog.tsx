@@ -321,7 +321,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               value={bandPath}
               onChange={setBandPath}
               error={shown(errors.bandPath)}
-              hint="Empty: the usual path of the lattice, which exists for cubic F, B and P lattices, hexagonal and simple tetragonal ones; other lattices need the corners, and the calculation ends after the initialisation without them. Corners as in case.klist: name and three coordinates, commas between corners, | where the path jumps, such as GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0."
+              hint="Empty: the usual path of the lattice, which exists for cubic F, B and P lattices, hexagonal, simple tetragonal and simple orthorhombic ones; other lattices need the corners, and the calculation ends after the initialisation without them. Corners as in case.klist: name and three coordinates, commas between corners, | where the path jumps, such as GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0."
             />
           )}
           {bands === "yes" && (

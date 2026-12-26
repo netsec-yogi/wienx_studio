@@ -790,8 +790,9 @@ fn corner(name: &str, k: [(i64, i64); 3]) -> Corner {
 }
 
 /// The usual path for the lattice of a struct file, where WienX knows one: face-centred and body-centred
-/// cubic, hexagonal, simple cubic (the corners of the templates of WIEN2k) and simple tetragonal.
-/// Each inner list is a piece without a jump.
+/// cubic, hexagonal, simple cubic (the corners of the templates of WIEN2k), simple tetragonal and simple
+/// orthorhombic (there the names follow the axes of the struct file: X on the first, Y on the second, Z on
+/// the third reciprocal axis, whichever is the longest). Each inner list is a piece without a jump.
 ///
 /// # Errors
 /// If the struct file has no line of lattice parameters.
@@ -802,6 +803,27 @@ pub fn standard(structure: &str) -> Result<Option<Vec<Vec<Corner>>>> {
     let cubic = all_right && same(lengths[0], lengths[1]) && same(lengths[1], lengths[2]);
     let (o, h, one) = ((0, 1), (1, 2), (1, 1));
     let gamma = || corner("GAMMA", [o, o, o]);
+    let at = |name: &str, x: (i64, i64), y: (i64, i64), z: (i64, i64)| corner(name, [x, y, z]);
+    if lattice.trim() == "P" && all_right && !same(lengths[0], lengths[1]) {
+        // all edges of the zone that carry a symmetry: the faces z = 0 and z = 1/2, then the edges between
+        return Ok(Some(vec![
+            vec![
+                gamma(),
+                at("X", h, o, o),
+                at("S", h, h, o),
+                at("Y", o, h, o),
+                gamma(),
+                at("Z", o, o, h),
+                at("U", h, o, h),
+                at("R", h, h, h),
+                at("T", o, h, h),
+                at("Z", o, o, h),
+            ],
+            vec![at("Y", o, h, o), at("T", o, h, h)],
+            vec![at("U", h, o, h), at("X", h, o, o)],
+            vec![at("S", h, h, o), at("R", h, h, h)],
+        ]));
+    }
     let path = match lattice.trim() {
         "F" if cubic => vec![
             corner("W", [one, h, o]),
@@ -1053,6 +1075,24 @@ mod tests {
         let names: Vec<&str> = path[0].iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["W", "L", "GAMMA", "X", "W", "K"]);
         assert!(standard(&FCC.replace("F   ", "CXY ")).unwrap().is_none());
+        // a simple orthorhombic lattice: the faces of the zone, then its three edges along z, with jumps
+        let orthorhombic = FCC
+            .replace("F   ", "P   ")
+            .replace(" 10.000000 10.000000 10", " 10.000000 11.000000 12");
+        let pieces = standard(&orthorhombic).unwrap().unwrap();
+        let names: Vec<String> = pieces
+            .iter()
+            .map(|p| p.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" "))
+            .collect();
+        assert_eq!(names, ["GAMMA X S Y GAMMA Z U R T Z", "Y T", "U X", "S R"]);
+        // every corner is a point with coordinates 0 or 1/2: the centre, a face, an edge or a corner of the zone
+        assert!(pieces
+            .iter()
+            .flatten()
+            .all(|c| c.k.iter().all(|k| *k == (0, 1) || *k == (1, 2))));
+        let list = klist(&orthorhombic, &pieces, 80).unwrap();
+        assert_eq!(list.lines().filter(|l| l.starts_with("S ")).count(), 2);
+        assert!(list.ends_with("END\n"));
         // an orthorhombic F lattice has other corners
         assert!(
             standard(&FCC.replace(" 10.000000 10.000000 10", " 10.000000 11.000000 10"))

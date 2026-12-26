@@ -195,7 +195,7 @@ CalculationSettings   all optional; unknown entries are refused
   band_path: string                only with band_structure: the corners of the path, "NAME x y z" separated
                                    by commas, "|" where the path jumps; coordinates as in case.klist, as
                                    fractions (1/3) or decimals. Default: the usual path of the lattice (cubic
-                                   F, B, P; H; tetragonal P). For another lattice without band_path the job
+                                   F, B, P; H; tetragonal and orthorhombic P). For another lattice without band_path the job
                                    fails after the initialisation, before the cycle, and says so
   band_points: int 10..2000        only with band_structure: about how many k-points the path has (default 100)
   set_radii: bool                  set the sphere radii from the neighbour distances first, as setrmt_lapw
