@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 353 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy` and `afminput`) |
+| `cargo test --workspace` | 356 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput` and the search for the operation between the spins) |
 | `npm test` (frontend unit tests) | 69 passed, 0 failed (2026-12-26) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 19 steps passed (2026-12-26; one spin-polarized calculation of bcc Fe, one antiferromagnetic of Cr and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -492,7 +492,17 @@ without symmetry, 7 in which the original fails.
     setting `spin_operation`; `wienx calculate -afm OPERATION` writes the rules after the initialisation and
     runs the cycle for spin up). Chromium started from the application: 10 iterations, −4203.55857030 Ry and
     ±0.91002 μB, as `afminput` and `runafm_lapw` of WIEN2k with the same settings (end-to-end step).
-    **Not there yet:** finding the operation between the spins without being told; density matrices in
+    **The operation found by the program** (`wienx afminput CASE -find`, also without any option when there
+    is no `case.struct_supergroup`; the word `auto` in the field of the application and in `spin_operation`;
+    D-053): the rotations of the lattice (matrices of -1, 0, 1 that keep lengths and angles) with the
+    translations that bring one magnetic atom onto an atom of opposite moment are tried, pure translations
+    first; an operation is taken if it turns every atom into an atom of its kind whose spherical density of
+    spin down is its own of spin up, and if it gives rules. For Cr, CuO and NiO it finds the translation that
+    was given by hand; for FeF2 (both cells) and MnTe another operation of the same set, with the same
+    changes of the harmonics. All six rule files pass the test on the densities, and FeF2 run with the
+    operation found converges as before (17 iterations, −5890.52809017 Ry). A ferromagnet, a ferrimagnet
+    or a structure without moments is refused with a message that says which.
+    **Not there yet:** density matrices in
     `clmcopy`; rules that exchange a cosine and a sine harmonic with opposite signs for the two directions
     are refused (the file cannot say them; none met).
   - **Not migrated:** all other options of `run_lapw` and `runsp_lapw` (spin-orbit coupling, orbital
@@ -816,5 +826,4 @@ development tools vite, typescript, vitest, eslint. Test only: playwright-core.
 
 ## Next milestone
 
-Usual k-paths for the other lattices; the operation between the spins of an antiferromagnet found from the
-structure without moments; more whole spin-polarized calculations against the original.
+Usual k-paths for the other lattices; more whole spin-polarized calculations against the original.

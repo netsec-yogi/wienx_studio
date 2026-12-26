@@ -73,8 +73,9 @@ wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
 wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEsol); spin-polarized if CASE.clmup/clmdn exist
 # spin-polarized: wienx init CASE -sp [-moments ud...], then wienx scf CASE (as init_lapw -sp and runsp_lapw);
 # fixed spin moment: wienx scf CASE -fsm M (as runfsm_lapw -m M)
-# antiferromagnet with the symmetry between the spins: wienx afminput CASE -shift 0.5,0.5,0.5 (or -op "R R R T;
-#   R R R T; R R R T", or CASE.struct_supergroup) writes the rules CASE.inclmcopy, then wienx scf CASE -afm (as
+# antiferromagnet with the symmetry between the spins: wienx afminput CASE -find looks for the operation between
+#   the spins (or it is given: -shift 0.5,0.5,0.5, -op "R R R T; R R R T; R R R T", or CASE.struct_supergroup)
+#   and writes the rules CASE.inclmcopy, then wienx scf CASE -afm (as
 #   afminput and runafm_lapw); wienx clmcopy CASE [-sum] and wienx struct_afm_check CASE are its two programs
 # wienx instgen CASE [-up|-dn|-nm|-ask LETTERS]: atomic configurations with a moment for each atom (instgen_lapw)
 # single programs: wienx lapw1 CASE -up, -dn; wienx lapw2 CASE -up, -dn; wienx lcore CASE -up, -dn; wienx mixer CASE

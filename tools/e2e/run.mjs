@@ -399,8 +399,9 @@ try {
     await dialog.getByLabel("k-points in the whole Brillouin zone").fill("100");
     await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
     await dialog.getByRole("button", { name: "Start calculation" }).click();
-    await dialog.getByText(/The operation is a translation such as/).waitFor();
-    await dialog.getByLabel("Operation between the spins").fill("0.5,0.5,0.5");
+    await dialog.getByText(/The operation is the word auto, a translation such as/).waitFor();
+    // the program is left to find the operation: the translation by half the diagonal of the cell
+    await dialog.getByLabel("Operation between the spins").fill("auto");
     await dialog.getByRole("button", { name: "Start calculation" }).click();
     await page.getByRole("heading", { level: 1, name: "chromium" }).waitFor();
     await page.getByText("Antiferromagnet", { exact: true }).waitFor();
@@ -409,7 +410,7 @@ try {
     await page.getByText("Converged after 10 iterations").waitFor({ timeout: 180000 });
     await page.getByText("-4203.55857030 Ry").waitFor();
     const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
-    assert.equal(job.job.spin_operation, "0.5,0.5,0.5");
+    assert.equal(job.job.spin_operation, "auto");
     assert.deepEqual(job.job.init_options, ["-prec", "1", "-numk", "100", "-vxc", "PBE", "-sp", "-moments", "ud"]);
     assert.deepEqual(job.job.scf_options, ["-ec", "0.001", "-i", "40", "-sp", "-afm"]);
     const detail = (await api("GET", `/jobs/${job.job.id}`)).body;

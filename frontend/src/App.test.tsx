@@ -197,7 +197,7 @@ describe("calculations", () => {
     // an operation between the spins: checked as it is typed, and not together with a fixed moment
     fireEvent.change(within(dialog).getByLabelText("Operation between the spins"), { target: { value: "0.5,0.5" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Start calculation" }));
-    expect(await within(dialog).findByText(/The operation is a translation such as 0\.5,0\.5,0\.5/)).toBeTruthy();
+    expect(await within(dialog).findByText(/The operation is the word auto, a translation such as 0\.5,0\.5,0\.5/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("Operation between the spins"), { target: { value: "0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5" } });
     expect(await within(dialog).findByText("An operation between the spins does not go with a fixed spin moment.")).toBeTruthy();
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);

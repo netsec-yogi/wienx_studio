@@ -11,7 +11,7 @@
 
 use wienx_crystal::Structure;
 use wienx_density::spin_copy::{check_positions, Rules};
-use wienx_density::spin_rules::{from_supergroup, harmonics, rules, FromSupergroup, Operation};
+use wienx_density::spin_rules::{find, from_supergroup, harmonics, rules, spherical, FromSupergroup, Operation};
 
 fn golden(name: &str) -> String {
     let path = format!(
@@ -154,4 +154,98 @@ fn the_positions_fit_the_rules_made_for_them() {
         .adapted
         .expect("adapted")
         .contains("X=0.80123000 Y=0.19877000 Z=0.50000000"));
+}
+
+/// Spherical densities of two spins for atoms with the moments of `letters` (u, d or n): enough to tell the
+/// atoms apart as the search does.
+fn densities(letters: &str) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+    let one = |c: char, spin: char| match (c, spin) {
+        ('n', _) => vec![3.0, 1.5],
+        (a, b) if a == b => vec![4.0, 2.0],
+        _ => vec![2.0, 1.0],
+    };
+    (
+        letters.chars().map(|c| one(c, 'u')).collect(),
+        letters.chars().map(|c| one(c, 'd')).collect(),
+    )
+}
+
+/// The operation between the spins is found from the structure and the densities alone. It need not be the
+/// one that a person would name (any operation of its set will do), but it gives the same changes of the
+/// harmonics and leaves the positions as they are.
+#[test]
+fn the_operation_is_found_without_being_told() {
+    for (name, letters) in [
+        ("cuoaf", "udnn"),
+        ("rutile_afm", "udnn"),
+        ("fef2_afm", "udnn"),
+        ("mnte_afm", "udn"),
+    ] {
+        let (up, dn) = densities(letters);
+        let (operation, text) =
+            find(&structure(name), &lists(name), &up, &dn).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let found: Rules = text.parse().expect("rules");
+        let given: Rules = made(name).parse().expect("rules");
+        assert_eq!(found.pairs.len(), given.pairs.len(), "{name}");
+        for (x, y) in found.pairs.iter().zip(&given.pairs) {
+            assert_eq!((x.first, x.second), (y.first, y.second), "{name}");
+            assert_eq!(x.changes, y.changes, "{name}");
+        }
+        assert_eq!(
+            (found.rotation, found.translation),
+            (operation.rotation, operation.translation)
+        );
+        let checked = check_positions(&found, &structure(name), &golden(&format!("{name}.struct"))).expect("check");
+        assert!(checked.adapted.is_none(), "{name}: {}", checked.report);
+    }
+    // a translation where there is one: CuO, as the person who made the test case of the original gave it
+    let (up, dn) = densities("udnn");
+    let (found, _) = find(&structure("cuoaf"), &lists("cuoaf"), &up, &dn).expect("CuO");
+    assert_eq!(found, operation("cuoaf"));
+}
+
+#[test]
+fn a_structure_without_such_an_operation_is_told_apart() {
+    let (structure, lists) = (structure("rutile_afm"), lists("rutile_afm"));
+    // both iron atoms up: a ferromagnet
+    let (up, dn) = densities("uunn");
+    let error = find(&structure, &lists, &up, &dn).expect_err("ferromagnet");
+    assert!(
+        error.to_string().contains("both spins have to be calculated"),
+        "{error}"
+    );
+    // no moments at all
+    let (up, dn) = densities("nnnn");
+    let error = find(&structure, &lists, &up, &dn).expect_err("no moments");
+    assert!(error.to_string().contains("there are no moments"), "{error}");
+    // the two fluorine atoms with moments that no operation of the crystal exchanges together with the iron atoms
+    let (up, dn) = densities("uduu");
+    assert!(find(&structure, &lists, &up, &dn).is_err());
+    // one iron atom carries a larger moment than the other: a ferrimagnet
+    let (mut up, dn) = densities("udnn");
+    up[0][0] += 0.1;
+    assert!(find(&structure, &lists, &up, &dn).is_err());
+}
+
+#[test]
+fn the_spherical_density_is_read_from_a_density_file() {
+    let mut two = structure("cuoaf");
+    two.sites.truncate(2);
+    two.sites[0].mesh_points = 5;
+    two.sites[1].mesh_points = 2;
+    let row = |values: &[f64]| values.iter().map(|v| format!("{v:19.12E}")).collect::<String>();
+    let text = format!(
+        "\n\n\n   ATOMNUMBER=  1\n   NUMBER OF LM  2\n\n\n   CLM(R) FOR L  0   M= 0\n\n   {}\n   {}\n\n\n   CLM(R) FOR L  2   M= 0\n\n   {}\n   {}\n\n\n\n\n\n\n   ATOMNUMBER=  2\n   NUMBER OF LM  1\n\n\n   CLM(R) FOR L  0   M= 0\n\n   {}\n",
+        row(&[1.0, 2.0, 3.0, 4.0]),
+        row(&[5.0]),
+        row(&[9.0, 9.0, 9.0, 9.0]),
+        row(&[9.0]),
+        row(&[7.0, 8.0]),
+    );
+    assert_eq!(
+        spherical(&text, &two).expect("densities"),
+        [vec![1.0, 2.0, 3.0, 4.0, 5.0], vec![7.0, 8.0]]
+    );
+    two.sites[1].mesh_points = 3;
+    assert!(spherical(&text, &two).is_err());
 }

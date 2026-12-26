@@ -193,7 +193,10 @@ CalculationSettings   all optional; unknown entries are refused
                                    fractions of the lattice constants ("0.5,0.5,0.5"), or three rows of a
                                    rotation in whole numbers (-1, 0, 1) and a translation, "R R R T; R R R T;
                                    R R R T" ("0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5"); decimal numbers without
-                                   exponent. After the initialisation the engine writes the rules
+                                   exponent. Or the word "auto": the engine looks for the operation itself
+                                   (wienx afminput -find: an operation of the lattice that turns every atom
+                                   into an atom of its kind with the opposite starting moment), and the job
+                                   ends with a message if the magnetic order has none. After the initialisation the engine writes the rules
                                    (case.inclmcopy, as wienx afminput) and runs the cycle for spin up only
                                    (-afm of the cycle is added). An operation that does not turn every atom
                                    into an atom of the structure ends the job with a message that says so
@@ -336,7 +339,8 @@ with a message that begins "ended by the memory check" (only on what it holds, n
 change of the limit applies within half a second.
 
 An antiferromagnet (`spin_operation`): after the initialisation the record of events has
-`{ event: "afminput", operation: string }`, written once the rules `case.inclmcopy` are there; `lapw1` and `lapw2`
+`{ event: "afminput", operation: string, used: { rotation: [[int; 3]; 3], translation: [f64; 3] } }` (`used`: the
+operation the rules are made for, the one given or the one found), written once the rules `case.inclmcopy` are there; `lapw1` and `lapw2`
 are then reported for spin up only, and `clmcopy` twice in every iteration.
 
 The estimate: after the initialisation the engine writes

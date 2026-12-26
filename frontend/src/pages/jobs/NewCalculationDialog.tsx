@@ -294,7 +294,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               value={spinOperation}
               onChange={setSpinOperation}
               error={shown(errors.spinOperation)}
-              hint="Empty: both spins are calculated. For an antiferromagnet whose spin down is the image of spin up: the symmetry operation of the structure without moments that the magnetic order has lost, in the coordinates of the struct file. A translation such as 0.5,0.5,0.5, or three rows of rotation and translation such as 0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5. Only spin up is then calculated (afminput and runafm_lapw of WIEN2k); an operation that does not turn every atom into an atom ends the calculation with a message."
+              hint="Empty: both spins are calculated. For an antiferromagnet whose spin down is the image of spin up, only spin up is calculated (afminput and runafm_lapw of WIEN2k), in about half the time. The word auto: the program looks for the symmetry operation that turns every atom into an atom with the opposite starting moment, and ends the calculation with a message if there is none. Or the operation itself, in the coordinates of the struct file: a translation such as 0.5,0.5,0.5, or three rows of rotation and translation such as 0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5."
             />
           )}
           <TextField

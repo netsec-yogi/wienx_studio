@@ -201,7 +201,7 @@ const USAGE: &str = "usage:
                                     CASE.inm (spin flips among them), the files that steer single steps
                                     (.pratt, .msec and so on), density matrices, orbital
                                     potentials, moving atoms
-  wienx afminput CASE [-shift X,Y,Z | -op \"R R R T; R R R T; R R R T\"]
+  wienx afminput CASE [-find | -shift X,Y,Z | -op \"R R R T; R R R T; R R R T\"]
                                     the rules CASE.inclmcopy_st for an antiferromagnet (afminput): the atoms
                                     that change places between the spins and the lattice harmonics that
                                     change sign, from CASE.struct, the harmonics of CASE.clmup and the
@@ -210,7 +210,11 @@ const USAGE: &str = "usage:
                                     if that has more operations; if it has as many, the operation is a
                                     translation and is given with -shift (bcc Cr: -shift 0.5,0.5,0.5);
                                     without that file the whole operation is given with -op, three lines of
-                                    a rotation in lattice coordinates and a translation
+                                    a rotation in lattice coordinates and a translation. With -find, or
+                                    with no option and no CASE.struct_supergroup, the operation is looked
+                                    for: an operation of the lattice that turns every atom into an atom of
+                                    its kind whose density of spin down (CASE.clmdn) is its own density of
+                                    spin up
                                     CASE.inclmcopy is written too if it is not there yet
   wienx clmcopy CASE [-sum]         in an antiferromagnet, spin down from spin up (clmcopy): CASE.clmvaldn from
                                     CASE.clmvalup, or with -sum CASE.clmdn from CASE.clmup, and CASE.scf2dn
@@ -284,7 +288,8 @@ const USAGE: &str = "usage:
                                     radii of wienx setrmt (the file given is kept as CASE.struct_given), then
                                     wienx init with its options, then
                                     wienx scf with its options (-afm OPERATION: wienx afminput in between,
-                                    with the translation X,Y,Z or the rows \"R R R T; R R R T; R R R T\", and
+                                    with the translation X,Y,Z, the rows \"R R R T; R R R T; R R R T\" or the
+                                    word auto for an operation that the program finds, and
                                     wienx scf -afm); FILE receives one JSON object per line for
                                     every stage, program and iteration (what the application shows of a job),
                                     and after the initialisation the memory wienx estimate expects.

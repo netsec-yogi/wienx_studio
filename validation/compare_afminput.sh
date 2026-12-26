@@ -14,6 +14,8 @@
 #   FeF2, primitive cell   different from both (D-34: the original ignores the local rotation matrices); the
 #                          rules of the original fail on the densities of the F atoms, those of WienX do not
 #   FeF2, base-centred     the original stops (it knows the centrings F and B only)
+# For every case with a pair of densities the operation is also looked for by the program (-find) instead of
+# given, and the rules made for the operation found are tested on the densities in the same way.
 # usage: compare_afminput.sh WORKDIR [-golden]     (-golden: write the small files of four cases to
 #                                                   validation/golden/afminput for the tests of the crate)
 set -e
@@ -84,6 +86,13 @@ compare() { # NAME CASE SOURCEDIR ANSWERS WIENX-OPTIONS...
   if [ -z "$shipped" ]; then
     echo "   rules of WienX on the densities:        $(densities "$d/wienx" "$n")"
     echo "   rules of the original on the densities: $(densities "$d/original" "$n")"
+    # the operation not given but looked for (wienx afminput -find): it may be another one of the same set
+    mkdir -p "$d/found"; cp "$src/$n.struct" "$src/$n.clmup" "$src/$n.clmdn" "$d/found/"
+    if ( cd "$d/found"; "$new" afminput "$n" -find > afminput.log 2>&1 ); then
+      echo "   operation found by WienX [$(sed -n 2,4p "$d/found/afminput.log" | tr -s ' ' | paste -sd';')]: $(cmp -s "$d/found/$n.inclmcopy_st" "$d/wienx/$n.inclmcopy_st" && echo "the same rules" || echo "other rules"); on the densities: $(densities "$d/found" "$n")"
+    else
+      echo "   NO operation found by WienX: $(tail -1 "$d/found/afminput.log" | cut -c1-200)"
+    fi
   fi
   if [ -n "$golden" ]; then
     local g=$here/golden/afminput; mkdir -p "$g"

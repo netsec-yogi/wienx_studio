@@ -57,15 +57,28 @@ fn antiferromagnetic_chromium_as_runafm_lapw() {
     let message = String::from_utf8_lossy(&refused.stderr).into_owned();
     assert!(message.contains("c.inclmcopy is missing or empty"), "{message}");
 
-    // the rules, from the translation between the two atoms: the file of afminput of WIEN2k
+    let rules = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/reference/magnetism/cr_afm.inclmcopy");
+    // the operation between the spins is found from the structure and the two densities
+    let found = wienx(&work, &["afminput", "c", "-find"]);
+    done(&found);
+    let said = String::from_utf8_lossy(&found.stdout).into_owned();
+    assert!(
+        said.contains("  1  0  0   0.50000\n  0  1  0   0.50000\n  0  0  1   0.50000"),
+        "{said}"
+    );
+    assert_eq!(
+        std::fs::read(work.join("c.inclmcopy")).unwrap(),
+        std::fs::read(&rules).unwrap()
+    );
+    std::fs::remove_file(work.join("c.inclmcopy")).unwrap();
+    // or given, the translation between the two atoms: the file of afminput of WIEN2k
     let made = wienx(&work, &["afminput", "c", "-shift", "0.5,0.5,0.5"]);
     done(&made);
     let said = String::from_utf8_lossy(&made.stdout).into_owned();
     assert!(said.contains("c.inclmcopy written"), "{said}");
-    let rules = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/reference/magnetism/cr_afm.inclmcopy");
     assert_eq!(
         std::fs::read(work.join("c.inclmcopy")).unwrap(),
-        std::fs::read(rules).unwrap()
+        std::fs::read(&rules).unwrap()
     );
     assert_eq!(
         std::fs::read(work.join("c.inclmcopy_st")).unwrap(),

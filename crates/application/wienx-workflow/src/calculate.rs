@@ -84,7 +84,8 @@ fn gap(case: &str) -> Option<String> {
 /// With `-afm OPERATION` the calculation is that of an antiferromagnet whose spin down follows from spin up
 /// by a symmetry operation: after the initialisation (which has to be spin-polarized, with moments up and
 /// down) `wienx afminput` writes the rules from the operation, and the cycle is `wienx scf -afm`. The operation
-/// is one word: a translation `X,Y,Z`, or three rows `R R R T; R R R T; R R R T`.
+/// is one word: a translation `X,Y,Z`, three rows `R R R T; R R R T; R R R T`, or `auto` for the operation
+/// that `wienx afminput -find` finds.
 ///
 /// With `-bands` the band structure follows a cycle that converged, as `wienx bands` with these options
 /// makes it; whether its path can be made is tested right after the initialisation. With `-dos` the densities
@@ -337,10 +338,19 @@ fn stages(
         if let Some(operation) = between {
             // the rules of the antiferromagnet, for the struct file as the initialisation left it
             let _ = std::fs::remove_file(format!("{case}.inclmcopy"));
-            let option = if operation.contains(';') { "-op" } else { "-shift" };
-            programs::afminput(case, &[option, operation])
+            let options: Vec<&str> = match operation {
+                "auto" => vec!["-find"],
+                rows if rows.contains(';') => vec!["-op", rows],
+                translation => vec!["-shift", translation],
+            };
+            programs::afminput(case, &options)
                 .map_err(|e| Error::Invalid(format!("the operation between the spins: {}", plain(&e))))?;
-            record.add(json!({ "event": "afminput", "operation": operation }));
+            // the operation that the rules are made for: the one given, or the one found
+            let used = std::fs::read_to_string(format!("{case}.inclmcopy"))
+                .ok()
+                .and_then(|text| text.parse::<wienx_density::spin_copy::Rules>().ok())
+                .map(|rules| json!({ "rotation": rules.rotation, "translation": rules.translation }));
+            record.add(json!({ "event": "afminput", "operation": operation, "used": used }));
         }
         wienx_core::files::write(initialised(case), "")?;
     }

@@ -371,6 +371,221 @@ fn fate(l: i32, m: i32, pp: (i64, i64), mm: (i64, i64), pm: (i64, i64), mp: (i64
     None
 }
 
+/// The spherical part (`L` = 0) of the density of every atom on its radial mesh, from the text of a density
+/// file (`case.clmup`, `case.clmdn`).
+///
+/// # Errors
+/// If the file has fewer atoms than the structure or fewer numbers than the mesh of an atom.
+pub fn spherical(text: &str, structure: &Structure) -> Result<Vec<Vec<f64>>> {
+    let mut lines = text.lines();
+    let mut all = Vec::with_capacity(structure.sites.len());
+    for (atom, site) in structure.sites.iter().enumerate() {
+        let short = || Error::Invalid(format!("the density file ends within atom {}", atom + 1));
+        loop {
+            let line = lines.next().ok_or_else(short)?;
+            if line.get(13..15) == Some("LM") {
+                break;
+            }
+        }
+        loop {
+            let line = lines.next().ok_or_else(short)?;
+            if line.get(14..15) == Some("L") {
+                break;
+            }
+        }
+        let mut values = Vec::with_capacity(site.mesh_points);
+        while values.len() < site.mesh_points {
+            let line = lines.next().ok_or_else(short)?;
+            if let Some(row) = wienx_core::fortran::read_columns(line, 3, 19) {
+                values.extend(row);
+            }
+        }
+        values.truncate(site.mesh_points);
+        all.push(values);
+    }
+    Ok(all)
+}
+
+/// The translations that the lattice has beside the whole ones, the zero translation first.
+fn centrings(lattice: &str) -> Vec<[f64; 3]> {
+    let mut all = vec![[0.0; 3]];
+    match lattice.trim() {
+        "F" => all.extend([[0.0, 0.5, 0.5], [0.5, 0.0, 0.5], [0.5, 0.5, 0.0]]),
+        "B" => all.push([0.5, 0.5, 0.5]),
+        "CXY" => all.push([0.5, 0.5, 0.0]),
+        "CXZ" => all.push([0.5, 0.0, 0.5]),
+        "CYZ" => all.push([0.0, 0.5, 0.5]),
+        _ => {}
+    }
+    all
+}
+
+/// Looks for the operation between the spins without being told: an operation of the lattice that turns the
+/// structure into itself when the moments are left out of account, and every atom into an atom whose density
+/// of spin down is its own density of spin up.
+///
+/// The rotations tried are the matrices of -1, 0 and 1 in lattice coordinates that keep all lengths and
+/// angles; the translations are those that bring the first position of one magnetic atom onto a position of
+/// an atom with the opposite moment. Whether two atoms are of one kind is decided by nuclear charge, sphere
+/// radius and radial mesh; whether their moments are opposite, by the spherical parts of the two densities
+/// (`up` and `dn`, from [`spherical`]). An operation found in this way must also give rules ([`rules`]): the
+/// lattice harmonics of every atom have to go over into each other. Pure translations are tried first.
+///
+/// Returns the operation and the text of the rules.
+///
+/// # Errors
+/// If the two densities are equal (nothing is magnetic), or no operation does all that: the magnetic order
+/// then is not one in which spin down is an image of spin up, and the calculation has to treat both spins.
+pub fn find(
+    structure: &Structure,
+    harmonics: &[Vec<(i32, i32)>],
+    up: &[Vec<f64>],
+    dn: &[Vec<f64>],
+) -> Result<(Operation, String)> {
+    let atoms = structure.sites.len();
+    if up.len() != atoms || dn.len() != atoms {
+        return Err(Error::Invalid(format!(
+            "densities of {} and {} atoms for a structure of {atoms}",
+            up.len(),
+            dn.len()
+        )));
+    }
+    let alike = |a: &[f64], b: &[f64]| {
+        let size = a.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() <= 1.0e-5 * size)
+    };
+    let same_kind = |a: usize, b: usize| {
+        let (x, y) = (&structure.sites[a], &structure.sites[b]);
+        (x.z - y.z).abs() < 1.0e-6 && (x.rmt - y.rmt).abs() < 1.0e-6 && x.mesh_points == y.mesh_points
+    };
+    let opposite = |a: usize, b: usize| same_kind(a, b) && alike(&up[a], &dn[b]) && alike(&dn[a], &up[b]);
+    // the magnetic atom with the fewest positions fixes the translations to try
+    let Some(anchor) = (0..atoms)
+        .filter(|&a| !alike(&up[a], &dn[a]))
+        .min_by_key(|&a| structure.sites[a].positions.len())
+    else {
+        return Err(Error::Invalid(
+            "the densities of spin up and spin down are equal in every atom: there are no moments, and no \
+             operation between the spins to look for"
+                .into(),
+        ));
+    };
+    let cell = Cell::new(&structure.lattice, structure.lengths, structure.angles)?;
+    let mut to_cartesian = [[0.0; 3]; 3];
+    for j in 0..3 {
+        let mut unit = [0.0; 3];
+        unit[j] = 1.0;
+        let column = times(&cell.br1_dir, unit);
+        for i in 0..3 {
+            to_cartesian[i][j] = column[i];
+        }
+    }
+    let from_cartesian = inverse(&to_cartesian);
+    let centrings = centrings(&structure.lattice);
+    let fraction = |x: f64| {
+        let f = x - x.floor();
+        if f > 1.0 - 1.0e-9 {
+            0.0
+        } else {
+            f
+        }
+    };
+    let turned = |rotation: &[[i32; 3]; 3], shift: &[f64; 3], p: &[f64; 3]| -> [f64; 3] {
+        [0, 1, 2].map(|i| (0..3).map(|j| f64::from(rotation[i][j]) * p[j]).sum::<f64>() + shift[i])
+    };
+    // the atom at a point, through whole and centring translations
+    let at = |point: &[f64; 3]| -> Option<usize> {
+        structure.sites.iter().position(|site| {
+            site.positions.iter().any(|q| {
+                centrings.iter().any(|c| {
+                    (0..3).all(|i| {
+                        let d = point[i] + c[i] - q[i];
+                        (d - d.round()).abs() < 1.0e-5
+                    })
+                })
+            })
+        })
+    };
+    // the rotations of the lattice, the identity first
+    let mut rotations: Vec<[[i32; 3]; 3]> = vec![[[1, 0, 0], [0, 1, 0], [0, 0, 1]]];
+    for code in 0..19_683 {
+        let mut rotation = [[0; 3]; 3];
+        let mut rest = code;
+        for row in &mut rotation {
+            for x in row {
+                *x = rest % 3 - 1;
+                rest /= 3;
+            }
+        }
+        if rotation == rotations[0] {
+            continue;
+        }
+        let real = rotation.map(|row| row.map(f64::from));
+        let cartesian = product(&product(&to_cartesian, &real), &from_cartesian);
+        let orthogonal = (0..3).all(|i| {
+            (0..3).all(|j| {
+                let dot: f64 = (0..3).map(|k| cartesian[k][i] * cartesian[k][j]).sum();
+                (dot - if i == j { 1.0 } else { 0.0 }).abs() < 1.0e-6
+            })
+        });
+        if orthogonal {
+            rotations.push(rotation);
+        }
+    }
+    let start = structure.sites[anchor].positions[0];
+    let mut tried = 0;
+    let mut last: Option<Error> = None;
+    for rotation in &rotations {
+        let image = turned(rotation, &[0.0; 3], &start);
+        let mut shifts: Vec<[f64; 3]> = Vec::new();
+        for other in (0..atoms).filter(|&b| opposite(anchor, b)) {
+            for q in &structure.sites[other].positions {
+                for c in &centrings {
+                    let shift = [0, 1, 2].map(|i| fraction(q[i] + c[i] - image[i]));
+                    if !shifts.iter().any(|s| (0..3).all(|i| (s[i] - shift[i]).abs() < 1.0e-9)) {
+                        shifts.push(shift);
+                    }
+                }
+            }
+        }
+        // small translations first, so that the answer does not depend on the order of the atoms
+        shifts.sort_by(|a, b| {
+            let size = |s: &[f64; 3]| s.iter().sum::<f64>();
+            size(a)
+                .total_cmp(&size(b))
+                .then(a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+        });
+        for shift in shifts {
+            let fits = structure.sites.iter().enumerate().all(|(atom, site)| {
+                site.positions
+                    .iter()
+                    .all(|p| at(&turned(rotation, &shift, p)).is_some_and(|other| opposite(atom, other)))
+            });
+            if !fits {
+                continue;
+            }
+            tried += 1;
+            let operation = Operation {
+                rotation: *rotation,
+                translation: shift,
+            };
+            match rules(structure, harmonics, &operation) {
+                Ok(text) => return Ok((operation, text)),
+                Err(e) => last = Some(e),
+            }
+        }
+    }
+    Err(Error::Invalid(match last {
+        None => "no operation of the lattice turns every atom into an atom with the opposite moment: spin down is \
+                 not an image of spin up in this structure, and both spins have to be calculated"
+            .into(),
+        Some(e) => format!(
+            "{tried} operations turn every atom into an atom with the opposite moment, but none gives rules for \
+             the lattice harmonics; the last one: {e}"
+        ),
+    }))
+}
+
 /// One harmonic, the harmonic it is taken from, and the factor.
 type Change = ((i32, i32), (i32, i32), f64);
 type Changes = Vec<Change>;

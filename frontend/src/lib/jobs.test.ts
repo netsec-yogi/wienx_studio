@@ -92,6 +92,9 @@ describe("durations and settings", () => {
     expect(spinOperationError("0.5,0.5,0.5", "ud", "")).toBeNull();
     expect(spinOperationError(" -.5 , 0, 0.25", "udn", "")).toBeNull();
     expect(spinOperationError("0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5", "udnn", "")).toBeNull();
+    expect(spinOperationError(" auto ", "ud", "")).toBeNull();
+    expect(spinOperationError("auto", "uu", "")).toMatch(/atoms up and down/);
+    expect(spinOperationError("automatic", "ud", "")).toMatch(/the word auto/);
     expect(spinOperationError("0.5,0.5", "ud", "")).toMatch(/translation such as/);
     expect(spinOperationError("0 -1 0 0.5; 1 0 0 0.5", "ud", "")).toMatch(/three rows/);
     expect(spinOperationError("0 -2 0 0.5; 1 0 0 0.5; 0 0 1 0.5", "ud", "")).toMatch(/three rows/);

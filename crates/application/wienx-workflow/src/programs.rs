@@ -654,7 +654,13 @@ pub fn afminput(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let shift: Option<String> = flags.value("-shift")?;
     let given: Option<String> = flags.value("-op")?;
+    let search = flags.switch("-find");
     flags.finish()?;
+    if search && (shift.is_some() || given.is_some()) {
+        return Err(Error::Invalid(
+            "-find looks for the operation: do not give -shift or -op with it".into(),
+        ));
+    }
     let numbers = |text: &str, count: usize, what: &str| -> Result<Vec<f64>> {
         let values: Vec<f64> = text
             .split([' ', ',', ';', '\n', '\t'])
@@ -673,7 +679,24 @@ pub fn afminput(case: &str, options: &[&str]) -> Result<bool> {
     };
     let s = load(&format!("{case}.struct"))?;
     let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
-    let between = if let Some(text) = given {
+    let harmonics = in_file(
+        case,
+        "clmup",
+        spin_rules::harmonics(&read(case, "clmup")?, s.sites.len()),
+    )?;
+    let mut found = None;
+    let between = if search || (given.is_none() && shift.is_none() && !filled("struct_supergroup")) {
+        let up = in_file(case, "clmup", spin_rules::spherical(&read(case, "clmup")?, &s))?;
+        let dn = in_file(case, "clmdn", spin_rules::spherical(&read(case, "clmdn")?, &s))?;
+        let (operation, text) = spin_rules::find(&s, &harmonics, &up, &dn)?;
+        println!("the operation between the spins, found from the structure and the two densities:");
+        for i in 0..3 {
+            let r = operation.rotation[i];
+            println!("{:3}{:3}{:3}{:10.5}", r[0], r[1], r[2], operation.translation[i]);
+        }
+        found = Some(text);
+        operation
+    } else if let Some(text) = given {
         if shift.is_some() {
             return Err(Error::Invalid("give either -op or -shift".into()));
         }
@@ -725,18 +748,14 @@ pub fn afminput(case: &str, options: &[&str]) -> Result<bool> {
         let v = numbers(&text, 3, "-shift")?;
         Operation::shift([v[0], v[1], v[2]])
     } else {
-        return Err(Error::Invalid(format!(
-            "the operation that turns spin up into spin down is needed: -shift X,Y,Z for a translation, -op \
-             \"R R R T; R R R T; R R R T\" for a rotation with a translation, or the struct file of the \
-             structure without moments as {case}.struct_supergroup"
-        )));
+        return Err(Error::Invalid(
+            "the operation between the spins is neither given nor looked for".into(),
+        ));
     };
-    let harmonics = in_file(
-        case,
-        "clmup",
-        spin_rules::harmonics(&read(case, "clmup")?, s.sites.len()),
-    )?;
-    let text = spin_rules::rules(&s, &harmonics, &between)?;
+    let text = match found {
+        Some(text) => text,
+        None => spin_rules::rules(&s, &harmonics, &between)?,
+    };
     wienx_core::files::write(format!("{case}.inclmcopy_st"), &text)?;
     println!("{case}.inclmcopy_st written");
     if filled("inclmcopy") {

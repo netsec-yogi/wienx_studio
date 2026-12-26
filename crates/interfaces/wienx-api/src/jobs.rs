@@ -57,7 +57,8 @@ pub struct CalculationSettings {
     /// without moments (`afminput` and `runafm_lapw`; `wienx afminput`, `wienx scf -afm`): that operation, in
     /// the coordinates of the struct file the initialisation works on. A translation `X,Y,Z` in fractions of
     /// the lattice constants (`0.5,0.5,0.5`), or three rows of a rotation in whole numbers and a translation,
-    /// `R R R T; R R R T; R R R T`. Only with `spin_polarized` and `moments` that name atoms up and down, and
+    /// `R R R T; R R R T; R R R T`, or the word `auto`: the engine then looks for the operation itself, from
+    /// the structure and the starting densities of the two spins. Only with `spin_polarized` and `moments` that name atoms up and down, and
     /// not with `fixed_moment`. The programs then run for spin up only.
     #[serde(default)]
     pub spin_operation: Option<String>,
@@ -304,6 +305,9 @@ pub fn spin_operation(settings: Option<&CalculationSettings>) -> Result<Option<S
         return Err(
             "an operation between the spins needs starting moments with atoms up and down (moments, such as ud)".into(),
         );
+    }
+    if text.trim() == "auto" {
+        return Ok(Some("auto".into()));
     }
     let shown: String = text.chars().take(60).collect();
     let number = |word: &str, whole: bool| -> Option<String> {
@@ -556,6 +560,11 @@ mod tests {
             spin_operation(Some(&s)).unwrap().as_deref(),
             Some("0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5")
         );
+        assert_eq!(
+            spin_operation(Some(&afm(" auto ", json!({})))).unwrap().as_deref(),
+            Some("auto")
+        );
+        assert!(spin_operation(Some(&afm("automatic", json!({})))).is_err());
         assert_eq!(spin_operation(None).unwrap(), None);
         assert_eq!(
             spin_operation(Some(&settings(json!({ "spin_polarized": true })))).unwrap(),
