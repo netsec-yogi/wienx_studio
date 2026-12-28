@@ -221,6 +221,12 @@ impl Hubbard {
         Ok((atoms, told.into_iter().map(|t| t.1).collect()))
     }
 
+    /// True if a shell is named by the number of an inequivalent atom and not by an element: such a number
+    /// means nothing in another cell (a displaced supercell of a phonon calculation).
+    pub(crate) fn by_number(&self) -> bool {
+        self.wishes.iter().any(|w| matches!(w.atom, Atom::Number(_)))
+    }
+
     /// Writes `case.inorb`, `case.indm` and `case.indmc` for the struct file as it is now, and returns the
     /// event of the record. A calculation that is not spin-polarized is refused: the orbital potential is
     /// made for one spin.

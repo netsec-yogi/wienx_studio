@@ -171,8 +171,11 @@ pub fn phonon_options(settings: Option<&CalculationSettings>) -> Result<Option<V
             "an optimization of positions (optimize first, then calculate the phonons of the result)",
         ),
         (
-            s.hubbard.is_some(),
-            "Hubbard U (the shells of the orbital potential are not carried to the displaced supercells yet)",
+            s.hubbard
+                .as_ref()
+                .is_some_and(|h| h.shells.iter().any(|shell| shell.atom.is_some())),
+            "a shell of Hubbard U named by the number of an atom (the inequivalent atoms of a displaced supercell \
+             are not those of the cell: name the element)",
         ),
         (
             s.spin_operation.is_some() || s.fixed_moment.is_some(),
@@ -1127,6 +1130,11 @@ mod tests {
             (
                 json!({ "spin_polarized": true, "moments": "ud", "phonons": { "supercell": [2, 2, 2] } }),
                 "starting moments",
+            ),
+            (
+                json!({ "spin_polarized": true, "phonons": { "supercell": [2, 2, 2] },
+                    "hubbard": { "shells": [{ "atom": 1, "shell": "d", "u_ev": 8.0 }] } }),
+                "name the element",
             ),
         ] {
             let message = of(body.clone()).unwrap_err();

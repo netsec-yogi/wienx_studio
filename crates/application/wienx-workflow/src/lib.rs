@@ -461,8 +461,9 @@ const USAGE: &str = "usage:
                                     -orb, bands and dos with the orbital potential. Forces (-fc) and
                                     -positions contain the term of the orbital potential, unless the
                                     shell has a local orbital in CASE.in1 (refused: not validated).
-                                    Needs -init -sp; not with -phonons, -afm or -fsm. No value of U is
-                                    assumed
+                                    With -phonons the shells are named by element and written for every
+                                    displaced supercell (CASE_displacement_NNN.inorb, .indm). Needs
+                                    -init -sp; not with -afm or -fsm. No value of U is assumed
                                     -phonons: phonons by finite displacements with Phonopy (not part of
                                     WienX, see wienx phonopy): a supercell of N1 x N2 x N3 cells of
                                     CASE.struct (the cell its positions refer to; for lattice R the
@@ -479,8 +480,8 @@ const USAGE: &str = "usage:
                                     CASE_displacement_NNN.struct/.scf; -continue skips displacements
                                     that had finished. Infrared and Raman activity are those allowed by
                                     symmetry: no intensities, no Born charges, no LO-TO splitting.
-                                    Not with -volumes, -positions, -hubbard, -afm, -fsm, -moments,
-                                    -bands, -dos or -post
+                                    Not with -volumes, -positions, -afm, -fsm, -moments, -bands, -dos
+                                    or -post; with -hubbard only for shells named by element
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
                                     initialisation: the Fourier mesh of lapw0, the matrix size and the
                                     eigenvectors of lapw1 (an estimate; see validation/validate_memory.py).

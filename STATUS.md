@@ -1004,8 +1004,7 @@ without symmetry, 7 in which the original fails.
     polar cell and in wurtzite GaN) WIEN2k itself stopped in the second iteration with ghost bands (QTL-B),
     and WienX at the same place, so there is nothing to compare with.
     Gates (2026-12-28): 459 Rust tests, 94 frontend tests, 24 end-to-end steps, all passed.
-  - *Limits.* d and f shells only (for p the original reads a number it never set). Not with phonons (the
-    shells are not carried to the displaced supercells yet), spin-orbit coupling, a fixed spin moment, an operation between the spins, or
+  - *Limits.* d and f shells only (for p the original reads a number it never set). Not with spin-orbit coupling, a fixed spin moment, an operation between the spins, or
     without spin polarization. A high-derivative local orbital on the shell with U is refused (as the
     original), so precision 2 and 3 of the initialisation end with that message for such atoms. Not compared
     with the original: a shell with a local orbital of the second kind (LO), where WienX follows the
@@ -1054,9 +1053,25 @@ without symmetry, 7 in which the original fails.
     settings of the API, 4 tests of dialog and page, 4 of the helpers.
   - *Gates* (2026-12-28): 458 Rust tests, 94 frontend tests, 24 end-to-end steps (one of them this
     calculation of silicon through the dialog with the real engine and Phonopy), all passed.
+  - *Phonons with Hubbard U* (2026-12-28; D-065). `-phonons` with `-hubbard`: after the initialisation of
+    every displaced supercell the shells of the elements named are written for its inequivalent atoms
+    (`case.inorb`, `case.indm`, kept as `case_displacement_NNN.inorb/.indm`; an event `hubbard` with the
+    number of the displacement), density matrices and orbital potentials of the cell before are removed, and
+    the cycle runs with `-orb -fc`. Shells named by the number of an atom are refused with phonons (engine,
+    API, dialog): the inequivalent atoms of a displaced supercell are other ones. Evidence
+    (`compare_phonons.py nio`): ferromagnetic rocksalt NiO, a = 7.90 bohr, U = 0.50 Ry and J = 0.07 Ry on Ni d
+    (FLL), conventional cell as supercell (8 atoms, 2 displacements, 3 inequivalent Ni atoms in the first
+    displaced cell, all with the potential); `init_lapw -b -sp` and `runsp_lapw -orb -ec 0.00001 -fc 0.1` of
+    WIEN2k 24.1 on the first displaced struct file with the same `case.inorb`: 19 iterations in both,
+    energies within 2e-8 Ry, forces of the 6 inequivalent atoms within 2.4e-6 mRy/bohr (largest 4.35).
+    Zone centre: acoustic modes within 9e-5 THz, the optical mode T1u at 11.29 THz, infrared-allowed; no
+    imaginary modes. This number is for the ferromagnetic state without LO-TO splitting and was not compared
+    with a measurement. Only the forces are checked against the original; with a supercell of one
+    conventional cell the dispersion away from the zone centre is not converged.
+    Gates (2026-12-28): 459 Rust tests, 94 frontend tests, 24 end-to-end steps, all passed.
   - *Limits.* No Born effective charges: in a polar crystal the splitting of longitudinal and transverse
     optical modes at the zone centre is missing. No infrared or Raman intensities and no spectra; "allowed" is
-    a selection rule. Harmonic approximation at one volume: no thermal expansion. Not with Hubbard U, an
+    a selection rule. Harmonic approximation at one volume: no thermal expansion. Not with an
     operation between the spins, a fixed spin moment or starting moments atom by atom; ferromagnetic
     spin-polarized calculations run but were not compared. Supercells are multiples of the cell of the struct
     file along its three vectors, at most 6 each, and equal ones for a rhombohedral lattice; displaced cells run one after the other, each from superposed

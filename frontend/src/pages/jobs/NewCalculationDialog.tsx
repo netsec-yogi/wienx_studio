@@ -265,8 +265,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       ? null
       : phonopy?.available === false
         ? "Phonopy was not found on this machine, so a phonon calculation cannot run."
-        : hubbard === "yes"
-          ? "Phonons are not available with Hubbard U: the shells of the orbital potential are not carried to the displaced supercells yet."
+        : hubbard === "yes" && shells.some((shell) => /^\d+$/.test(shell.atom.trim()))
+          ? "With phonons the shells of Hubbard U are named by element, not by the number of an atom: the inequivalent atoms of a displaced supercell are not those of the cell."
           : spin === "yes" && (spinOperation.trim() !== "" || fixedMoment.trim() !== "" || moments.trim() !== "")
             ? "Phonons are not available yet with starting moments atom by atom, a fixed spin moment or an operation between the spins."
             : bands === "yes" || dos === "yes"

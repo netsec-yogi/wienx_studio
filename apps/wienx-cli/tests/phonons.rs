@@ -95,7 +95,7 @@ fn phonons_are_refused_with_what_they_do_not_go_with() {
     for (extra, word) in [
         (vec!["-volumes", "-3,-1,1,3"], "-volumes"),
         (vec!["-positions", "bfgs"], "-positions"),
-        (vec!["-hubbard", "Si:d:1", "-init", "-sp"], "-hubbard"),
+        (vec!["-hubbard", "1:d:1", "-init", "-sp"], "number of an atom"),
         (vec!["-bands"], "-bands"),
     ] {
         let mut args = vec!["calculate", "case", "-phonons", "1,1,1"];

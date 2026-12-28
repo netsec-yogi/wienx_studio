@@ -407,7 +407,9 @@ afterwards use the orbital potential). The engine resolves the shells after the 
 An element that is not in the structure, a d shell below Sc or an f shell below La end the job with that
 message. The iterations are those of `runsp_lapw -orb`: the first has no orbital potential yet.
 `hubbard` goes with `position_optimization` and with a force limit (the forces contain the term of the orbital
-potential); it is refused with `phonons`, `spin_operation` and `fixed_moment`. A shell with U that has a local
+potential), and with `phonons` when every shell is named by `element` (a shell named by `atom` is refused
+there: the atoms of a displaced supercell are other ones; the engine then records an event `hubbard` with
+`displacement` for every displaced cell). It is refused with `spin_operation` and `fixed_moment`. A shell with U that has a local
 orbital of the second kind in `case.in1` ends a job with forces with a message (not validated).
 
 ### Phonons

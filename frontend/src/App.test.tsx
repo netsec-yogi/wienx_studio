@@ -770,11 +770,22 @@ describe("calculations", () => {
     expect(dialog.getByText(/A phonon calculation ends in a displaced supercell/)).toBeTruthy();
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
     fireEvent.change(dialog.getByLabelText("Band structure"), { target: { value: "no" } });
+    // with Hubbard U the shells are named by element: an atom number means nothing in a displaced supercell
+    fireEvent.change(dialog.getByLabelText("Magnetism"), { target: { value: "yes" } });
+    fireEvent.change(dialog.getByLabelText("Hubbard U (LDA+U)"), { target: { value: "yes" } });
+    fireEvent.change(dialog.getByLabelText("Atom 1"), { target: { value: "1" } });
+    fireEvent.change(dialog.getByLabelText("U 1 (eV)"), { target: { value: "6" } });
+    expect(dialog.getByText(/With phonons the shells of Hubbard U are named by element/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Atom 1"), { target: { value: "Ni" } });
+    expect(dialog.queryByText(/With phonons the shells of Hubbard U/)).toBeNull();
     fireEvent.change(dialog.getByLabelText("Qz"), { target: { value: "8" } });
     fireEvent.change(dialog.getByLabelText("Highest temperature (K)"), { target: { value: "600" } });
     fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings.hubbard).toEqual({ double_counting: "fll", shells: [{ element: "Ni", shell: "d", u_ev: 6, j_ev: 0 }] });
     expect(sent.settings.phonons).toEqual({ supercell: [3, 2, 1], displacement_angstrom: 0.01, q_mesh: [16, 16, 8], max_temperature: 600 });
   });
 

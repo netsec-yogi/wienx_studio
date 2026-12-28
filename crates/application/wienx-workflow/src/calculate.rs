@@ -307,8 +307,9 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 "-positions (optimize the positions first, then calculate the phonons of the result)",
             ),
             (
-                hubbard.is_some(),
-                "-hubbard (the shells of the orbital potential are not carried to the displaced supercells yet)",
+                hubbard.as_ref().is_some_and(Hubbard::by_number),
+                "a shell of -hubbard named by the number of an atom (the inequivalent atoms of a displaced \
+                 supercell are not those of the cell: name the element, such as Ni:d:8.0)",
             ),
             (
                 between.is_some() || for_scf.contains(&"-afm"),
@@ -547,12 +548,21 @@ fn stages(
     }
     // the inputs of the orbital potential, for the atoms as the initialisation left them; written again when
     // a calculation goes on, so that it goes on with the settings it is given
+    if let Some((settings, earlier_record)) = phonons {
+        // with phonons the inputs of the orbital potential are written for every displaced supercell
+        let before = earlier.map_or(0, |e| e.iterations);
+        return displaced_cells(
+            case,
+            settings,
+            (for_init, hubbard),
+            for_scf,
+            before,
+            earlier_record,
+            record,
+        );
+    }
     if let Some(hubbard) = hubbard {
         record.add(hubbard.prepare(case)?);
-    }
-    if let Some((settings, earlier_record)) = phonons {
-        let before = earlier.map_or(0, |e| e.iterations);
-        return displaced_cells(case, settings, for_init, for_scf, before, earlier_record, record);
     }
     // a path that cannot be made is refused now and not after the cycle
     if let Some(options) = for_bands {
@@ -911,7 +921,7 @@ fn relax(
 fn displaced_cells(
     case: &str,
     settings: &Phonons,
-    for_init: &[&str],
+    (for_init, hubbard): (&[&str], Option<&Hubbard>),
     for_scf: &[&str],
     before: u32,
     earlier: &str,
@@ -984,6 +994,16 @@ fn displaced_cells(
             "inst",
             "struct_nn",
             "struct_st",
+            // and its density matrices and orbital potentials: the inequivalent atoms are other ones
+            "dmatup",
+            "dmatdn",
+            "dmatup_old",
+            "dmatdn_old",
+            "vorbup",
+            "vorbdn",
+            "inorb",
+            "indm",
+            "indmc",
         ] {
             let _ = std::fs::remove_file(format!("{case}.{ending}"));
         }
@@ -991,6 +1011,15 @@ fn displaced_cells(
             return Err(Error::Invalid(format!(
                 "displacement {number}: the initialisation of the supercell did not finish"
             )));
+        }
+        if let Some(hubbard) = hubbard {
+            // the shells of the elements named, on the inequivalent atoms of this cell; kept beside its struct file
+            let mut told = hubbard.prepare(case)?;
+            told["displacement"] = json!(number);
+            record.add(told);
+            for ending in ["inorb", "indm"] {
+                wienx_core::files::copy(format!("{case}.{ending}"), format!("{name}.{ending}"))?;
+            }
         }
         if !estimated {
             // what the cycles will hold, for the memory check of the job manager
