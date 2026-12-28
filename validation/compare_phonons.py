@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phonons: what WienX hands to Phonopy, checked in three ways that do not use the code under test.
 
-usage: compare_phonons.py WORKDIR [si] [mg] [gete]
+usage: compare_phonons.py WORKDIR [si] [mg] [gete] [nio]
 
 Phonopy must be installed; its Python is named by WIENX_PHONOPY_PYTHON (the commands phonopy-init and
 phonopy-load of the same installation are used for the part `si`).
@@ -18,6 +18,10 @@ mg    hcp magnesium, lattice H, supercell 2,2,1 (8 atoms): the forces on all ato
       own, where no symmetry is used; the conversion of axes and units is written again here.
 gete  rhombohedral GeTe (lattice R, two different atoms, no inversion), supercell 2,2,2 of the rhombohedral
       cell (16 atoms): as mg.
+nio   ferromagnetic NiO (rocksalt, lattice F) with Hubbard U on the d shell of Ni, the conventional cell as
+      supercell (8 atoms, two displacements): `wienx calculate -phonons 1,1,1 -hubbard Ni:d:...`, and WIEN2k 24.1
+      (`init_lapw -b -sp`, `runsp_lapw -orb -fc`) on the first displaced struct file with the case.inorb and
+      case.indm that WienX wrote for that cell. Not part of the default run.
 """
 import json, math, os, pathlib, re, shutil, subprocess, sys
 
@@ -212,6 +216,54 @@ def ungrouped(name, text, cells, mesh, tolerance, without_symmetry=True, polar_a
            f"within {worst:.1e} eV/angstrom (largest force {largest:.3f})")
 
 
+def nio():
+    d = work / "nio" / "case"
+    text = ds.struct("nio", "F", (7.90, 7.90, 7.90, 90, 90, 90), [("Ni", 28, 2.1, 5e-5, [(0, 0, 0)]), ("O", 8, 1.8, 1e-4, [(.5, .5, .5)])])
+    phonons(d, "1,1,1", "-hubbard", "Ni:d:6.802846561497:0.95239851860958", "-init", "-sp", "-numk", "200", "-red", "3",
+            "-scf", "-ec", "0.00001", "-fc", "0.1")(text)
+    result = json.loads((d / "case.phonons.json").read_text())
+    done = events(d, "displacement", "finished")
+    told = events(d, "hubbard")
+    acoustic = max(abs(f) for f in result["gamma"]["frequencies"][:3])
+    sets = [(s["label"], s["infrared"], s["raman"]) for s in result["gamma"]["sets"]]
+    report(len(done) == 2 and bool(told) and acoustic < 0.05 * result["highest"],
+           f"nio: {len(done)} displacements with U on {[(x['name'], x['shell']) for x in told[0]['shells']] if told else '-'}; modes at the zone centre {sets}, "
+           f"frequencies {result['lowest']:.3f} to {result['highest']:.3f} THz (no LO-TO splitting: no Born charges), acoustic within {acoustic:.1e} THz"
+           + (", imaginary modes" if result["imaginary"] else ""))
+    inorb = (d / "case_displacement_001.inorb").read_text()
+    struct = (d / "case_displacement_001.struct").read_text()
+    nickel = [n for n, name in enumerate(re.findall(r"^(\S+)\s+NPT=", struct, re.M), 1) if name.startswith("Ni")]
+    named = [int(l.split()[0]) for l in inorb.splitlines()[2:2 + int(inorb.splitlines()[0].split()[1])]]
+    report(named == nickel, f"nio: the orbital potential of the first displaced cell is on its inequivalent atoms {named}, the Ni atoms of that cell {nickel}")
+    o = work / "nio" / "original" / "case"
+    shutil.rmtree(o.parent, ignore_errors=True); o.mkdir(parents=True)
+    shutil.copy2(d / "case_displacement_001.struct", o / "case.struct")
+    run(o, "init_lapw", "-b", "-sp", "-numk", "50", original=True)
+    c, again = (["-c"] if (o / "case.in1c").exists() else []), 0
+    for spin, out in (([], "case.outputd"), (["-up"], "case.outputdup"), (["-dn"], "case.outputddn")):
+        while "Normalization of interstitial" not in (o / out).read_text() and again < 30:
+            run(o, "x", "dstart", *c, *spin, original=True); again += 1
+    if again:
+        print(f"note    nio: dstart of WIEN2k was run {again} more time(s) until it normalised the interstitial density (uninitialised tau_mode)", flush=True)
+    for ending in ("inorb", "indm"):
+        shutil.copy2(d / f"case_displacement_001.{ending}", o / f"case.{ending}")
+    shutil.copy2(o / "case.indm", o / "case.indmc")
+    run(o, "runsp_lapw", "-orb", "-ec", "0.00001", "-fc", "0.1", original=True)
+    ours, theirs = (d / "case_displacement_001.scf").read_text(), (o / "case.scf").read_text()
+    energy = lambda t: [l.split("=")[1].strip() for l in t.splitlines() if l.startswith(":ENE")]
+    a, b = fgl(ours), fgl(theirs)
+    worst = max(abs(x - y) for p, q in zip(a, b) for x, y in zip(p, q)) if len(a) == len(b) and a else float("nan")
+    same = len(energy(ours)) == len(energy(theirs)) and bool(energy(ours))
+    way = max(abs(float(x) - float(y)) for x, y in zip(energy(ours), energy(theirs))) if same else float("nan")
+    last = abs(float(energy(ours)[-1]) - float(energy(theirs)[-1])) if same else float("nan")
+    report(same and last < 2.5e-8 and way < 5e-6 and worst < 1e-4,
+           f"nio: displaced cell with U against WIEN2k: {len(energy(ours))} iterations (the original {len(energy(theirs))}), energies within {way:.1e} Ry on the way "
+           f"and {last:.1e} Ry at the end ({energy(ours)[-1] if energy(ours) else '-'} Ry), forces of {len(a)} inequivalent atoms within {worst:.1e} mRy/bohr "
+           f"(largest {max((abs(x) for p in a for x in p), default=float('nan')):.3f})")
+
+
+if "nio" in parts:
+    nio()
 if "si" in parts:
     si()
 if "mg" in parts:

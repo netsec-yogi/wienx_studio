@@ -684,13 +684,6 @@ fn an_orbital_potential_starts_with_an_iteration_without_it() {
             },
             "fixed spin moment",
         ),
-        (
-            Settings {
-                force: Some("1".into()),
-                ..orbital.clone()
-            },
-            "forces",
-        ),
     ] {
         let e = run(&case, &settings, &mut Fake::new(&ENERGIES, &DISTANCES), &mut |_| ()).unwrap_err();
         assert!(e.to_string().contains(word), "{e}");

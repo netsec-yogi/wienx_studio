@@ -362,6 +362,14 @@ mRy/bohr; per inequivalent atom in its local coordinates until the mixer turns t
   while there is no density matrix); `lapw1 -orb`; `lapw2 -orb`; `lcore`; `mixer -orb`. The potential itself
   is never mixed.
 
+- **Force** (`SRC_lapw2/fomai1.f`, `fomai3.F`; active when the energy file carries the marker `-99.0` that
+  `lapw1 -orb` writes, in WienX when `lapw2 -orb` runs in mode `FOR`): for the atom with the potential and every
+  state with weight `w`, `F_i += 2 w Im Σ_{m,m'} V(m,m') [ A*_{lm} ∇_i A_{lm'} + B*_{lm} ∇_i B_{lm'} <u̇|u̇> ]`,
+  where `∇_i A` are the coefficients summed with the factor `(k+K)_i`, as in the other valence terms; with local
+  orbitals the pairs `C* ∇C` (no overlap factor, as written in the original) and the mixed pairs with `<u|u_lo>`
+  and `<u̇|u_lo>`. The term is added to the valence force before symmetrization and printed by the original as
+  "+ ORB". The part with local orbitals of the second kind has no reference run (see STATUS) and is refused.
+
 ## Phonons by finite displacements (`wienx calculate -phonons`, Phonopy)
 
 Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. What WienX computes and what Phonopy:

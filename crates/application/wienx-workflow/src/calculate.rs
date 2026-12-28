@@ -272,10 +272,6 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         }
         let unvalidated = [
             (
-                relaxation.is_some() || for_scf.contains(&"-fc"),
-                "forces and the optimization of positions",
-            ),
-            (
                 between.is_some() || for_scf.contains(&"-afm"),
                 "the cycle of an antiferromagnet (-afm)",
             ),
@@ -312,7 +308,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             ),
             (
                 hubbard.is_some(),
-                "-hubbard (there are no forces with an orbital potential yet)",
+                "-hubbard (the shells of the orbital potential are not carried to the displaced supercells yet)",
             ),
             (
                 between.is_some() || for_scf.contains(&"-afm"),

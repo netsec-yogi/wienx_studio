@@ -9,6 +9,7 @@ use super::input::Input;
 use super::lattice::Geometry;
 use super::matching::{coefficients, window, Bessel};
 use super::vector::{Reader, Source};
+use crate::lapw::orbital::Potential;
 use wienx_core::{Error, Result};
 use wienx_crystal::Structure;
 use wienx_potential::System;
@@ -71,6 +72,7 @@ pub fn spheres(
     spin_orbit: Option<&SpinOrbit<'_>>,
     terms: Option<&[Vec<Term>]>,
     shells: Option<&[Vec<usize>]>,
+    orbital: Option<&Potential>,
 ) -> Result<Spheres> {
     let coordinates = input.coordinates.trim();
     if coordinates == "OCTAH" || coordinates == "TRIGO" {
@@ -165,6 +167,21 @@ pub fn spheres(
             let terms = terms.filter(|_| allowed[jatom][0]).map(|t| &t[jatom][..]);
             let atom = &system.atoms[jatom];
             let sphere = &functions[jatom];
+            let of_potential: Vec<&crate::lapw::orbital::Shell> =
+                orbital.map_or(Vec::new(), |p| p.shells.iter().filter(|s| s.atom == jatom).collect());
+            if let Some(shell) = of_potential
+                .iter()
+                .find(|s| terms.is_some() && sphere.local[s.l].iter().any(|lo| lo.own))
+            {
+                // the terms of the local orbitals are written as in the original, but no case was found in which
+                // the original itself gets through a cycle with them (ghost bands in the three that were tried)
+                return Err(Error::Invalid(format!(
+                    "the force with an orbital potential is not validated for a shell with a local orbital (atom \
+                     {}, l = {}): take the local orbital out of case.in1 or leave the forces out",
+                    jatom + 1,
+                    shell.l
+                )));
+            }
             let orbitals: usize = sphere.orbitals.iter().sum();
             let waves =
                 point.indices.len().checked_sub(orbitals).ok_or_else(|| {
@@ -194,6 +211,7 @@ pub fn spheres(
                         &weights[bands.clone()],
                         &point.energies[bands.clone()],
                         terms,
+                        &of_potential,
                     )?;
                 }
                 accumulator.add(mu, &c, &weights[bands.clone()]);

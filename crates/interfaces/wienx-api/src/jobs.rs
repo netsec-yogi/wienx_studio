@@ -172,7 +172,7 @@ pub fn phonon_options(settings: Option<&CalculationSettings>) -> Result<Option<V
         ),
         (
             s.hubbard.is_some(),
-            "Hubbard U (there are no forces with an orbital potential yet)",
+            "Hubbard U (the shells of the orbital potential are not carried to the displaced supercells yet)",
         ),
         (
             s.spin_operation.is_some() || s.fixed_moment.is_some(),
@@ -260,8 +260,7 @@ pub struct HubbardShell {
 ///
 /// # Errors
 /// A message for the first value that cannot be, or if the calculation is one the orbital potential is not
-/// available for (not spin-polarized, an operation between the spins, a fixed spin moment, an optimization of
-/// positions).
+/// available for (not spin-polarized, an operation between the spins, a fixed spin moment).
 pub fn hubbard_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
     let Some((s, h)) = settings.and_then(|s| s.hubbard.as_ref().map(|h| (s, h))) else {
         return Ok(None);
@@ -269,10 +268,10 @@ pub fn hubbard_options(settings: Option<&CalculationSettings>) -> Result<Option<
     if !s.spin_polarized {
         return Err("Hubbard U needs a spin-polarized calculation: the orbital potential is made for each spin".into());
     }
-    if s.spin_operation.is_some() || s.fixed_moment.is_some() || s.position_optimization.is_some() {
+    if s.spin_operation.is_some() || s.fixed_moment.is_some() {
         return Err(
-            "Hubbard U does not go with an operation between the spins, a fixed spin moment or an optimization of \
-             the atomic positions yet: those parts of the orbital potential are not migrated"
+            "Hubbard U does not go with an operation between the spins or a fixed spin moment yet: those parts of \
+             the orbital potential are not migrated"
                 .into(),
         );
     }
@@ -1160,8 +1159,8 @@ mod tests {
                 "fixed spin moment",
             ),
             (
-                json!({ "spin_polarized": true, "position_optimization": {}, "hubbard": { "shells": [shell] } }),
-                "positions",
+                json!({ "spin_polarized": true, "spin_operation": "auto", "hubbard": { "shells": [shell] } }),
+                "between the spins",
             ),
             (
                 json!({ "spin_polarized": true, "hubbard": { "shells": [] } }),

@@ -126,7 +126,8 @@ is held by its range of z (`-fixz`), because the numbers of the atoms change wit
 Done on 2026-12-28 (DECISIONS D-062, STATUS "Hubbard U (LDA+U)"). Differences from the plan: the density
 matrices come from `lapw2 -orb`, as in `runsp_lapw -orb` without spin-orbit coupling, so `lapwdm` was not
 needed and is not migrated (it is for U with spin-orbit coupling); a shell is named by an element or by an
-inequivalent atom; d and f shells only. Open: U with forces, spin-orbit coupling, a fixed spin moment, an
+inequivalent atom; d and f shells only. Forces and position optimization with U followed (D-064). Open: U
+with phonons, spin-orbit coupling, a fixed spin moment, an
 operation between the spins.
 
 ### Stage F — phonons

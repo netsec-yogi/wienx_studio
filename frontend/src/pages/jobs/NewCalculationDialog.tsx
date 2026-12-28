@@ -266,7 +266,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       : phonopy?.available === false
         ? "Phonopy was not found on this machine, so a phonon calculation cannot run."
         : hubbard === "yes"
-          ? "Phonons are not available with Hubbard U: there are no forces with an orbital potential yet."
+          ? "Phonons are not available with Hubbard U: the shells of the orbital potential are not carried to the displaced supercells yet."
           : spin === "yes" && (spinOperation.trim() !== "" || fixedMoment.trim() !== "" || moments.trim() !== "")
             ? "Phonons are not available yet with starting moments atom by atom, a fixed spin moment or an operation between the spins."
             : bands === "yes" || dos === "yes"
@@ -277,8 +277,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         ? null
         : spin !== "yes"
           ? "Hubbard U needs a spin-polarized calculation: choose it under Magnetism."
-          : fixedMoment.trim() !== "" || spinOperation.trim() !== "" || relaxing
-            ? "Hubbard U is not available yet with a fixed spin moment, an operation between the spins or an optimization of the positions: those parts of the orbital potential are not migrated."
+          : fixedMoment.trim() !== "" || spinOperation.trim() !== ""
+            ? "Hubbard U is not available yet with a fixed spin moment or an operation between the spins: those parts of the orbital potential are not migrated."
             : hubbardError(shells),
     file: source === "file" && file === null ? "Choose the struct file of the structure." : null,
     structure:

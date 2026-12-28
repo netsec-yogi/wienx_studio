@@ -517,9 +517,6 @@ pub fn run(
         if settings.fixed_moment.is_some() {
             return refuse("is not available together with a fixed spin moment yet");
         }
-        if settings.force.is_some() {
-            return refuse("is not available together with forces yet");
-        }
         for ending in ["inorb", if complex { "indmc" } else { "indm" }] {
             if !present(&format!("{case}.{ending}")) {
                 return Err(Error::Invalid(format!(

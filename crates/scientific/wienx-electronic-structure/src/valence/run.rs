@@ -47,6 +47,11 @@ pub struct Files<'a> {
     /// For `lapw2 -orb` of a spin-polarized calculation: `case.indm` (or `case.indmc`), which names the shells
     /// whose density matrix is written.
     pub density_matrix: Option<&'a str>,
+    /// For the force with an orbital potential: `case.vorbup` or `case.vorbdn`, the potential that `lapw1 -orb`
+    /// had in its Hamiltonian. Its term is added to the valence force (`forb` of `FOMAI1`). Give it only when
+    /// the eigenvectors were made with it: the original looks for the mark that `lapw1 -orb` leaves in
+    /// `case.energy`.
+    pub orbital: Option<&'a str>,
 }
 
 /// What `lapw2` writes.
@@ -135,6 +140,7 @@ pub fn partial_charges(
         files.spin_orbit.as_ref(),
         None,
         None,
+        None,
     )?;
     // the smallest and the largest matrix of the k-points, of both spins as the Fermi part reads both
     let sizes = |text: &str| -> Vec<usize> {
@@ -185,11 +191,6 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
             "case.in2: forces (mode FOR) are not available with spin-orbit coupling".into(),
         ));
     }
-    if force && files.density_matrix.is_some() {
-        return Err(Error::Invalid(
-            "case.in2: forces (mode FOR) are not available with an orbital potential (lapw2 -orb)".into(),
-        ));
-    }
     if !input.selection.trim().is_empty() {
         return Err(Error::Invalid(format!(
             "case.in2: the selection {} is not available",
@@ -220,6 +221,10 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         Some(indm) => Some(density_matrix::shells(indm, atoms)?),
         None => None,
     };
+    let orbital = match files.orbital.filter(|_| force) {
+        Some(text) => lapw::orbital::Potential::read(text, atoms)?,
+        None => None,
+    };
     // the force of the valence states needs both files, as the original has it
     let (terms, potential) = match files
         .forces
@@ -247,6 +252,7 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         files.spin_orbit.as_ref(),
         terms.as_deref(),
         shells.as_deref(),
+        orbital.as_ref(),
     )?;
     // the density matrices: symmetrized, for case.scf2 and for the file of their own
     let mut matrix_lines = vec![String::new(); atoms];

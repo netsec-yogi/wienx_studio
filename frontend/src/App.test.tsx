@@ -726,10 +726,14 @@ describe("calculations", () => {
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
     fireEvent.change(dialog.getByLabelText("Fixed spin moment (μB)"), { target: { value: "" } });
     fireEvent.change(dialog.getByLabelText("Double counting"), { target: { value: "amf" } });
+    // the positions can be optimized with it: the forces contain the term of the orbital potential
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "positions" } });
+    expect(dialog.queryByText(/Hubbard U is not available yet/)).toBeNull();
     fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
     expect(sent.settings.spin_polarized).toBe(true);
+    expect(sent.settings.position_optimization).toBeTruthy();
     expect(sent.settings.hubbard).toEqual({
       double_counting: "amf",
       shells: [

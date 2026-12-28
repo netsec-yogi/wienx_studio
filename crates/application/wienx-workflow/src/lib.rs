@@ -258,7 +258,9 @@ const USAGE: &str = "usage:
                                     FOR in CASE.in2 instead of TOT: also the valence part of the forces on
                                     the atoms, lines :FVA and :FSU of CASE.scf2 (mRy/bohr, in the local
                                     coordinates of the atoms); reads also CASE.vns and CASE.nsh, the
-                                    matrix elements that lapw1 leaves; not with -so
+                                    matrix elements that lapw1 leaves; with -orb also CASE.vorbup (or dn),
+                                    the orbital potential that lapw1 -orb had: its term is part of the
+                                    force (refused for a shell with a local orbital); not with -so
                                     not available: GAUSS, ROOT, ALL; EFG, CASE.output2, ISPLIT 15, 88 and 99
   wienx mixer CASE [-orb]           the density for the next iteration and the total energy, by straight
                                     mixing (PRATT in CASE.inm) or the multisecant scheme MSR1 with the
@@ -456,8 +458,11 @@ const USAGE: &str = "usage:
                                     counting, fll (fully localized limit, default), amf (around the mean
                                     field) or hmf (mean field Hubbard). Writes CASE.inorb and CASE.indm
                                     (U and J in Ry) after the initialisation; the cycle runs as wienx scf
-                                    -orb, bands and dos with the orbital potential. Needs -init -sp; not
-                                    with -positions, -fc, -afm or -fsm. No value of U is assumed
+                                    -orb, bands and dos with the orbital potential. Forces (-fc) and
+                                    -positions contain the term of the orbital potential, unless the
+                                    shell has a local orbital in CASE.in1 (refused: not validated).
+                                    Needs -init -sp; not with -phonons, -afm or -fsm. No value of U is
+                                    assumed
                                     -phonons: phonons by finite displacements with Phonopy (not part of
                                     WienX, see wienx phonopy): a supercell of N1 x N2 x N3 cells of
                                     CASE.struct (the cell its positions refer to; for lattice R the

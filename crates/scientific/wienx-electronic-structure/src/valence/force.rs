@@ -18,6 +18,7 @@ use super::atomic::Sphere;
 use super::interstitial::Stars;
 use super::lattice::{rotate, Geometry};
 use super::matching::{Coefficients, Gradient};
+use crate::lapw::orbital::Shell;
 use crate::lapw::special::sphbes_unlimited;
 use crate::lapw::LOMAX;
 use num_complex::Complex64;
@@ -191,6 +192,8 @@ pub struct Parts {
     pub sph2: [f64; 3],
     /// From the non-spherical potential (`fnsp`).
     pub nsp: [f64; 3],
+    /// From the orbital potential of an LDA+U calculation (`forb`); zero without one.
+    pub orb: [f64; 3],
 }
 
 /// The sums over the states for every atom of the cell, and what the site symmetries allow.
@@ -226,6 +229,7 @@ pub fn add(
     weights: &[f64],
     energies: &[f64],
     terms: &[Term],
+    orbital: &[&Shell],
 ) -> Result<()> {
     let Some(Gradient { a: ga, b: gb, c: gc }) = &coefficients.gradient else {
         return Err(Error::Invalid(
@@ -293,6 +297,33 @@ pub fn add(
                         kinfac4 += gc[jlo][slot][ly][ik] * lo.p;
                     }
                     parts.sph2[ik] += w * (rmt2 * (kinfac1.conj() * kinfac3 - kinfac4.conj() * kinfac2)).im;
+                }
+            }
+            // the orbital potential of this shell (LDA+U): the matrix element of V(m1, m2) between the wave
+            // function and its gradient, with the radial overlaps of the functions. As in the original the
+            // pair of two local orbitals has no overlap.
+            for shell in orbital.iter().filter(|s| s.l == l) {
+                for (m1, row) in shell.v.iter().enumerate() {
+                    for (m2, v) in row.iter().enumerate() {
+                        let (ly1, ly2) = (l * l + m1, l * l + m2);
+                        let (ca, cb) = (alm[slot][ly1].conj(), blm[slot][ly1].conj());
+                        for ik in 0..3 {
+                            let (aa, bb) = (ga[slot][ly2][ik], gb[slot][ly2][ik]);
+                            parts.orb[ik] += 2.0 * w * (v * (ca * aa + cb * bb * sphere.pei[l])).im;
+                            for jlo in 0..local.len() {
+                                for jlop in 0..local.len() {
+                                    parts.orb[ik] +=
+                                        2.0 * w * (v * clm[jlo][slot][ly1].conj() * gc[jlop][slot][ly2][ik]).im;
+                                }
+                            }
+                            for (jlo, lo) in local.iter().enumerate() {
+                                let (cc, gcc) = (clm[jlo][slot][ly1].conj(), gc[jlo][slot][ly2][ik]);
+                                parts.orb[ik] += 2.0
+                                    * w
+                                    * (v * ((ca * gcc + cc * aa) * lo.pi12 + (cb * gcc + cc * bb) * lo.pe12)).im;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -554,7 +585,7 @@ pub fn valence(sums: &StateSums, gradient: &[[f64; 3]]) -> (Vec<[f64; 3]>, Strin
             let mut fpsi = 0.0;
             for p in of_atom {
                 if allowed[ja][ik + 1] {
-                    fpsi += (p.sph[ik] + p.sph2[ik] + p.nsp[ik]) / mult;
+                    fpsi += (p.sph[ik] + p.sph2[ik] + p.orb[ik] + p.nsp[ik]) / mult;
                 } else {
                     fpsi = 0.0;
                 }

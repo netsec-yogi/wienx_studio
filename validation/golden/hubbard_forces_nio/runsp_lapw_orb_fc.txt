@@ -1,0 +1,145 @@
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -3191.97113038
+:FOR001:   1.ATOM          9.435          0.000          0.000         -9.435 partial forces
+:FOR002:   2.ATOM         40.544          0.000          0.000         40.544 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    -9.435259524 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    40.543727469 partial forces
+:EORB:   1.98145864
+:EORB:  -0.59918447
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.67382961
+:FOR001:   1.ATOM          2.715          0.000          0.000         -2.715 partial forces
+:FOR002:   2.ATOM         38.293          0.000          0.000         38.293 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    -2.715356937 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    38.293185478 partial forces
+:EORB:   1.98133119
+:EORB:  -0.59878726
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.67334009
+:FOR001:   1.ATOM          2.640          0.000          0.000         -2.640 partial forces
+:FOR002:   2.ATOM         38.119          0.000          0.000         38.119 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    -2.640217973 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    38.118668590 partial forces
+:EORB:   1.98123104
+:EORB:  -0.59846456
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.67317292
+:FOR001:   1.ATOM          2.290          0.000          0.000         -2.290 partial forces
+:FOR002:   2.ATOM         37.966          0.000          0.000         37.966 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    -2.290359423 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    37.965665204 partial forces
+:EORB:   1.97820435
+:EORB:  -0.58736854
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.67231207
+:FOR001:   1.ATOM          9.113          0.000          0.000          9.113 partial forces
+:FOR002:   2.ATOM         32.359          0.000          0.000         32.359 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000     9.113484421 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    32.358699631 partial forces
+:EORB:   1.97939356
+:EORB:  -0.58602094
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.67639281
+:FOR001:   1.ATOM         15.274          0.000          0.000         15.274 partial forces
+:FOR002:   2.ATOM         29.740          0.000          0.000         29.740 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    15.273547048 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    29.740361015 partial forces
+:EORB:   1.99408406
+:EORB:  -0.60082643
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.69541577
+:FOR001:   1.ATOM         29.320          0.000          0.000         29.320 partial forces
+:FOR002:   2.ATOM         25.188          0.000          0.000         25.188 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    29.319793894 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    25.187898954 partial forces
+:EORB:   2.02008616
+:EORB:  -0.61971312
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.72929777
+:FOR001:   1.ATOM         37.376          0.000          0.000         37.376 partial forces
+:FOR002:   2.ATOM         20.184          0.000          0.000         20.184 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    37.376390131 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    20.183546446 partial forces
+:EORB:   2.05118034
+:EORB:  -0.61950710
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.76226560
+:FOR001:   1.ATOM         42.661          0.000          0.000         42.661 partial forces
+:FOR002:   2.ATOM         12.064          0.000          0.000         12.064 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    42.661439074 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    12.063878078 partial forces
+:EORB:   2.08632012
+:EORB:  -0.62459368
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.79226680
+:FOR001:   1.ATOM         36.127          0.000          0.000         36.127 partial forces
+:FOR002:   2.ATOM         10.110          0.000          0.000         10.110 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    36.127398340 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    10.110467812 partial forces
+:EORB:   2.11875856
+:EORB:  -0.62423381
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.80933700
+:FOR001:   1.ATOM         22.279          0.000          0.000         22.279 partial forces
+:FOR002:   2.ATOM         13.641          0.000          0.000         13.641 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    22.279127269 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    13.640940932 partial forces
+:EORB:   2.16798099
+:EORB:  -0.61783003
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -3191.81053416
+:FOR001:   1.ATOM         13.697          0.000          0.000         13.697 partial forces
+:FOR002:   2.ATOM         15.430          0.000          0.000         15.430 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    13.697381131 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    15.429565040 partial forces
+:EORB:   2.17673556
+:EORB:  -0.62646596
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -3191.81188590
+:FOR001:   1.ATOM         19.159          0.000          0.000         19.159 partial forces
+:FOR002:   2.ATOM         14.188          0.000          0.000         14.188 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    19.158955934 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    14.187706392 partial forces
+:EORB:   2.16366739
+:EORB:  -0.63763533
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.81223038
+:FOR001:   1.ATOM         26.337          0.000          0.000         26.337 partial forces
+:FOR002:   2.ATOM         12.306          0.000          0.000         12.306 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    26.337366637 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    12.305590462 partial forces
+:EORB:   2.17371574
+:EORB:  -0.65776167
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.81221244
+:FOR001:   1.ATOM         27.728          0.000          0.000         27.728 partial forces
+:FOR002:   2.ATOM         13.361          0.000          0.000         13.361 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    27.728338366 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    13.361468984 partial forces
+:EORB:   2.19120337
+:EORB:  -0.66767279
+:ENE  : ********** TOTAL ENERGY IN Ry =        -3191.81277227
+:FOR001:   1.ATOM         26.020          0.000          0.000         26.020 partial forces
+:FOR002:   2.ATOM         14.565          0.000          0.000         14.565 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    26.019906182 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    14.564652770 partial forces
+:EORB:   2.20980262
+:EORB:  -0.68578276
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -3191.81281461
+:FOR001:   1.ATOM         24.918          0.000          0.000         24.918 partial forces
+:FOR002:   2.ATOM         15.810          0.000          0.000         15.810 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    24.917989300 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    15.809879323 partial forces
+:EORB:   2.21388380
+:EORB:  -0.68684430
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -3191.81283825
+:FOR001:   1.ATOM         23.925          0.000          0.000         23.925 partial forces
+:FOR002:   2.ATOM         15.786          0.000          0.000         15.786 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    23.924669569 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    15.785704166 partial forces
+:EORB:   2.21407008
+:EORB:  -0.68739520
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -3191.81283868
+:FOR001:   1.ATOM         24.011          0.000          0.000         24.011 partial forces
+:FOR002:   2.ATOM         15.596          0.000          0.000         15.596 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    24.010515959 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    15.595542581 partial forces
+:EORB:   2.21414524
+:EORB:  -0.68742300
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -3191.81283947
+:FOR001:   1.ATOM         24.103          0.000          0.000         24.103 partial forces
+:FOR002:   2.ATOM         15.566          0.000          0.000         15.566 partial forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    24.102562941 partial forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000    15.565855734 partial forces
+:EORB:   2.21416222
+:EORB:  -0.68744425
+:ENE  : *WARNING** TOTAL ENERGY IN Ry =        -3191.81283943
+:FOR001:   1.ATOM       8.885877       0.000000       0.000000      -8.885877 total forces
+:FOR002:   2.ATOM       7.869911       0.000000       0.000000       7.869911 total forces
+:FGL001:   1.ATOM                 0.000000000     0.000000000    -8.885877196 total forces
+:FGL002:   2.ATOM                 0.000000000     0.000000000     7.869910828 total forces

@@ -9,6 +9,11 @@ prepare  for every case: `wienx init -sp`, case.inorb and case.indm, then four i
          density matrix).
 orb      `wienx orb -up|-dn` on the density matrices that the original's orb read in iterations 2 to 4:
          case.vorbup/dn and case.scforbup/dn against the original's.
+forces   three cases of their own, in which the atom with U has a free coordinate (a polar NiO cell, wurtzite
+         CoO, a polar GdN cell): `runsp_lapw -orb -fc` of the original and `wienx scf -orb -fc` from the same
+         start: iterations, energies and total forces, which contain the term of the orbital potential.
+difference  for CoO and GdN: the force on the atom with U against the slope of the total energy, with U and
+         without, in WienX alone.
 
 JOBS in the environment: cases at the same time (3); each program runs with 2 threads.
 """
@@ -298,7 +303,112 @@ def cycle(name):
     return "\n".join(out)
 
 
+# Forces with an orbital potential: structures made up so that the atom with U has a free coordinate.
+FORCE_CASES = {
+    # one Ni and one O in a tetragonal cell, both free along z; no inversion
+    "nio_polar": ("P", (5.0, 5.0, 5.2, 90, 90, 90), [("Ni", 28, 2.0, 5e-5, [(0, 0, 0.02)]), ("O", 8, 1.7, 1e-4, [(.5, .5, .5)])],
+                  None, 200, [(1, 2, 0.50, 0.07)], 1),
+    # wurtzite: two equivalent Co atoms that a screw axis turns into each other
+    "coo_wurtzite": ("H", (6.1, 6.1, 9.9, 90, 90, 120),
+                     [("Co", 27, 1.9, 5e-5, [(1 / 3, 2 / 3, 0), (2 / 3, 1 / 3, .5)]), ("O", 8, 1.6, 1e-4, [(1 / 3, 2 / 3, .365), (2 / 3, 1 / 3, .865)])],
+                     None, 100, [(1, 2, 0.40, 0.06)], 0),
+    # an f shell
+    "gdn_polar": ("P", (5.6, 5.6, 5.8, 90, 90, 90), [("Gd", 64, 2.5, 1e-5, [(0, 0, 0.02)]), ("N", 7, 1.8, 1e-4, [(.5, .5, .5)])],
+                  None, 100, [(1, 3, 0.50, 0.05)], 1),
+}
+CYCLE = ("-orb", "-ec", "0.00001", "-fc", "0.5", "-i", "40")
+
+
+def start(d, name, sites=None):
+    lattice, cell, given, moments, numk, shells, nsic = FORCE_CASES[name]
+    shutil.rmtree(d.parent, ignore_errors=True); d.mkdir(parents=True)
+    (d / "case.struct").write_text(ds.struct("forces with U", lattice, cell, sites or given))
+    run(d, "init", "case", "-sp", "-numk", str(numk), *(["-moments", moments] if moments else []))
+    inputs(d, shells, nsic)
+
+
+def total(scf, label):
+    """The lines of the last iteration with total forces, as numbers."""
+    found = {}
+    for line in scf.splitlines():
+        if line.startswith(label) and "total forces" in line:
+            found[line[:7]] = [float(x) for x in re.findall(FLOAT, line.split(":", 2)[2])[1:]]
+    return [found[k] for k in sorted(found)]
+
+
+def forces(name):
+    """runsp_lapw -orb -fc of the original and wienx scf -orb -fc from the same start: the iterations, the energies
+    and the total forces, which contain the term of the orbital potential (forb of lapw2)."""
+    ours, theirs = work / name / "forces_wienx" / "case", work / name / "forces_original" / "case"
+    start(ours, name); start(theirs, name)
+    run(ours, "scf", "case", *CYCLE, check=False)
+    run(theirs, "runsp_lapw", *CYCLE, original=True, check=False)
+    a, b = (ours / "case.scf").read_text(), (theirs / "case.scf").read_text()
+    energy = lambda t: [l.split("=")[1].strip() for l in t.splitlines() if l.startswith(":ENE")]
+    out, way = [], float("nan")
+    if len(energy(a)) != len(energy(b)) or not energy(a):
+        out.append(f"DIFFERS {name}: {len(energy(a))} iterations, the original {len(energy(b))}")
+    else:
+        way = max(abs(float(x) - float(y)) for x, y in zip(energy(a), energy(b)))
+        last = abs(float(energy(a)[-1]) - float(energy(b)[-1]))
+        if last > 2.5e-8 or way > 5e-6: out.append(f"DIFFERS {name}: energies differ by {way:.1e} Ry on the way and {last:.1e} Ry at the end")
+    fa, fb = total(a, ":FGL"), total(b, ":FGL")
+    if len(fa) != len(fb) or not fa:
+        out.append(f"DIFFERS {name}: {len(fa)} lines of total forces, the original has {len(fb)}")
+        worst = largest = float("nan")
+    else:
+        worst = max(abs(x - y) for p, q in zip(fa, fb) for x, y in zip(p, q))
+        largest = max(abs(x) for p in fb for x in p)
+        if worst > 1e-4: out.append(f"DIFFERS {name}: total forces differ by {worst:.1e} mRy/bohr: {fa} / {fb}")
+    # the term of the orbital potential is there: the original says so, and its part of the valence force is not zero
+    said = "Forces for LDA+U activated" in "".join((theirs / f"case.output2{s}").read_text() for s in ("up", "dn") if (theirs / f"case.output2{s}").exists())
+    orbital = [float(x) for f in ("case.output2up", "case.output2dn") if (theirs / f).exists()
+               for l in (theirs / f).read_text().splitlines() if "+ ORB" in l for x in re.findall(FLOAT, l)[3:]]
+    out.append(f"{'ok     ' if not out else 'DIFFERS'} {name}: {len(energy(a))} iterations as the original, energies within {way:.1e} Ry on the way and the last as close as printed ({energy(a)[-1] if energy(a) else '-'} Ry); "
+               f"total forces within {worst:.1e} mRy/bohr (largest {largest:.3f}); the original {'activated' if said else 'did NOT activate'} "
+               f"the force of the orbital potential, its largest component {max(map(abs, orbital), default=0) * 1000:.3f} mRy/bohr")
+    return "\n".join(out)
+
+
+def slope(name, hubbard):
+    """The total force on the atom with U, and what the total energy gives for it when that atom (all atoms
+    equivalent to it, in the same direction) is moved along z."""
+    lattice, cell, sites, moments, numk, shells, nsic = FORCE_CASES[name]
+    step, energies, force = 0.004, [], []
+    for sign in (-1, 0, 1):
+        moved = [(n, z, r, r0, [(x, y, w + sign * step) for x, y, w in p]) if i == 0 else (n, z, r, r0, p) for i, (n, z, r, r0, p) in enumerate(sites)]
+        d = work / name / f"{'difference' if hubbard else 'plain'}_{sign}" / "case"
+        start(d, name, moved)
+        run(d, "scf", "case", *(["-orb"] if hubbard else []), "-ec", "0.000001", "-cc", "0.0001", "-fc", "0.1", "-i", "60", check=False)
+        scf = (d / "case.scf").read_text()
+        energies.append(float([l for l in scf.splitlines() if l.startswith(":ENE")][-1].split("=")[1]))
+        if sign == 0: force = total(scf, ":FGL")
+    return force[0][2], -(energies[2] - energies[0]) / (2 * step * cell[2] * len(sites[0][4])) * 1000, sum(f[2] for f in force)
+
+
+def difference(name):
+    """Is the force with U as consistent with the total energy as the force without U? In these small cells of
+    metals, with the tetrahedron method and the basis that init chooses, force and slope of the energy differ by
+    some tenths of a mRy/bohr already without U (the forces on the two kinds of atoms do not cancel either): the
+    test is that U adds less than 0.1 mRy/bohr to that. The polar NiO cell is left out, where the difference
+    without U changes by 1 mRy/bohr with the size of the basis."""
+    if name == "nio_polar": return f"note    {name}: not used for this comparison"
+    (fu, su, _), (fp, sp, rest) = slope(name, True), slope(name, False)
+    ok = abs((fu - su) - (fp - sp)) < 0.1
+    return (f"{'ok     ' if ok else 'DIFFERS'} {name}: force on the atom with U along z {fu:.3f} mRy/bohr, from the energies of the atom moved "
+            f"{su:.3f}: they differ by {fu - su:+.3f}; without U {fp:.3f} and {sp:.3f}, differing by {fp - sp:+.3f} "
+            f"(sum of the forces on the two kinds of atoms without U {rest:+.3f})")
+
+
+FORCE_PARTS = {"forces": forces, "difference": difference}
 for part in parts:
+    if part in FORCE_PARTS:
+        chosen = [c for c in cases if c in FORCE_CASES] or list(FORCE_CASES)
+        with ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as pool:
+            for line in pool.map(FORCE_PARTS[part], chosen):
+                print(line, flush=True)
+                if "DIFFERS" in line: failed.append(line)
+        continue
     with ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as pool:
         for line in pool.map({"prepare": prepare, "orb": orb, "lapw1": lapw1, "lapw2": lapw2, "mixer": mixer, "cycle": cycle}[part], cases):
             print(line, flush=True)

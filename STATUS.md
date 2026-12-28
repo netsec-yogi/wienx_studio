@@ -980,8 +980,32 @@ without symmetry, 7 in which the original fails.
     golden files of Ni (`validation/golden/hubbard_ni`), unit tests of the crates, the API and the dialog.
   - *Gates* (2026-12-28): 448 Rust tests, 86 frontend tests, 23 end-to-end steps (one of them this
     calculation of nickel through the dialog, its first four energies those of the original), all passed.
-  - *Limits.* d and f shells only (for p the original reads a number it never set). Not with forces or
-    position optimization, spin-orbit coupling, a fixed spin moment, an operation between the spins, or
+  - *Forces with U* (2026-12-28; D-064). `lapw2 -orb` in mode `FOR` adds the term of the orbital potential to
+    the valence force (`forb` of `fomai1.f`, read from `case.vorbup/dn`), so `scf -orb -fc`, `-hubbard` with
+    `-fc` and with `-positions` work, and the dialog offers Hubbard U with an optimization of the positions.
+    Evidence (`compare_orb.py`, parts `forces` and `difference`, three made-up cells in which the atom with U
+    has a free coordinate: a polar NiO cell, wurtzite CoO with two equivalent Co atoms and AMF, a polar GdN
+    cell with U on 4f): `runsp_lapw -orb -ec 0.00001 -fc 0.5` of WIEN2k 24.1 and `wienx scf` from the same
+    start take the same 21, 15 and 18 iterations, the last energy is equal as printed (within 2e-8 Ry), the
+    total forces agree within 1.4e-8, 4.1e-8 and 2.5e-6 mRy/bohr, where the term of the orbital potential
+    itself is 1.3, 6.0 and 8.9 mRy/bohr. On the way the energies of GdN differ by up to 9e-7 Ry (2.6e-6 Ry in
+    an earlier run) in the iterations in which the energy still changes by 0.03 Ry, and come together again;
+    the cause was not looked for further (the eigenvalues of GdN agree only to 1.2e-9 Ry, see above). Force
+    against the slope of the total energy, in WienX alone: in these small metallic cells the two differ by
+    0.4 to 0.6 mRy/bohr already without U (the forces on the two kinds of atoms do not cancel either, by 0.2
+    to 0.3), and U changes that difference by 0.01 (CoO) and 0.02 mRy/bohr (GdN); the NiO cell was left out,
+    its difference without U moves by 1 mRy/bohr with the size of the basis. So the check shows that U adds
+    no inconsistency above 0.02 mRy/bohr; it is not a test of the absolute accuracy of the forces. A position
+    optimization of the CoO cell with U through `wienx calculate -hubbard … -positions bfgs` ends in three
+    geometries, largest force 29.3 → 3.1 → 0.5 mRy/bohr, energy falling by 3.7 mRy. Test: 1 CLI test on
+    golden files of the NiO cell (`validation/golden/hubbard_forces_nio`, about a minute).
+    Refused: forces with U on a shell that has a local orbital of the second kind in `case.in1`. The terms are
+    written as in the original, but in three attempts (a d orbital added to Ni by hand, U on Ga 3d in a
+    polar cell and in wurtzite GaN) WIEN2k itself stopped in the second iteration with ghost bands (QTL-B),
+    and WienX at the same place, so there is nothing to compare with.
+    Gates (2026-12-28): 459 Rust tests, 94 frontend tests, 24 end-to-end steps, all passed.
+  - *Limits.* d and f shells only (for p the original reads a number it never set). Not with phonons (the
+    shells are not carried to the displaced supercells yet), spin-orbit coupling, a fixed spin moment, an operation between the spins, or
     without spin polarization. A high-derivative local orbital on the shell with U is refused (as the
     original), so precision 2 and 3 of the initialisation end with that message for such atoms. Not compared
     with the original: a shell with a local orbital of the second kind (LO), where WienX follows the
@@ -1021,7 +1045,7 @@ without symmetry, 7 in which the original fails.
     cycle); highest frequency 7.90 THz. GeTe (lattice R, a made-up polar structure that is not at its minimum,
     supercell 2,2,2 of 16 atoms written as lattice R): 4 displaced cells of 12 inequivalent atoms each; the
     forces carried to the equivalent atoms cancel across the polar axis to 1.2e-5 eV/Å (largest force 0.16;
-    along the axis 2.2e-3 remain in every cell, the error of the forces themselves); modes at the zone centre
+    along the axis 2.3e-3 remain in every cell, the error of the forces themselves); modes at the zone centre
     E and A1, both allowed in infrared and Raman as the group 3m requires; the structure shows imaginary
     frequencies (-0.47 THz), which the result marks. A cycle without symmetry could not be made for it (see
     limits).

@@ -406,6 +406,9 @@ afterwards use the orbital potential). The engine resolves the shells after the 
 `{ event: "hubbard", double_counting, method, shells: [{ atom, name, l, shell, u_ev, j_ev, u_ry, j_ry }] }`.
 An element that is not in the structure, a d shell below Sc or an f shell below La end the job with that
 message. The iterations are those of `runsp_lapw -orb`: the first has no orbital potential yet.
+`hubbard` goes with `position_optimization` and with a force limit (the forces contain the term of the orbital
+potential); it is refused with `phonons`, `spin_operation` and `fixed_moment`. A shell with U that has a local
+orbital of the second kind in `case.in1` ends a job with forces with a message (not validated).
 
 ### Phonons
 

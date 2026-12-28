@@ -1495,7 +1495,16 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     } else {
         None
     };
+    // the potential that lapw1 -orb had in its Hamiltonian; none in the first iteration of a cycle
+    let potential = if orbital && input.mode == "FOR" {
+        std::fs::read_to_string(format!("{case}.{}", name("vorb")))
+            .ok()
+            .filter(|t| !t.trim().is_empty())
+    } else {
+        None
+    };
     let files = run::Files {
+        orbital: potential.as_deref(),
         density_matrix: indm.as_deref(),
         in1: &in1,
         energy: &energy,

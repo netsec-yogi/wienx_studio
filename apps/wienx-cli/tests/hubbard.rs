@@ -119,6 +119,78 @@ fn four_iterations_with_hubbard_u_are_those_of_the_original() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The force of the orbital potential (`forb` of lapw2) in the total forces: a cell of one Ni and one O atom,
+/// both free along z, against `runsp_lapw -orb -ec 0.00001 -fc 0.5` of WIEN2k 24.1.
+#[test]
+fn forces_with_hubbard_u_are_those_of_the_original() {
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/golden/hubbard_forces_nio");
+    let dir = work("forces");
+    std::fs::copy(golden.join("nio.struct"), dir.join("case/case.struct")).unwrap();
+    let run = wienx(
+        &dir,
+        &[
+            "calculate",
+            "case",
+            "-events",
+            "../events.jsonl",
+            "-hubbard",
+            SHELL,
+            "-init",
+            "-sp",
+            "-numk",
+            "200",
+            "-scf",
+            "-ec",
+            "0.00001",
+            "-fc",
+            "0.5",
+        ],
+    );
+    assert!(
+        run.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let scf = std::fs::read_to_string(dir.join("case/case.scf")).unwrap();
+    let theirs = std::fs::read_to_string(golden.join("runsp_lapw_orb_fc.txt")).unwrap();
+    let last = |text: &str, label: &str| -> Vec<Vec<f64>> {
+        text.lines()
+            .filter(|l| l.starts_with(label))
+            .map(|l| numbers(l.split_once(':').unwrap().1.split_once(':').unwrap().1))
+            .collect()
+    };
+    // the same iterations, the energies within what a different rounding of the last digit gives
+    let (ours, wanted) = (last(&scf, ":ENE"), last(&theirs, ":ENE"));
+    assert_eq!(ours.len(), wanted.len(), "iterations");
+    for (n, (a, b)) in ours.iter().zip(&wanted).enumerate() {
+        assert!(
+            (a[0] - b[0]).abs() < 2.5e-8,
+            "energy of iteration {}: {} against {}",
+            n + 1,
+            a[0],
+            b[0]
+        );
+    }
+    // total forces of both atoms, mRy/bohr; the part of the orbital potential in them is 1.3 mRy/bohr
+    for label in [":FGL001", ":FGL002"] {
+        let of = |text: &str| -> Vec<f64> {
+            let line = text
+                .lines()
+                .rfind(|l| l.starts_with(label) && l.contains("total forces"))
+                .unwrap_or_else(|| panic!("no total force {label}"));
+            numbers(line.split_once(':').unwrap().1.split_once(':').unwrap().1)
+        };
+        let (a, b) = (of(&scf), of(&theirs));
+        assert_eq!(a.len(), 3, "{label}");
+        assert!(b[2].abs() > 5.0, "{label}: the golden force is not zero");
+        for (x, y) in a.iter().zip(&b) {
+            assert!((x - y).abs() < 1e-4, "{label}: {a:?} against {b:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn hubbard_u_is_refused_where_the_orbital_potential_is_not_available() {
     let dir = work("refused");
@@ -129,17 +201,6 @@ fn hubbard_u_is_refused_where_the_orbital_potential_is_not_available() {
     };
     // before anything is calculated
     assert!(said(&["calculate", "case", "-hubbard", SHELL, "-init", "-numk", "50"]).contains("spin-polarized"));
-    assert!(said(&[
-        "calculate",
-        "case",
-        "-hubbard",
-        SHELL,
-        "-positions",
-        "bfgs",
-        "-init",
-        "-sp"
-    ])
-    .contains("positions"));
     assert!(said(&[
         "calculate",
         "case",

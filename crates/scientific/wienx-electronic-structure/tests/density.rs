@@ -58,6 +58,7 @@ fn valence_density_of_silicon_agrees_with_the_original() {
         forces: None,
         spin_orbit: None,
         density_matrix: None,
+        orbital: None,
     };
     let out = valence::total(&structure, &input, &files).expect("lapw2");
 
@@ -146,6 +147,7 @@ fn other_modes_are_refused() {
         forces: None,
         spin_orbit: None,
         density_matrix: None,
+        orbital: None,
     };
     let error = valence::total(&structure, &input, &files).expect_err("refused");
     assert!(error.to_string().contains("QTL"), "{error}");
