@@ -6,7 +6,7 @@ WienX Studio as its interface. The permanent instructions for the project are in
 **Status: v0.1 in progress.** WienX runs a self-consistent calculation, without spin polarization or with it (collinear; ferromagnetic or antiferromagnetic start, fixed spin moment), from the
 structure of a project or a WIEN2k struct file, on the command line (`wienx init`, `wienx scf`) and from the application (Job Manager), and
 reproduces WIEN2k 24.1 on the cases it was compared on. It computes nothing beyond that cycle yet: no
-spin-orbit coupling or forces; band structures and densities of states follow a converged cycle. What exists:
+forces, and spin-orbit coupling only as single programs (`wienx lapwso`, `wienx lapw2 -so`), not in the cycle; band structures and densities of states follow a converged cycle. What exists:
 
 - the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
   search, hardware detection, a numerical verification run, calculations as jobs, one API for desktop and server;

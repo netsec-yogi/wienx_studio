@@ -9,4 +9,5 @@ pub mod kmesh_files;
 mod kpath;
 pub mod lapw;
 mod path_symmetry;
+pub mod spin_orbit;
 pub mod valence;

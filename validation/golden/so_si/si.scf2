@@ -1,0 +1,42 @@
+       Insulator, EF-inconsistency corrected
+:GAP (global)   :  0.041204 Ry =     0.561 eV (accurate value if proper k-mesh)
+:GAP (this spin):  0.041204 Ry =     0.561 eV (accurate value if proper k-mesh)
+         Bandranges (emin - emax) and occupancy:
+:BAN00001:   1   -0.487145   -0.199186  1.00000000
+:BAN00002:   2   -0.487145   -0.199186  1.00000000
+:BAN00003:   3   -0.154701    0.390045  1.00000000
+:BAN00004:   4   -0.154701    0.390045  1.00000000
+:BAN00005:   5    0.093284    0.393548  1.00000000
+:BAN00006:   6    0.093284    0.393548  1.00000000
+:BAN00007:   7    0.172092    0.393548  1.00000000
+:BAN00008:   8    0.172092    0.393548  1.00000000
+:BAN00009:   9    0.434752    0.641796  0.00000000
+:BAN00010:  10    0.434752    0.641796  0.00000000
+:BAN00011:  11    0.488417    0.730894  0.00000000
+:BAN00012:  12    0.488417    0.730894  0.00000000
+:BAN00013:  13    0.580903    1.017721  0.00000000
+        Energy to separate low and high energystates: -999.00000
+
+
+:NOE  : NUMBER OF ELECTRONS          =    8.000
+
+:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.3935483551
+:GMA  : POTENTIAL AND CHARGE CUT-OFF  20.00 Ry**.5
+
+:POS001: ATOM    1 X,Y,Z = 0.12500 0.12500 0.12500  MULT= 2  ZZ= 14.000  Si        
+
+       LMMAX  6
+       LM=   0 0  4 0  4 4  6 0  6 4 -3 2
+
+:CHA001: TOTAL VALENCE CHARGE INSIDE SPHERE   1 =   2.0408    (RMT=  2.1000 )
+:PCS001: PARTIAL CHARGES SPHERE =  1 S,P,D,F,      D-EG,D-T2G 
+:QTL001: 0.8404 1.1174 0.0763 0.0053 0.0000 0.0000 0.0000 0.0122 0.0640 0.0000 0.0000 0.0000
+        Q-s-low E-s-low   Q-p-low E-p-low   Q-d-low E-d-low   Q-f-low E-f-low
+:EPL001:  0.0000 10.0000    0.0000 10.0000    0.0000 10.0000    0.0000 10.0000
+        Q-s-hi  E-s-hi    Q-p-hi  E-p-hi    Q-d-hi  E-d-hi    Q-f-hi  E-f-hi 
+:EPH001:  0.8404 -0.1917    1.1174  0.1583    0.0763  0.1482    0.0053  0.0391
+
+:CHA  : TOTAL VALENCE CHARGE INSIDE UNIT CELL =       8.000000
+
+:SUM  : SUM OF EIGENVALUES =           0.163425206
+

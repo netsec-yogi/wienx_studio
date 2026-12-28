@@ -54,6 +54,7 @@ fn valence_density_of_silicon_agrees_with_the_original() {
         vector: (&bands.vector).into(),
         complex: false,
         threads: 1,
+        spin_orbit: None,
     };
     let out = valence::total(&structure, &input, &files).expect("lapw2");
 
@@ -139,6 +140,7 @@ fn other_modes_are_refused() {
         vector: wienx_electronic_structure::valence::vector::Source::Bytes(&[]),
         complex: false,
         threads: 1,
+        spin_orbit: None,
     };
     let error = valence::total(&structure, &input, &files).expect_err("refused");
     assert!(error.to_string().contains("QTL"), "{error}");

@@ -890,6 +890,15 @@ without symmetry, 7 in which the original fails.
 - Numerical backends chosen and tested: `wienx-faer`, `wienx-fft`, and `wienx-lapack` for cross-checks
   (DECISIONS D-014). New dependencies: faer, rustfft; `wienx-lapack` links the system's OpenBLAS.
 
+- **Spin-orbit coupling, the programs** (2026-12-28; DECISIONS D-057): `wienx lapwso` and `wienx lapw2 -so`,
+  from the command line. `lapwso` on the eigenvectors of the original's `lapw1` agrees with `x lapwso` in 186
+  of 186 runs on 36 cases (eigenvalues to 1.1e-13 Ry, `case.scfso` byte for byte); `lapw2 -so` on the files of
+  the original's `lapwso` in 164 of 164 runs (`case.scf2`, `case.weight` byte for byte). One defect of the
+  original found (D-39). **Not done:** the cycle with spin-orbit coupling (`wienx scf -so`), its
+  initialisation, the setting in the application; relativistic local orbitals, `-orb`, partial charges with
+  spin-orbit coupling. A calculation with spin-orbit coupling can so far only be put together by hand from the
+  single programs.
+
 ## Dependencies introduced in v0.1
 
 Rust: serde, serde_json, toml, thiserror, tracing, tracing-subscriber, rusqlite (bundled SQLite), sha2, time,

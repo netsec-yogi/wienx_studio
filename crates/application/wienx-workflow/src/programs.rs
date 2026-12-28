@@ -1010,6 +1010,94 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
+/// `lapwso`: spin-orbit coupling in second variation, from the eigenstates of `lapw1`. Without spin
+/// polarization it reads `CASE.vector`, `CASE.energy` and `CASE.vsp` and writes `CASE.vectorso` and
+/// `CASE.energyso`; with `-up` it reads the files of both spins (`CASE.vectordn`, `CASE.vectorup` and so on) and
+/// writes `CASE.vectorsoup` and `CASE.energysoup`. In both cases `CASE.vectorsodn`, `CASE.energysodn`,
+/// `CASE.normsodn`, `CASE.normsoup`, `CASE.energydum`, `CASE.outputso` and `CASE.scfso` are written too, as by
+/// the original.
+pub fn lapwso(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_electronic_structure::spin_orbit::run;
+    use wienx_electronic_structure::valence::vector::Source;
+    let mut flags = Flags(options.to_vec());
+    let complex = flags.switch("-c");
+    let polarized = flags.switch("-up");
+    if flags.switch("-orb") {
+        return Err(Error::Invalid(
+            "-orb: orbital potentials are not available in lapwso yet".into(),
+        ));
+    }
+    flags.finish()?;
+    let there = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
+    if !polarized && !there("vsp") && there("vspup") {
+        return Err(Error::Invalid(format!(
+            "{case}.vsp is not there but {case}.vspup is: the calculation is spin-polarized, give -up"
+        )));
+    }
+    let spins: &[&str] = if polarized { &["dn", "up"] } else { &[""] };
+    let structure = load(&format!("{case}.struct"))?;
+    let in1 = read(case, if complex { "in1c" } else { "in1" })?;
+    let inso = read(case, "inso")?;
+    let (mut vsp, mut energy, mut paths) = (Vec::new(), Vec::new(), Vec::new());
+    for spin in spins {
+        vsp.push(read(case, &format!("vsp{spin}"))?);
+        energy.push(read(case, &format!("energy{spin}"))?);
+        let path = format!("{case}.vector{spin}");
+        if !Path::new(&path).exists() {
+            return Err(Error::Invalid(format!(
+                "{path} is not there: run lapw1{} first",
+                if spin.is_empty() {
+                    String::new()
+                } else {
+                    format!(" -{spin}")
+                }
+            )));
+        }
+        paths.push(path);
+    }
+    let files = run::Files {
+        in1: &in1,
+        inso: &inso,
+        vsp: vsp.iter().map(String::as_str).collect(),
+        energy: energy.iter().map(String::as_str).collect(),
+        vector: paths.iter().map(|p| Source::File(Path::new(p))).collect(),
+        complex,
+        threads: crate::estimate::threads(),
+    };
+    let up = if polarized { "up" } else { "" };
+    let names = [format!("{case}.vectorsodn"), format!("{case}.vectorso{up}")];
+    let named = |path: &str, e: std::io::Error| {
+        Error::Io(std::io::Error::new(e.kind(), format!("{path}: cannot be written: {e}")))
+    };
+    let mut writers = Vec::new();
+    for name in &names {
+        let file = std::fs::File::create(name).map_err(|e| named(name, e))?;
+        writers.push(std::io::BufWriter::with_capacity(1 << 20, file));
+    }
+    let [low, high] = &mut writers[..] else {
+        unreachable!("two files")
+    };
+    let out = in_file(case, "inso", run::run(&structure, &files, [low, high]))?;
+    for (writer, name) in writers.iter_mut().zip(&names) {
+        std::io::Write::flush(writer).map_err(|e| named(name, e))?;
+    }
+    drop(writers);
+    write(case, "outputso", &out.output)?;
+    write(case, "scfso", &out.scf)?;
+    write(case, "energysodn", &out.energy[0])?;
+    write(case, &format!("energyso{up}"), &out.energy[1])?;
+    write(case, "energydum", &out.energy_dummy)?;
+    write(case, "normsodn", &out.norms[0])?;
+    write(case, "normsoup", &out.norms[1])?;
+    println!(
+        "lapwso: {} k-points, {} to {} eigenvalues per k-point",
+        out.eigenvalues.len(),
+        out.eigenvalues.iter().min().copied().unwrap_or(0),
+        out.eigenvalues.iter().max().copied().unwrap_or(0)
+    );
+    Ok(true)
+}
+
 /// `spaghetti`: the band structure along the path of `CASE.klist_band`, from the output of `lapw1 -band`.
 /// Writes `CASE.spaghetti_ene` and `CASE.bands.agr` (with `-up` or `-dn`: `CASE.spaghettiup_ene`,
 /// `CASE.bandsup.agr` from `CASE.output1up`).
@@ -1216,9 +1304,13 @@ pub(crate) fn tetra_of(
 /// `lapw2`: so far the part that ends with the Fermi energy and the weights of the states (`-fermi`, the mode
 /// `FERMI` of the original). `-c` reads `CASE.in2c`.
 pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
-    use wienx_electronic_structure::valence::{bands, fermi, input, output::Linearization, run, tetrahedron};
+    use wienx_electronic_structure::valence::{
+        bands, density::SpinOrbit, fermi, input, output::Linearization, run, tetrahedron,
+    };
     let mut flags = Flags(options.to_vec());
-    let complex = flags.switch("-c");
+    // -so, as for x lapw2 of WIEN2k: the states of lapwso, which are always complex
+    let spin_orbit = flags.switch("-so");
+    let complex = flags.switch("-c") || spin_orbit;
     let only_fermi = flags.switch("-fermi");
     // -band, as for x lapw2 of WIEN2k: the partial charges at the k-points of a path, which have no tetrahedra
     let on_path = flags.switch("-band");
@@ -1232,6 +1324,12 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         (false, false) => ("", ""),
     };
     flags.finish()?;
+    if spin_orbit && partial_charges {
+        return Err(Error::Invalid(
+            "the partial charges of states with spin-orbit coupling (-so with -qtl or -band) are not available yet"
+                .into(),
+        ));
+    }
     let there = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
     if spin.is_empty() && !there("energy") && there("energyup") {
         return Err(Error::Invalid(format!(
@@ -1239,10 +1337,35 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         )));
     }
     let name = |extension: &str| format!("{extension}{spin}");
-    let energy_other = if spin.is_empty() {
+    // the files of lapwso: case.vectorso, case.energyso (with up or dn), and for the other spin the file that
+    // stands for no states at all, so that a state holds one electron
+    let so = if spin_orbit { "so" } else { "" };
+    let of_states = |extension: &str| format!("{extension}{so}{spin}");
+    let energy_other = if spin_orbit {
+        Some(read(case, "energydum")?)
+    } else if spin.is_empty() {
         None
     } else {
         Some(read(case, &format!("energy{other}"))?)
+    };
+    // the share of this spin in every state; without spin polarization lapwso writes no case.normso and
+    // every share counts as one, as in the original
+    let norms = if spin_orbit {
+        std::fs::read_to_string(format!("{case}.{}", of_states("norm"))).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    // the basis is the one lapw1 worked with: case.in1c only without inversion symmetry
+    let in1_extension = if !spin_orbit {
+        if complex {
+            "in1c"
+        } else {
+            "in1"
+        }
+    } else if there("in1c") && !there("in1") {
+        "in1c"
+    } else {
+        "in1"
     };
     let structure = load(&format!("{case}.struct"))?;
     let atoms = structure.sites.len();
@@ -1262,22 +1385,23 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         ),
     };
     if only_fermi || input.mode == "FERMI" {
-        let bands = bands::read(&read(case, &name("energy"))?, atoms)?;
+        let bands = bands::read(&read(case, &of_states("energy"))?, atoms)?;
         let other = match &energy_other {
             Some(text) => Some(bands::read(text, atoms)?),
             None => None,
         };
         let tetrahedra = tetrahedron::read(&read(case, "kgen")?, bands.points())?;
-        let out = fermi::occupation_of_spin(&input, &bands, other.as_ref(), &tetrahedra)?;
+        let paired = spin_orbit && spin.is_empty();
+        let out = fermi::occupation_of_states(&input, &bands, other.as_ref(), &tetrahedra, paired)?;
         write(case, &name("scf2"), &out.scf)?;
         write(case, &name("weight"), &out.weight_file)?;
         report(&out);
         return Ok(true);
     }
-    let vector = format!("{case}.{}", name("vector"));
+    let vector = format!("{case}.{}", of_states("vector"));
     let (in1, energy, kgen, vsp) = (
-        read(case, if complex { "in1c" } else { "in1" })?,
-        read(case, &name("energy"))?,
+        read(case, in1_extension)?,
+        read(case, &of_states("energy"))?,
         // the k-points of a path have no tetrahedra
         if on_path { String::new() } else { read(case, "kgen")? },
         read(case, &name("vsp"))?,
@@ -1291,6 +1415,10 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         vector: wienx_electronic_structure::valence::vector::Source::File(Path::new(&vector)),
         complex,
         threads: crate::estimate::threads(),
+        spin_orbit: spin_orbit.then_some(SpinOrbit {
+            norms: &norms,
+            polarized: !spin.is_empty(),
+        }),
     };
     if partial_charges || input.mode == "QTL" {
         // the charges of every state for the densities of states; the files of the density stay as they are

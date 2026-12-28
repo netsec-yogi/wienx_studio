@@ -1,6 +1,7 @@
 //! `lapw2` from its input files to its output files.
 
 use super::atomic::Basis;
+use super::density::SpinOrbit;
 use super::fermi::{self, Occupation};
 use super::input::Input;
 use super::interstitial::{self, Stars};
@@ -34,6 +35,11 @@ pub struct Files<'a> {
     /// Threads for the density in the spheres, where the inequivalent atoms are worked on side by side; the
     /// result does not depend on it. 0 counts as 1.
     pub threads: usize,
+    /// For eigenvectors of `lapwso` (`lapw2 -so`): `vector` is then one spin component of the states
+    /// (`case.vectorso`, `case.vectorsoup` or `case.vectorsodn`, always complex), `energy` their eigenvalues
+    /// (`case.energyso` and so on) and `energy_other` the file of `lapwso` that stands for an empty second spin
+    /// (`case.energydum`), so that a state holds one electron.
+    pub spin_orbit: Option<SpinOrbit<'a>>,
 }
 
 /// What `lapw2` writes.
@@ -80,6 +86,7 @@ pub fn partial_charges(
         Some(text) => Some(bands::read(text, atoms)?),
         None => None,
     };
+    let paired = files.spin_orbit.is_some_and(|so| !so.polarized);
     let occupation = if input.method.trim_end() == "ROOT" {
         // k-points without tetrahedra, those of a path: only the Fermi energy for the head of the file is
         // found, the weights of the states are not needed for their charges
@@ -97,7 +104,7 @@ pub fn partial_charges(
         }
     } else {
         let tetrahedra = tetrahedron::read(files.kgen, band_list.points())?;
-        fermi::occupation_of_spin(input, &band_list, other.as_ref(), &tetrahedra)?
+        fermi::occupation_of_states(input, &band_list, other.as_ref(), &tetrahedra, paired)?
     };
     let basis = Basis::new(&lapw::input::read(files.in1, atoms)?)?;
     let (_, vsp) = read_spherical(files.vsp, &points)?;
@@ -114,6 +121,7 @@ pub fn partial_charges(
         &vsp,
         files.threads,
         true,
+        files.spin_orbit.as_ref(),
     )?;
     // the smallest and the largest matrix of the k-points, of both spins as the Fermi part reads both
     let sizes = |text: &str| -> Vec<usize> {
@@ -173,7 +181,8 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         Some(text) => Some(bands::read(text, atoms)?),
         None => None,
     };
-    let occupation = fermi::occupation_of_spin(input, &band_list, other.as_ref(), &tetrahedra)?;
+    let paired = files.spin_orbit.is_some_and(|so| !so.polarized);
+    let occupation = fermi::occupation_of_states(input, &band_list, other.as_ref(), &tetrahedra, paired)?;
     let basis = Basis::new(&lapw::input::read(files.in1, atoms)?)?;
     let (_, vsp) = read_spherical(files.vsp, &points)?;
     let geometry = Geometry::new(structure, &system)?;
@@ -189,6 +198,7 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         &vsp,
         files.threads,
         false,
+        files.spin_orbit.as_ref(),
     )?;
 
     let mut scf = occupation.scf.clone();

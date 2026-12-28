@@ -188,7 +188,20 @@ const USAGE: &str = "usage:
                                     on a mesh of its own lapw1 therefore runs again with eigenvalues 1.5 Ry
                                     further up (at most three times) while the curves would end below -emax;
                                     -de E: instead once, up to E Ry above the Fermi energy
-  wienx lapw2 CASE [-c] [-fermi] [-qtl] [-band] [-up|-dn]
+  wienx lapwso CASE [-c] [-up]      spin-orbit coupling in second variation (x lapwso): the eigenstates of
+                                    lapw1 of both spins are the basis; -up for a spin-polarized calculation
+                                    (CASE.vspup, CASE.vspdn and the files of lapw1 -up and -dn), -c is
+                                    accepted (the vectors say whether they are complex)
+                                    reads CASE.struct, CASE.inso, CASE.in1 (CASE.in1c if that is the one
+                                    there), CASE.vsp, CASE.energy, CASE.vector
+                                    writes CASE.vectorso (CASE.vectorsoup) and CASE.vectorsodn, the two spin
+                                    components of every state, CASE.energyso (CASE.energysoup),
+                                    CASE.energysodn, CASE.energydum, CASE.normsoup and CASE.normsodn (the
+                                    share of each spin in every state), CASE.outputso, CASE.scfso
+                                    without WFFIL in CASE.inso: eigenvalues only (computed with the whole
+                                    matrix; the original leaves the plane waves out then, defect D-39)
+                                    not available: relativistic local orbitals (p 1/2), -orb, -hf
+  wienx lapw2 CASE [-c] [-fermi] [-qtl] [-band] [-up|-dn] [-so]
                                     Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
                                     function (TEMP, TEMPS), and the valence density (TOT); -fermi or FERMI in
                                     CASE.in2: only the first part
@@ -207,6 +220,10 @@ const USAGE: &str = "usage:
                                     -band (as x lapw2 -band -qtl): the same for the k-points of a path, after
                                     lapw1 -band (for both spins of a spin-polarized case); the Fermi energy
                                     in the head of the file is found by counting states (ROOT)
+                                    -so (as x lapw2 -c -so): the density of the states of lapwso, from
+                                    CASE.in2c, CASE.energyso, CASE.vectorso (with -up or -dn: energysoup,
+                                    vectorsoup and normsoup, or dn), CASE.energydum; without spin
+                                    polarization one spin component stands for both; not with -qtl or -band
                                     not available: GAUSS, ROOT, ALL; EFG, forces (FOR), CASE.output2, ISPLIT
                                     15, 88 and 99
   wienx mixer CASE                  the density for the next iteration and the total energy, by straight
@@ -412,6 +429,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
+        ["lapwso", case, ref options @ ..] => programs::lapwso(case, options),
         ["spaghetti", case, ref options @ ..] => programs::spaghetti(case, options),
         ["tetra", case, ref options @ ..] => programs::tetra(case, options),
         ["irrep", case, ref options @ ..] => programs::irrep(case, options),

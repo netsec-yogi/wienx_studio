@@ -130,6 +130,23 @@ pub fn occupation_of_spin(
     other: Option<&Bands>,
     tetrahedra: &Tetrahedra,
 ) -> Result<Occupation> {
+    occupation_of_states(input, bands, other, tetrahedra, false)
+}
+
+/// As [`occupation_of_spin`]. `paired` is for states with spin-orbit coupling of a calculation without spin
+/// polarization, which are read as one spin beside an empty one: the entropy of a broadening then counts
+/// twice, and so do the weights that are returned and written to `case.weight` (one spin component stands
+/// for both), as in the original.
+///
+/// # Errors
+/// Those of [`occupation_of_spin`].
+pub fn occupation_of_states(
+    input: &Input,
+    bands: &Bands,
+    other: Option<&Bands>,
+    tetrahedra: &Tetrahedra,
+    paired: bool,
+) -> Result<Occupation> {
     let smearing = input.method.starts_with("TEMP");
     if input.method != "TETRA" && !smearing {
         return Err(Error::Invalid(format!(
@@ -162,11 +179,11 @@ pub fn occupation_of_spin(
         }
     }
     let found = if smearing {
-        smeared(input, bands, other, electrons)?
+        smeared(input, bands, other, electrons, paired)?
     } else {
         tetrahedral(input, bands, other, tetrahedra, electrons)?
     };
-    finish(input, bands, gmax, electrons, found)
+    finish(input, bands, gmax, electrons, found, paired)
 }
 
 /// The Fermi energy of the method `ROOT`: the states of all k-points (of both spins, if `other` is given) are
@@ -272,7 +289,7 @@ fn fermi_function(de: f64, beta: f64) -> f64 {
 ///
 /// With spin polarization the original reads the k-points of the other spin behind those of this spin and
 /// treats them as further k-points; the weights of the k-points then add up to one for each spin.
-fn smeared(input: &Input, this: &Bands, other: Option<&Bands>, electrons: f64) -> Result<Found> {
+fn smeared(input: &Input, this: &Bands, other: Option<&Bands>, electrons: f64, paired: bool) -> Result<Found> {
     let combined;
     let bands = match other {
         Some(other) => {
@@ -379,7 +396,10 @@ fn smeared(input: &Input, this: &Bands, other: Option<&Bands>, electrons: f64) -
         }
     }
     // for spin-polarized systems the original divides by two
-    let ts = etemp * entropy / if other.is_some() { 2.0 } else { 1.0 };
+    let mut ts = etemp * entropy / if other.is_some() { 2.0 } else { 1.0 };
+    if paired {
+        ts *= 2.0;
+    }
     let full = input.method == "TEMPS";
     let entropy_term = if full { ts } else { ts / 2.0 };
     let _ = writeln!(scf, "          -S / Kb           = {}", fixed_or_stars(entropy, 12, 8));
@@ -600,10 +620,10 @@ fn tetrahedral(
 
 /// The lines of the main program after the Fermi energy: ranges of the bands, the energy that separates the
 /// semicore states, the Fermi energy, and `case.weight`.
-fn finish(input: &Input, bands: &Bands, gmax: f64, electrons: f64, found: Found) -> Result<Occupation> {
+fn finish(input: &Input, bands: &Bands, gmax: f64, electrons: f64, found: Found, paired: bool) -> Result<Occupation> {
     let (points, width) = (bands.points(), bands.width);
     let Found {
-        weights,
+        mut weights,
         mut scf,
         highest_band,
         printed,
@@ -677,6 +697,13 @@ fn finish(input: &Input, bands: &Bands, gmax: f64, electrons: f64, found: Found)
         fixed_or_stars(gmax, 7, 2)
     );
 
+    if paired {
+        // one spin component stands for both: from here on (the file of the weights, the density) the weights
+        // count twice, while the occupancies printed above are those of single states
+        for w in &mut weights {
+            *w *= 2.0;
+        }
+    }
     let mut weight_file = format!(
         "{} {} {}\n{points:8} K-POINTS\n",
         scientific(in_file.0, 23, 16),

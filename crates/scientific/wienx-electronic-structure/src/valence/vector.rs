@@ -29,6 +29,8 @@ pub struct KPoint {
     pub energies: Vec<f64>,
     /// Coefficients of every eigenvector, `indices.len()` each. Real vectors have zero imaginary parts.
     pub vectors: Vec<Vec<Complex64>>,
+    /// Weight of the k-point as `case.klist` gives it; 0 if the record does not hold it.
+    pub weight: f64,
 }
 
 /// Where the contents of `case.vector` are.
@@ -199,6 +201,7 @@ impl<'a> Reader<'a> {
             indices,
             energies,
             vectors,
+            weight: head.get(42..50).map_or(0.0, |b| reals(b)[0]),
         }))
     }
 }

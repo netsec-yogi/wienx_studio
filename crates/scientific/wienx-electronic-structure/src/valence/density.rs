@@ -26,6 +26,17 @@ pub struct Spheres {
     pub points: usize,
 }
 
+/// What `lapw2` needs to know of states with spin-orbit coupling: it is given one of their two spin components.
+#[derive(Debug, Clone, Copy)]
+pub struct SpinOrbit<'a> {
+    /// The share of that spin in every state, k-point by k-point (`case.normsoup` or `case.normsodn` of
+    /// `lapwso`). Where it ends, or cannot be read, the shares count as one.
+    pub norms: &'a str,
+    /// True for a spin-polarized calculation (the potential is `case.vspup` or `case.vspdn`). Without spin
+    /// polarization the two components give the same density, and the one that is read stands for both.
+    pub polarized: bool,
+}
+
 /// Sums the density inside all spheres.
 ///
 /// `vector` holds `case.vector`, `vsp` the spherical potential `r V` of every atom in Ry. At each k-point the
@@ -47,6 +58,7 @@ pub fn spheres(
     vsp: &[Vec<f64>],
     threads: usize,
     per_state: bool,
+    spin_orbit: Option<&SpinOrbit<'_>>,
 ) -> Result<Spheres> {
     let coordinates = input.coordinates.trim();
     if coordinates == "OCTAH" || coordinates == "TRIGO" {
@@ -79,8 +91,27 @@ pub fn spheres(
         }
     }
     let (mut eigenvalue_sum, mut electrons, mut points) = (0.0, 0.0f64, 0);
+    // with spin-orbit coupling: the share of this spin in every state, and one half where the density of one
+    // spin stands for both
+    let mut shares = spin_orbit.map(|so| so.norms.lines());
+    let half = if spin_orbit.is_some_and(|so| !so.polarized) {
+        0.5
+    } else {
+        1.0
+    };
     while let Some(point) = reader.next_point()? {
         let ne = point.energies.len();
+        let share = shares.as_mut().and_then(|lines| {
+            let values: Vec<f64> = lines
+                .take(ne.div_ceil(4))
+                .flat_map(|l| {
+                    l.split_whitespace()
+                        .map(wienx_core::fortran::read_real)
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Option<_>>()?;
+            (values.len() >= ne).then_some(values)
+        });
         let row = occupation.weights.get(points * occupation.width..).unwrap_or(&[]);
         if row.len() < ne || occupation.width < ne {
             return Err(Error::Invalid(format!(
@@ -89,10 +120,11 @@ pub fn spheres(
             )));
         }
         let weights = &row[..ne];
-        for (e, w) in point.energies.iter().zip(weights) {
+        for (n, (e, w)) in point.energies.iter().zip(weights).enumerate() {
             if *e >= input.emin && w.abs() > 1.0e-13 {
-                eigenvalue_sum += e * w * 1.0 * 1.0;
-                electrons += w * 1.0 * 1.0;
+                let vnorm = share.as_ref().map_or(1.0, |s| s[n]);
+                eigenvalue_sum += e * w * vnorm * half;
+                electrons += w * vnorm * half;
             }
         }
         // for the charges of every state the original takes all states from the lower limit on, whatever
