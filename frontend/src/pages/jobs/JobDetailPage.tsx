@@ -13,6 +13,7 @@ import { useApp } from "../../state/contexts";
 import type { IterationRecord, JobDetail } from "../../types/api";
 import { BandPlot } from "./BandPlot";
 import { DosPlot } from "./DosPlot";
+import { EosPanel } from "./EosPlot";
 import { JobActionDialog, JobStateBadge } from "./JobsPage";
 import { PostProcessDialog } from "./PostProcessDialog";
 
@@ -86,6 +87,8 @@ function Convergence({ detail }: { detail: JobDetail }) {
   }
   // only a spin-polarized calculation records a moment
   const magnetic = records.some((record) => record.moment != null);
+  // only a series of volumes says which volume an iteration belongs to
+  const volumes = records.some((record) => record.volume !== undefined);
   return (
     <div className="stack">
       <DistanceChart records={records} />
@@ -97,6 +100,11 @@ function Convergence({ detail }: { detail: JobDetail }) {
               <th scope="col" className="table__num">
                 Iteration
               </th>
+              {volumes && (
+                <th scope="col" className="table__num">
+                  Volume
+                </th>
+              )}
               <th scope="col" className="table__num">
                 Total energy (Ry)
               </th>
@@ -124,6 +132,7 @@ function Convergence({ detail }: { detail: JobDetail }) {
                 <th scope="row" className="table__num num">
                   {record.number}
                 </th>
+                {volumes && <td className="table__num num">{record.volume ?? "–"}</td>}
                 <td className="table__num num">{record.energy ?? "–"}</td>
                 <td className="table__num num">{record.distance ?? "–"}</td>
                 <td className="table__num num">{record.fermi_energy ?? "–"}</td>
@@ -209,8 +218,9 @@ function Files({ jobId, live }: { jobId: string; live: boolean }) {
   );
 }
 
-type Tab = "convergence" | "bands" | "dos" | "output" | "files";
+type Tab = "eos" | "convergence" | "bands" | "dos" | "output" | "files";
 const TABS: readonly { id: Tab; label: string }[] = [
+  { id: "eos", label: "Equation of state" },
   { id: "convergence", label: "Convergence" },
   { id: "bands", label: "Band structure" },
   { id: "dos", label: "Densities of states" },
@@ -222,7 +232,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   const { projects, reportError, notify } = useApp();
   const load = useCallback(() => api.job(jobId), [jobId]);
   const detail = usePolled(load, (data) => !isFinal(data.job.state));
-  const [tab, setTab] = useState<Tab>("convergence");
+  const [tab, setTab] = useState<Tab | null>(null);
   const [pending, setPending] = useState<{ kind: "cancel" | "delete"; job: JobDetail } | null>(null);
   const [continuing, setContinuing] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -275,6 +285,9 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   // what the calculation has, or is making now because it was asked for afterwards
   const bandsOptions = job.post?.bands_options ?? job.bands_options ?? null;
   const dosOptions = job.post?.dos_options ?? job.dos_options ?? null;
+  // a series of volumes opens on its equation of state
+  const series = job.volume_options != null;
+  const shownTab: Tab = tab ?? (series ? "eos" : "convergence");
   const usage = job.usage;
   const busy = usage !== null && data.elapsed_seconds !== null && data.elapsed_seconds >= 1 ? usage.cpu_seconds / data.elapsed_seconds : null;
   return (
@@ -422,13 +435,13 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
       </div>
       <Panel title="Details">
         <div className="tabs" role="tablist" aria-label="Details of the calculation">
-          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null)).map((entry) => (
+          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null) && (entry.id !== "eos" || series)).map((entry) => (
             <button
               key={entry.id}
               type="button"
               role="tab"
               id={`job-tab-${entry.id}`}
-              aria-selected={tab === entry.id}
+              aria-selected={shownTab === entry.id}
               aria-controls="job-tabpanel"
               className="tabs__tab"
               onClick={() => setTab(entry.id)}
@@ -437,12 +450,13 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
             </button>
           ))}
         </div>
-        <div role="tabpanel" id="job-tabpanel" aria-labelledby={`job-tab-${tab}`} className="tabs__panel">
-          {tab === "convergence" && <Convergence detail={data} />}
-          {tab === "bands" && <BandPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
-          {tab === "dos" && <DosPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
-          {tab === "output" && <Log jobId={job.id} live={live} />}
-          {tab === "files" && <Files jobId={job.id} live={live} />}
+        <div role="tabpanel" id="job-tabpanel" aria-labelledby={`job-tab-${shownTab}`} className="tabs__panel">
+          {shownTab === "eos" && <EosPanel detail={data} live={live} />}
+          {shownTab === "convergence" && <Convergence detail={data} />}
+          {shownTab === "bands" && <BandPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
+          {shownTab === "dos" && <DosPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
+          {shownTab === "output" && <Log jobId={job.id} live={live} />}
+          {shownTab === "files" && <Files jobId={job.id} live={live} />}
         </div>
       </Panel>
       {asking && (

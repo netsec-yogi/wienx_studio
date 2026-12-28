@@ -10,6 +10,7 @@ mod dos;
 mod estimate;
 mod init;
 mod programs;
+mod volume;
 
 use std::process::ExitCode;
 use wienx_core::{Error, Result};
@@ -194,6 +195,18 @@ const USAGE: &str = "usage:
                                     and prints one line of JSON with the divisions, the k-points of the
                                     whole Brillouin zone and of the irreducible wedge, and whether the mesh
                                     is shifted; changes the files of CASE, so use a copy of the struct file
+  wienx optimize CASE -volumes P1,P2,...
+                                    the struct files of a series of volumes (x optimize, choice 1): for every
+                                    change P of the volume in per cent CASE_vol_P.struct (the name of the
+                                    original, such as si_vol___-5.00.struct) with a, b and c scaled at
+                                    constant ratios; CASE_initial.struct is the template, made from
+                                    CASE.struct if it is not there. The series is run by wienx calculate
+                                    -volumes; the other choices of x optimize are not available
+  wienx eosfit CASE [-eos 2|3]      the Birch-Murnaghan equation of state (third order, or second with B'=4)
+                                    fitted to the volumes (bohr^3) and energies (Ry) in CASE.vol; writes
+                                    CASE.outputeos. The bulk modulus is in GPa with 1 Ry/bohr^3 = 14710.5 GPa
+                                    (x eosfit: 14703.6, so its B is 0.05 % smaller). Murnaghan, Vinet and
+                                    the other forms of x eosfit are not available
   wienx lapwso CASE [-c] [-up]      spin-orbit coupling in second variation (x lapwso): the eigenstates of
                                     lapw1 of both spins are the basis; -up for a spin-polarized calculation
                                     (CASE.vspup, CASE.vspdn and the files of lapw1 -up and -dn), -c is
@@ -332,6 +345,7 @@ const USAGE: &str = "usage:
                                     orbital potentials, k-points in
                                     parallel, forces, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-afm OPERATION]
+                  [-volumes P1,P2,... [-eos 2|3] [-refine N] [-vtol PERCENT]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
   wienx calculate CASE [-events FILE] -post [-bands OPTIONS...] [-dos OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
@@ -357,6 +371,18 @@ const USAGE: &str = "usage:
                                     initialisation and no iteration, FILE is continued.
                                     The history of the mixer is kept (as with -NI) if the cycle had ended by
                                     itself, stopped by .stop or out of iterations; else it starts anew
+                                    -volumes: the equation of state. After the initialisation the cycle
+                                    runs once for every change of the volume (per cent, at constant a:b:c;
+                                    struct files as wienx optimize), each from a new starting density
+                                    (dstart), with sphere radii, k-mesh and plane-wave limits as initialised;
+                                    CASE.scf and the densities of a volume are kept as CASE_vol_P.*. Then
+                                    the Birch-Murnaghan form of order -eos (default 3) is fitted and, at
+                                    most -refine times (default 1), the volume of its minimum is calculated
+                                    too, unless the volume calculated last lies within -vtol per cent of
+                                    it (default 0.1). Writes CASE.vol and CASE.outputeos; CASE is left at
+                                    the volume calculated last, where -bands and -dos then apply. Spheres
+                                    that would overlap at the smallest volume are refused before the first
+                                    cycle; a cycle that does not converge ends the series
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
                                     initialisation: the Fourier mesh of lapw0, the matrix size and the
                                     eigenvectors of lapw1 (an estimate; see validation/validate_memory.py).
@@ -435,6 +461,8 @@ pub fn run(args: &[String]) -> ExitCode {
         ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["kmesh", case, ref options @ ..] => init::kmesh_preview(case, options),
+        ["optimize", case, ref options @ ..] => volume::optimize(case, options),
+        ["eosfit", case, ref options @ ..] => volume::eosfit(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         ["lapwso", case, ref options @ ..] => programs::lapwso(case, options),
         ["spaghetti", case, ref options @ ..] => programs::spaghetti(case, options),

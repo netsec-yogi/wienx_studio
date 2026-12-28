@@ -61,6 +61,8 @@ Born effective charges, dielectric tensor, Raman tensors ──► infrared and 
 
 - Settings `kmesh: [n1, n2, n3]` and `kmesh_shift` beside `kpoints`; mapped to `-numk 0 N1 N2 N3` and
   `-nokshift`. `wienx dos` gets `-div`.
+  (Done 2026-12-28, D-059, as `POST /jobs/kmesh` and `wienx kmesh`. Not done: `-div` for the mesh of the
+  densities of states.)
 - New query (`POST /structures/kmesh`): points in the whole zone and in the irreducible wedge for a structure
   and divisions, from `kmesh::generate` after the symmetry search, so the dialog shows both numbers.
 - WIEN2k meshes contain Γ unless shifted; the dialog names the two choices as they are ("contains Γ" and
@@ -70,6 +72,13 @@ Born effective charges, dielectric tensor, Raman tensors ──► infrared and 
   unequal divisions).
 
 ### Stage C — volume optimization
+
+Done 2026-12-28 (DECISIONS D-060), with these changes to the plan below: the series is `wienx calculate
+-volumes` in one directory, as `optimize.job` of WIEN2k runs it (one initialisation, then a starting density
+and a cycle per volume), not a directory and an initialisation per volume; `wienx optimize` only writes the
+struct files, as `x optimize`; the fit is linear least squares alone (the form is linear in its coefficients,
+no refinement is needed); Murnaghan is not offered; refinement means the calculation at the fitted minimum;
+the whole series was compared with the original for silicon only.
 
 - Engine command `wienx optimize CASE -volume ...`: structures at scaled volumes (all lattice lengths scaled
   by the cube root, positions kept), each in its own subdirectory, a full initialisation and cycle each with

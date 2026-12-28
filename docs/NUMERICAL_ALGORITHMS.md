@@ -262,6 +262,31 @@ The cycle of WIEN2k is a shell script. What it does to the numbers, as migrated 
 
 Not migrated: everything else of `run_lapw` (spin, spin-orbit coupling, hybrid functionals, forces and the switch of `case.in2` to `FOR`, moving atoms, `-p`, iterative diagonalization, `-in1new`, restart of the mixer after `riter` iterations, removal of `case.broyd*`).
 
+## Volume series and equation of state (`optimize`, `optimize.job`, `eosfit`)
+
+- `optimize` (choice 1): the fourth line of the struct file is read with `6F10.6`, `a`, `b`, `c` are multiplied
+  by `(1 + p/100)**(1./3.)` and all six numbers written with `6F10.6`; every other line is copied as `A79`
+  (cut or padded to 79 columns). The exponent is a single-precision constant, 0.3333333432674408 once promoted,
+  so the factor differs from the cube root in its eighth digit; WienX keeps it (`volume::scaled`) to write the
+  same files. The names carry the change as `F7.2` with underscores for blanks (`case_vol___-5.00.struct`).
+  `case_initial.struct` is the template and is reused by a later run unless removed.
+- `optimize.job`: per struct file `cp` to `case.struct`, `clmextrapol_lapw` (the density extrapolated from the
+  one before; alternative named in the script: `x dstart`), `run_lapw -ec 0.00001`, `save_lapw`. Nothing else
+  of the initialisation is repeated: sphere radii, `case.in1` (RKmax), `case.in2` (GMAX), `case.in0` (Fourier
+  mesh) and `case.klist` (in internal coordinates, so unchanged by a uniform scaling) stay. WienX does the
+  same with `dstart` per volume.
+- `eosfit` reads `case.vol` (volume, energy per line) and fits, by `lmdif` with `ftol = 1e-16` from the
+  starting values V0 = the third volume, B = 100 GPa, B' = 5: EOS2, Murnaghan, Birch-Murnaghan (third order),
+  Vinet-Rose and Poirier-Tarantola. Its Birch-Murnaghan energy is
+  `E0 + 9/16 (B/14703.6) V0 [(η²-1)³ B' + (η²-1)² (6 - 4η²)]`, `η = (V0/V)^(1/3)`. With `x = V^(-2/3)` this is a
+  cubic polynomial in `x` (a quadratic one for B' = 4), so the least-squares fit is linear: WienX
+  (`wienx_scf::eos`) solves the normal equations in the variable `x/x_mid - 1` and energies from their mean,
+  takes the stationary point with positive curvature, and gets `B0 = 4/9 E_yy / V0` and
+  `B0' = 4 + 2/3 E_yyy / E_yy` from the derivatives with respect to `y = x/x0 - 1`.
+- Constant: `eosfit` converts with 14703.6 GPa per Ry/bohr³; CODATA 2018 gives 14710.5076 (Ry =
+  2.1798723611e-18 J, bohr = 0.529177210903e-10 m). WienX uses the latter; its B0 is larger by the factor
+  1.00047.
+
 ## Total energy
 
 Assembled in `SRC_mixer/scfana.f` from labels in `case.scf`: the `:SUM` eigenvalue sum, the `:DEN` density integral, core eigenvalues times occupations, and optional orbital, van der Waals and dispersion terms. Hybrids and meta-GGAs add further terms.

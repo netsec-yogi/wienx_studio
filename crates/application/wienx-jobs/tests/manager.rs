@@ -35,6 +35,16 @@ esac
 test -s case.struct || { echo "no struct file" >&2; exit 2; }
 echo '{"event":"stage","stage":"init"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
+case "$*" in *" -volumes -3,0,3,6 -eos 3 -init "*)
+  echo "a series of volumes: $*"
+  echo '{"event":"volume","state":"started","number":1,"of":4,"change_percent":-3.0,"refinement":false}' >> "$events"
+  echo '{"event":"iteration","number":1,"energy":"-1.5","distance":"0.1","volume":1}' >> "$events"
+  echo '{"event":"volume","state":"finished","number":1,"of":4,"change_percent":-3.0,"refinement":false,"volume":262.1,"energy":-1.5}' >> "$events"
+  echo '{"event":"volume","state":"started","number":2,"of":4,"change_percent":0.0,"refinement":false}' >> "$events"
+  echo '{"event":"eos","order":3,"volume":270.0,"final":false}' >> "$events"
+  echo '{"event":"eos","order":3,"volume":271.0,"final":true}' >> "$events"
+  echo '{"event":"end","result":"converged","energy":"-1.5"}' >> "$events"; exit 0;;
+esac
 echo '{"event":"cycle","number":1,"left":2}' >> "$events"
 echo '{"event":"program","name":"lapw0","state":"started"}' >> "$events"
 case "$what" in busy) n=0; while [ $n -lt 400000 ]; do n=$((n+1)); done;; esac
@@ -126,6 +136,7 @@ fn request(name: &str, what: &str) -> Request {
         threads: Some(3),
         bands_options: None,
         dos_options: None,
+        volume_options: None,
     }
 }
 
@@ -147,6 +158,44 @@ fn alive(pid: u32) -> bool {
         Ok(stat) => !stat.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'),
         Err(_) => false,
     }
+}
+
+#[test]
+fn a_series_of_volumes_reaches_the_engine_and_its_record_is_read() {
+    let f = Fixture::new("volumes");
+    let m = f.manager(1);
+    let options = ["-volumes", "-3,0,3,6", "-eos", "3"];
+    let asked = Request {
+        volume_options: Some(options.iter().map(|o| (*o).to_string()).collect()),
+        ..request("series", "ok")
+    };
+    let job = m.submit(&asked).unwrap();
+    assert_eq!(wait(&m, &job.id, State::is_final), State::Completed);
+    // the options stand before those of the initialisation, and the manifest keeps them
+    assert!(m
+        .log(&job.id, 10_000)
+        .unwrap()
+        .contains("-volumes -3,0,3,6 -eos 3 -init -numk 10 -scf ok"));
+    assert_eq!(
+        m.get(&job.id).unwrap().volume_options.as_deref().map(<[String]>::len),
+        Some(4)
+    );
+    let p = m.progress(&job.id).unwrap();
+    // of every volume the last word: the first has finished, the second only begun; of the fits the last
+    let volumes: Vec<(u64, &str)> = p
+        .volumes
+        .iter()
+        .map(|v| (v["number"].as_u64().unwrap(), v["state"].as_str().unwrap()))
+        .collect();
+    assert_eq!(volumes, [(1, "finished"), (2, "started")]);
+    assert_eq!(p.volumes[0]["volume"], 262.1);
+    assert_eq!(p.eos.unwrap()["volume"], 271.0);
+    assert_eq!(p.iterations[0]["volume"], 1);
+    // another job has neither
+    let plain = m.submit(&request("plain", "ok")).unwrap();
+    wait(&m, &plain.id, State::is_final);
+    let p = m.progress(&plain.id).unwrap();
+    assert!(p.volumes.is_empty() && p.eos.is_none() && m.get(&plain.id).unwrap().volume_options.is_none());
 }
 
 #[test]

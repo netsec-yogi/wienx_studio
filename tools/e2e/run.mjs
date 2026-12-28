@@ -685,6 +685,74 @@ try {
     if (open !== undefined) assert.equal((await api("POST", `/jobs/${open.job.id}/postprocess`, { density_of_states: true })).status, 400);
   });
 
+  await step("a volume optimization: the real engine runs the series, fits the equation of state and ends at its minimum", async () => {
+    await api("POST", "/projects", { name: "Silicon volume" });
+    const start = async (name, range) => {
+      await page.goto(`${base}/#/jobs`);
+      await page.reload();
+      await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+      await page.getByRole("button", { name: "New calculation" }).first().click();
+      await dialog.getByLabel("Project").selectOption({ label: "Silicon volume" });
+      await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/reference/si/si.struct"));
+      await dialog.getByText(/si\.struct \(/).waitFor();
+      await dialog.getByLabel("Name").fill(name);
+      await dialog.getByLabel("Kind of calculation").selectOption({ label: "Volume optimization: equation of state" });
+      await dialog.getByLabel("Range of the volume (± %)").fill(range);
+      await dialog.getByLabel("Number of volumes").fill("4");
+      await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
+      await dialog.getByLabel("Energy convergence (Ry)").fill("0.00001");
+      await dialog.getByRole("button", { name: "Start calculation" }).click();
+      await page.getByRole("heading", { level: 1, name }).waitFor();
+      const job = (await api("GET", "/jobs")).body.find((j) => j.job.name === name);
+      for (let n = 0; n < 1600; n += 1) {
+        const now = (await api("GET", `/jobs/${job.job.id}`)).body;
+        if (now.job.state !== "running" && now.job.state !== "queued") return now;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw new Error("the series does not end");
+    };
+    // spheres of 2.1 bohr overlap when the volume shrinks by 30 per cent: refused before the first cycle, in the engine's words
+    const refused = await start("si too small", "30");
+    assert.equal(refused.job.state, "failed");
+    assert.match(refused.job.message, /with the volume changed by -30 per cent the spheres of atoms 1 and 1 overlap/);
+    assert.deepEqual([refused.iterations, refused.volume_records.length, refused.eos], [0, 0, null]);
+    await page.getByText(/with the volume changed by -30 per cent the spheres of atoms/).first().waitFor();
+
+    // -12, -4, 4, 12 per cent, then the fitted minimum (on this coarse mesh near +10.6 per cent)
+    const done = await start("si volume", "12");
+    assert.deepEqual([done.job.state, done.result, done.volumes], ["completed", "converged", 5]);
+    assert.deepEqual(done.job.volume_options, ["-volumes", "-12,-4,4,12", "-eos", "3", "-refine", "1", "-vtol", "0.1"]);
+    assert.deepEqual(done.volume_records.map((v) => [v.number, v.state, v.refinement]), [[1, "finished", false], [2, "finished", false], [3, "finished", false], [4, "finished", false], [5, "finished", true]]);
+    const eos = done.eos;
+    assert.deepEqual([eos.order, eos.final, eos.bracketed, eos.settled, eos.points.length, eos.curve.length], [3, true, true, true, 5, 61]);
+    assert.ok(eos.volume > 290 && eos.volume < 310 && eos.bulk_modulus_gpa > 50 && eos.bulk_modulus_gpa < 110, JSON.stringify(eos));
+    assert.ok(Math.abs(done.volume_records[4].change_percent - eos.change_percent) < 0.1);
+    // every iteration belongs to a volume, and the energy of the job is the one of the last volume
+    assert.ok(done.iteration_records.every((r) => r.volume >= 1 && r.volume <= 5));
+    assert.equal(done.end.energy, done.volume_records[4].energy_text);
+    // the page opens on the equation of state: the plot, the parameters as the engine gave them, the volumes
+    await page.reload();
+    await page.getByRole("tab", { name: "Equation of state", selected: true }).waitFor();
+    await page.getByRole("img", { name: new RegExp(`Total energy against volume: 5 calculated volumes and the fitted Birch-Murnaghan curve with its minimum at ${eos.volume.toFixed(3).replace(".", "\\.")} cubic bohr`) }).waitFor();
+    await page.getByText(`${eos.bulk_modulus_gpa.toFixed(2)} GPa`).waitFor();
+    await page.getByText(`${eos.energy.toFixed(6)} Ry`).waitFor();
+    assert.equal(await page.locator(".eos__point").count(), 5);
+    const rows = page.getByRole("table", { name: "Volumes of the series" }).getByRole("row");
+    assert.equal(await rows.count(), 6);
+    await rows.nth(5).getByText("converged (at the fitted minimum)").waitFor();
+    assert.equal(await page.getByText(/The volume calculated last is not the minimum/).count(), 0);
+    // the export is the table of the engine
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export volumes and fit (CSV)" }).click()]);
+    const csv = readFileSync(await download.path(), "utf8").split("\n");
+    assert.equal(csv[4], "change_percent,volume_bohr3,energy_Ry,curve_minus_energy_Ry,pressure_GPa");
+    assert.equal(csv.length, 11);
+    assert.equal(csv[5].split(",")[1], String(eos.points[0].volume));
+    // the files of the series are among the files of the job
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "case.outputeos", exact: true }).click();
+    await page.getByLabel("Content of case.outputeos").getByText(/Equation of state: Birch-Murnaghan, order 3/).waitFor();
+  });
+
   assert.deepEqual(errors, [], "uncaught errors in the page");
   console.log(`\n${steps.length} steps passed`);
 } catch (e) {

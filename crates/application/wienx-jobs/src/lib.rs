@@ -127,6 +127,10 @@ pub struct Request {
     /// With it the densities of states follow a cycle that converged: the options of `wienx dos`.
     #[serde(default)]
     pub dos_options: Option<Vec<String>>,
+    /// With it the calculation is a series of volumes with the fit of the equation of state: the options
+    /// `-volumes …` of `wienx calculate`, with `-eos`, `-refine` and `-vtol` if given.
+    #[serde(default)]
+    pub volume_options: Option<Vec<String>>,
 }
 
 /// What a calculation that has converged is asked to do afterwards.
@@ -197,6 +201,9 @@ pub struct Job {
     /// of states made later, the options of those.
     #[serde(default)]
     pub dos_options: Option<Vec<String>>,
+    /// The options of the series of volumes, if the calculation is one (`wienx calculate -volumes …`).
+    #[serde(default)]
+    pub volume_options: Option<Vec<String>>,
     /// While the job is queued or running only for what follows a converged calculation: what was asked for.
     #[serde(default)]
     pub post: Option<Post>,
@@ -375,6 +382,11 @@ pub struct Progress {
     pub settled: bool,
     /// What the engine expects the cycle to hold at most, in bytes: its estimate after the initialisation.
     pub estimated_memory_bytes: Option<u64>,
+    /// Of a series of volumes: every volume that was begun, as the engine recorded it last (`started`, or
+    /// `finished` with volume and energy), in the order of the calculation.
+    pub volumes: Vec<Value>,
+    /// Of a series of volumes: the last fit of the equation of state, as the engine recorded it.
+    pub eos: Option<Value>,
 }
 
 /// A file of a calculation.
@@ -891,6 +903,7 @@ fn whole(command: &mut Command, job: &Job) {
                 .iter()
                 .flat_map(|operation| ["-afm", operation.as_str()]),
         )
+        .args(job.volume_options.iter().flatten())
         .arg("-init")
         .args(&job.init_options)
         .arg("-scf")
@@ -951,6 +964,13 @@ fn progress_of(dir: &Path) -> Progress {
                 progress.settled = true;
                 progress.iterations.push(event);
             }
+            Some("volume") => {
+                // the record of a volume that was begun again (after an interruption) replaces the earlier one
+                let number = event.get("number").cloned();
+                progress.volumes.retain(|v| v.get("number") != number.as_ref());
+                progress.volumes.push(event);
+            }
+            Some("eos") => progress.eos = Some(event),
             Some("end") => {
                 progress.program = None;
                 progress.end = Some(event);
@@ -1134,6 +1154,7 @@ impl Manager {
             threads: request.threads,
             bands_options: request.bands_options.clone(),
             dos_options: request.dos_options.clone(),
+            volume_options: request.volume_options.clone(),
             post: None,
             post_runs: 0,
             pid: None,

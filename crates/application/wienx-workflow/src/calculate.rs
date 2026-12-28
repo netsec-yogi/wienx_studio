@@ -1,12 +1,17 @@
 //! A whole calculation as one command: initialisation and cycle, with a record of events for whoever
 //! watches the run from outside.
 
+use crate::volume::{self, Point, Series};
 use crate::{init, programs};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 use wienx_core::{Error, Result};
 use wienx_scf::cycle::{End, Event, Spin};
+use wienx_scf::eos::{Fit, Order};
+
+/// Bohr radius in angstrom (CODATA 2018), as `nn` and `x eosfit` of WIEN2k use it.
+const BOHR: f64 = wienx_core::constants::legacy::BOHR_ANGSTROM;
 
 /// The file of events: one JSON object per line, written out at once.
 struct Record(Option<std::fs::File>);
@@ -108,6 +113,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     let mut for_bands: Option<Vec<&str>> = None;
     let mut for_dos: Option<Vec<&str>> = None;
+    let (mut volumes, mut eos_order, mut refinements, mut volume_tolerance) = (None, None, None, None);
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -134,6 +140,17 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 between = Some(*words.next().ok_or_else(|| {
                     Error::Invalid("-afm needs the operation between the spins, such as 0.5,0.5,0.5".into())
                 })?);
+            }
+            ("-volumes" | "-eos" | "-refine" | "-vtol", 0) => {
+                let value = words
+                    .next()
+                    .ok_or_else(|| Error::Invalid(format!("{word} needs a value")))?;
+                match *word {
+                    "-volumes" => volumes = Some(*value),
+                    "-eos" => eos_order = Some(*value),
+                    "-refine" => refinements = Some(*value),
+                    _ => volume_tolerance = Some(*value),
+                }
             }
             ("-init", 0) => target = 1,
             ("-scf", 0 | 1) => target = 2,
@@ -171,6 +188,20 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     if let Some(options) = &for_dos {
         crate::dos::check(options).map_err(|e| Error::Invalid(format!("the densities of states: {e}")))?;
     }
+    let series = match volumes {
+        Some(changes) => Some(Series::new(changes, eos_order, refinements, volume_tolerance)?),
+        None if eos_order.or(refinements).or(volume_tolerance).is_some() => {
+            return Err(Error::Invalid("-eos, -refine and -vtol belong to -volumes".into()));
+        }
+        None => None,
+    };
+    if series.is_some() && (post || between.is_some()) {
+        return Err(Error::Invalid(
+            "-volumes does not go with -post, and not yet with -afm (the series is not validated for it)".into(),
+        ));
+    }
+    // the volumes an earlier run of the series finished
+    let finished: Vec<Point> = if go_on { volumes_in(&before) } else { Vec::new() };
     if between.is_some() {
         if post {
             return Err(Error::Invalid("-post does not go with -afm".into()));
@@ -195,6 +226,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         (find_symmetry, exact, set_radii),
         (&for_init, between),
         (&for_scf, for_bands.as_deref()),
+        series.as_ref().map(|s| (s, finished)),
         &mut record,
     );
     // the band structure of the converged calculation, if asked for
@@ -316,6 +348,7 @@ fn stages(
     (find_symmetry, exact, set_radii): (bool, Option<&str>, bool),
     (for_init, between): (&[&str], Option<&str>),
     (for_scf, for_bands): (&[&str], Option<&[&str]>),
+    series: Option<(&Series, Vec<Point>)>,
     record: &mut Record,
 ) -> Result<End> {
     let (given, structure) = (format!("{case}.struct_given"), format!("{case}.struct"));
@@ -358,8 +391,29 @@ fn stages(
     if let Some(options) = for_bands {
         crate::bands::check(case, options).map_err(|e| Error::Invalid(format!("the band structure: {e}")))?;
     }
-    // what the cycle will hold, for the memory check of the job manager; a calculation does not depend on it
-    match crate::estimate::memory(case) {
+    // the template of a series of volumes is the struct file as the initialisation left it: made right after
+    // it, and kept when a series goes on (case.struct is then the file of one of its volumes)
+    let template = match &series {
+        Some(_) => Some(volume::template(case, !done)?.0),
+        None => None,
+    };
+    // what the cycle will hold, for the memory check of the job manager; a calculation does not depend on it.
+    // For a series of volumes: at its largest volume, where the basis is largest
+    let largest = series
+        .as_ref()
+        .and_then(|(s, _)| s.changes.iter().copied().max_by(f64::total_cmp))
+        .filter(|change| *change > 0.0);
+    let estimate = match (&template, largest) {
+        (Some(initial), Some(change)) => {
+            let now = wienx_core::files::read(&structure)?;
+            programs::replace(&structure, &volume::bytewise(&volume::scaled(initial, change)?))?;
+            let estimate = crate::estimate::memory(case);
+            programs::replace(&structure, &now)?;
+            estimate
+        }
+        _ => crate::estimate::memory(case),
+    };
+    match estimate {
         Ok(e) => record.add(json!({ "event": "estimate", "memory_bytes": e.bytes, "largest": e.programs.iter().max_by_key(|p| p.1).map(|p| p.0),
             "mesh": e.mesh, "matrix_size": e.matrix, "complex": e.complex, "k_points": e.k_points, "eigenvalues_assumed": e.eigenvalues,
             "k_points_at_once": e.together, "spin_polarized": e.spin_polarized })),
@@ -367,33 +421,210 @@ fn stages(
     }
     record.add(json!({ "event": "stage", "stage": "scf" }));
     let before = earlier.map_or(0, |e| e.iterations);
+    if let (Some((series, finished)), Some(initial)) = (series, template) {
+        return volumes(case, series, &initial, finished, for_scf, before, record);
+    }
+    let mut for_scf = for_scf.to_vec();
+    if done && earlier.is_some_and(|e| e.ended_by_itself) && !for_scf.contains(&"-NI") {
+        for_scf.push("-NI");
+    }
+    Ok(cycle(case, &for_scf, before, None, record)?.0)
+}
+
+/// The cycle, with its events in the record: the end, and the number of iterations it ran. `before` iterations
+/// were recorded earlier and are counted on; `volume` is the number of the volume of a series.
+fn cycle(case: &str, for_scf: &[&str], before: u32, volume: Option<usize>, record: &mut Record) -> Result<(End, u32)> {
     // As run_lapw: the charge is tested only if -cc is given, the energy unless only -cc is given.
     let charge_tested = for_scf.contains(&"-cc");
     let energy_tested = for_scf.contains(&"-ec") || !charge_tested;
-    let mut report = |event: &Event| {
-        match event {
-        Event::Cycle { number, left } => record.add(json!({ "event": "cycle", "number": before + number, "left": left })),
+    let mut ran = 0;
+    let mut report = |event: &Event| match event {
+        Event::Cycle { number, left } => {
+            record.add(json!({ "event": "cycle", "number": before + number, "left": left }));
+        }
         Event::Started(step, spin) => {
-            record.add(of_spin(json!({ "event": "program", "name": step.name(), "state": "started" }), *spin));
+            record.add(of_spin(
+                json!({ "event": "program", "name": step.name(), "state": "started" }),
+                *spin,
+            ));
         }
         Event::Finished(step, spin, time) => record.add(of_spin(
             json!({ "event": "program", "name": step.name(), "state": "finished", "seconds": time.as_secs_f64() }),
             *spin,
         )),
-        Event::Iteration(i) => record.add(json!({
-            "event": "iteration", "number": before + i.number, "energy": i.energy, "distance": i.distance,
-            "fermi_energy": last(case, ":FER"), "moment": moment(case),
-            "energy_converged": energy_tested.then_some(i.energy_test.converged), "energy_change": i.energy_test.difference,
-            "charge_converged": charge_tested.then_some(i.charge_test.converged),
-            "seconds": i.times.iter().map(|(_, t)| t.as_secs_f64()).sum::<f64>(),
-        })),
-    }
+        Event::Iteration(i) => {
+            ran = i.number;
+            let mut event = json!({
+                "event": "iteration", "number": before + i.number, "energy": i.energy, "distance": i.distance,
+                "fermi_energy": last(case, ":FER"), "moment": moment(case),
+                "energy_converged": energy_tested.then_some(i.energy_test.converged), "energy_change": i.energy_test.difference,
+                "charge_converged": charge_tested.then_some(i.charge_test.converged),
+                "seconds": i.times.iter().map(|(_, t)| t.as_secs_f64()).sum::<f64>(),
+            });
+            if let Some(volume) = volume {
+                event["volume"] = json!(volume);
+            }
+            record.add(event);
+        }
     };
-    let mut for_scf = for_scf.to_vec();
-    if done && earlier.is_some_and(|e| e.ended_by_itself) && !for_scf.contains(&"-NI") {
-        for_scf.push("-NI");
+    let end = programs::scf_reporting(case, for_scf, &mut report)?.end;
+    Ok((end, ran))
+}
+
+/// The volumes that the record of events names as finished, in the order of their calculation.
+fn volumes_in(record: &str) -> Vec<Point> {
+    record
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|e| e["event"] == "volume" && e["state"] == "finished")
+        .filter_map(|e| {
+            Some(Point {
+                change: e["change_percent"].as_f64()?,
+                volume: e["volume"].as_f64()?,
+                energy: e["energy"].as_f64()?,
+            })
+        })
+        .collect()
+}
+
+/// The event of a fit: its parameters, the points with their distance from the curve and their pressure, and
+/// the curve itself at 61 volumes from a tenth of the width below the smallest volume to a tenth above the
+/// largest, so that whoever draws it needs no formula.
+fn eos_event(points: &[Point], fit: &Fit, series: &Series, initial: [f64; 3], last: bool) -> Value {
+    let reference = volume::reference(points);
+    let scale = (fit.volume / reference).cbrt();
+    let lattice = initial.map(|a| a * scale);
+    let (low, high) = points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.volume), h.max(p.volume)));
+    let (from, width) = (low - 0.1 * (high - low), 1.2 * (high - low));
+    let curve: Vec<[f64; 2]> = (0..=60)
+        .map(|n| from + width * f64::from(n) / 60.0)
+        .map(|v| [v, fit.energy_at(v)])
+        .collect();
+    let table: Vec<Value> = points
+        .iter()
+        .map(|p| {
+            json!({ "change_percent": p.change, "volume": p.volume, "energy": p.energy,
+                "difference": fit.energy_at(p.volume) - p.energy, "pressure_gpa": fit.pressure_at(p.volume) })
+        })
+        .collect();
+    json!({ "event": "eos", "order": if fit.order == Order::Third { 3 } else { 2 },
+        "volume": fit.volume, "energy": fit.energy, "bulk_modulus_gpa": fit.bulk_modulus, "derivative": fit.derivative,
+        "residual": fit.residual, "largest_difference": fit.largest, "bracketed": fit.bracketed,
+        "change_percent": (fit.volume / reference - 1.0) * 100.0,
+        "lattice": lattice, "lattice_angstrom": lattice.map(|a| a * BOHR), "volume_angstrom3": fit.volume * BOHR.powi(3),
+        "settled": series.settled(points, fit), "tolerance_percent": series.tolerance, "final": last,
+        "points": table, "curve": curve })
+}
+
+/// The series of volumes of `-volumes`, as `optimize.job` of WIEN2k runs it with a new starting density for
+/// every volume (`x dstart`, the alternative that the script names to its extrapolation of the density):
+/// the struct file of the volume becomes `case.struct`, the density starts from the atoms, the cycle runs,
+/// and `case.scf` and the densities are kept under the name of the volume. Everything else stays as the
+/// initialisation made it for the volume given: sphere radii, k-mesh, plane-wave limits and the mesh of
+/// the Fourier transform, as in the original. After the series the Birch-Murnaghan form is fitted and,
+/// if refinements are allowed, the volume of its minimum is calculated too; the case is left at the volume
+/// calculated last. A cycle that does not converge ends the series: its energy cannot be fitted.
+///
+/// With `finished` (the volumes an earlier run recorded) the series goes on behind them; a volume that was
+/// cut off starts again from the atoms.
+fn volumes(
+    case: &str,
+    series: &Series,
+    initial: &str,
+    finished: Vec<Point>,
+    for_scf: &[&str],
+    before: u32,
+    record: &mut Record,
+) -> Result<End> {
+    let structure = format!("{case}.struct");
+    let lattice = volume::lattice(initial)?;
+    let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
+    let spin_polarized = filled("clmup") && filled("clmdn");
+    let place = |change: f64| -> Result<String> {
+        let name = volume::name(case, change);
+        programs::replace(
+            &format!("{name}.struct"),
+            &volume::bytewise(&volume::scaled(initial, change)?),
+        )?;
+        if let Some((i, j, d)) = programs::overlaps(&format!("{name}.struct"))?.first() {
+            return Err(Error::Invalid(format!(
+                "with the volume changed by {change} per cent the spheres of atoms {} and {} overlap (distance {d:.5} \
+                 bohr): the series needs smaller spheres from the start (initialisation with -red), the same for \
+                 all volumes",
+                i + 1,
+                j + 1
+            )));
+        }
+        Ok(name)
+    };
+    // the smallest volume is tested before anything runs
+    if let Some(smallest) = series.changes.iter().copied().min_by(f64::total_cmp) {
+        place(smallest)?;
     }
-    Ok(programs::scf_reporting(case, &for_scf, &mut report)?.end)
+    let mut points = finished;
+    let mut iterations = before;
+    let mut for_scf = for_scf.to_vec();
+    for_scf.retain(|o| *o != "-NI");
+    while let Some(change) = series.next(&points)? {
+        let (number, refinement) = (points.len() + 1, points.len() >= series.changes.len());
+        let name = place(change)?;
+        record.add(
+            json!({ "event": "volume", "state": "started", "number": number, "of": series.changes.len(),
+            "change_percent": change, "refinement": refinement }),
+        );
+        wienx_core::files::copy(format!("{name}.struct"), &structure)?;
+        // the starting density of this volume, and a file of the cycle that holds this volume only
+        programs::dstart(case, &[])?;
+        if spin_polarized {
+            for spin in ["-up", "-dn"] {
+                programs::dstart(case, &[spin])?;
+            }
+        }
+        let _ = std::fs::remove_file(format!("{case}.scf"));
+        let (end, ran) = cycle(case, &for_scf, iterations, Some(number), record)?;
+        iterations += ran;
+        if end != End::Converged {
+            return Ok(end);
+        }
+        let number_of = |label: &str| {
+            last(case, label)
+                .and_then(|w| w.parse::<f64>().ok())
+                .ok_or_else(|| Error::Invalid(format!("{case}.scf has no {label} line with a number after the cycle")))
+        };
+        let point = Point {
+            change,
+            volume: number_of(":VOL")?,
+            energy: number_of(":ENE")?,
+        };
+        for ending in ["scf", "clmsum", "clmup", "clmdn"] {
+            if filled(ending) {
+                wienx_core::files::copy(format!("{case}.{ending}"), format!("{name}.{ending}"))?;
+            }
+        }
+        points.push(point);
+        record.add(
+            json!({ "event": "volume", "state": "finished", "number": number, "of": series.changes.len(),
+            "change_percent": change, "refinement": refinement, "volume": point.volume, "energy": point.energy,
+            "energy_text": last(case, ":ENE") }),
+        );
+        programs::replace(&format!("{case}.vol"), volume::vol_file(&points).as_bytes())?;
+        // the fit so far, as soon as there are points enough for it
+        if points.len() >= series.changes.len() {
+            let fit = volume::fit(&points, series.order)?;
+            let more = series.next(&points)?.is_some();
+            record.add(eos_event(&points, &fit, series, lattice, !more));
+            let text = volume::report(&points, &fit, Some((lattice, volume::reference(&points))));
+            programs::replace(&format!("{case}.outputeos"), text.as_bytes())?;
+        }
+    }
+    if points.len() < series.changes.len() {
+        return Err(Error::Invalid(
+            "the series of volumes ended before its last volume".into(),
+        ));
+    }
+    Ok(End::Converged)
 }
 
 /// The struct file with the symmetry `sgroup` finds, as by hand: `x sgroup; cp case.struct_sgroup case.struct`.

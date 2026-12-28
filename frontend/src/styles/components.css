@@ -1139,3 +1139,15 @@ fieldset.stack > legend {
   padding: 0 var(--space-1);
   font-weight: 600;
 }
+
+/* a calculated point of the equation of state, over the plot */
+.eos__point {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: var(--chart-line-2);
+  border: 1.5px solid var(--bg-raised, var(--bg));
+  pointer-events: none;
+}

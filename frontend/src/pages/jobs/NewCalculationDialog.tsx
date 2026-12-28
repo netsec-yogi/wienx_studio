@@ -54,6 +54,16 @@ const PRECISIONS = [
   { value: "3", label: "3: highest, slow" },
 ] as const;
 
+const KINDS = [
+  { value: "scf", label: "Self-consistent field: one structure" },
+  { value: "volume", label: "Volume optimization: equation of state" },
+] as const;
+
+const EOS_ORDERS = [
+  { value: "3", label: "Third order: V0, E0, B0 and B0′ fitted" },
+  { value: "2", label: "Second order: B0′ fixed at 4" },
+] as const;
+
 const MESH_PRESETS: readonly { label: string; title: string; divisions: [string, string, string] }[] = [
   { label: "3D bulk", title: "8 × 8 × 8: a starting mesh for a small cell of a bulk crystal", divisions: ["8", "8", "8"] },
   { label: "2D (vacuum along c)", title: "12 × 12 × 1: a layer or slab; one division along the vacuum", divisions: ["12", "12", "1"] },
@@ -120,6 +130,13 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [energyLimit, setEnergyLimit] = useState("0.0001");
   const [chargeLimit, setChargeLimit] = useState("");
   const [iterations, setIterations] = useState("40");
+  const [kind, setKind] = useState<"scf" | "volume">("scf");
+  const [volumeRange, setVolumeRange] = useState("10");
+  const [volumePoints, setVolumePoints] = useState("5");
+  const [eosOrder, setEosOrder] = useState<"3" | "2">("3");
+  const [refinements, setRefinements] = useState("1");
+  const [volumeTolerance, setVolumeTolerance] = useState("0.1");
+  const [reduction, setReduction] = useState("");
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -127,8 +144,19 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const rkmaxRange = rkmax.trim() !== "" && (Number(rkmax) < 2 || Number(rkmax) > 12) ? "RKmax must be between 2 and 12." : null;
   const broadeningRange =
     broadening.trim() !== "" && !(Number(broadening) > 0 && Number(broadening) <= 0.02) ? "The broadening must be above 0 and at most 0.02 Ry." : null;
+  const required = (text: string, what: string) => (text.trim() === "" ? `${what} is needed.` : null);
+  const within = (text: string, low: number, high: number, message: string) => (text.trim() !== "" && !(Number(text) >= low && Number(text) <= high) ? message : null);
+  const series = kind === "volume";
   const errors = {
     name: name.trim() === "" ? "A calculation needs a name." : null,
+    volumeRange: series ? (required(volumeRange, "The range") ?? decimalError(volumeRange, "The range") ?? within(volumeRange, 0.5, 30, "The range must be between 0.5 and 30 per cent.")) : null,
+    volumePoints: series ? (required(volumePoints, "The number of volumes") ?? integerError(volumePoints, "The number of volumes", eosOrder === "3" ? 4 : 3, 21)) : null,
+    refinements: series ? (required(refinements, "The number of refinements") ?? integerError(refinements, "The number of refinements", 0, 5)) : null,
+    volumeTolerance: series
+      ? (required(volumeTolerance, "The tolerance") ?? decimalError(volumeTolerance, "The tolerance") ?? within(volumeTolerance, 0.01, 5, "The tolerance must be between 0.01 and 5 per cent."))
+      : null,
+    reduction: decimalError(reduction, "The reduction") ?? within(reduction, 0, 50, "The reduction must be between 0 and 50 per cent."),
+    series: series && spin === "yes" && spinOperation.trim() !== "" ? "A volume optimization is not available yet with an operation between the spins." : null,
     file: source === "file" && file === null ? "Choose the struct file of the structure." : null,
     structure:
       source === "project" && projects.find((entry) => entry.id === project)?.has_structure !== true
@@ -225,6 +253,16 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (dos === "yes") settings.density_of_states = true;
     if (dos === "yes" && dosKpoints.trim() !== "") settings.dos_kpoints = Number(dosKpoints);
     if (source === "file" && radii === "set") settings.set_radii = true;
+    if (reduction.trim() !== "") settings.radius_reduction = reduction.trim();
+    if (series) {
+      settings.volume_optimization = {
+        range_percent: Number(volumeRange),
+        points: Number(volumePoints),
+        order: eosOrder === "3" ? 3 : 2,
+        refinements: Number(refinements),
+        tolerance_percent: Number(volumeTolerance),
+      };
+    }
     Object.assign(settings, symmetrySettings());
     setBusy(true);
     try {
@@ -296,6 +334,77 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
           </div>
         )}
         <TextField label="Name" value={name} onChange={setName} error={shown(errors.name)} required />
+        <SelectField
+          label="Kind of calculation"
+          value={kind}
+          options={KINDS}
+          onChange={setKind}
+          hint="A volume optimization runs the cycle at several volumes around the one given, at constant ratios a:b:c, and fits the Birch–Murnaghan equation of state to the total energies (x optimize, run_lapw and eosfit of WIEN2k). Atomic positions are not relaxed."
+        />
+        {series && (
+          <fieldset className="stack">
+            <legend>Volume optimization</legend>
+            <div className="grid grid--2">
+              <TextField
+                label="Range of the volume"
+                value={volumeRange}
+                onChange={setVolumeRange}
+                error={shown(errors.volumeRange)}
+                unit="± %"
+                hint="The volumes are spread evenly from this much below the volume given to as much above."
+                numeric
+                required
+              />
+              <TextField
+                label="Number of volumes"
+                value={volumePoints}
+                onChange={setVolumePoints}
+                error={shown(errors.volumePoints)}
+                hint="Each is a whole cycle from a new starting density. At least 4 for the third order, 3 for the second."
+                numeric
+                required
+              />
+              <SelectField label="Birch–Murnaghan form" value={eosOrder} options={EOS_ORDERS} onChange={setEosOrder} />
+              <TextField
+                label="Refinement runs at the fitted minimum"
+                value={refinements}
+                onChange={setRefinements}
+                error={shown(errors.refinements)}
+                hint="After the series the volume of the fitted minimum is calculated too and the fit repeated, at most this many times. With 0 the calculation is left at the last volume of the series."
+                numeric
+                required
+              />
+              <TextField
+                label="Tolerance of the volume"
+                value={volumeTolerance}
+                onChange={setVolumeTolerance}
+                error={shown(errors.volumeTolerance)}
+                unit="%"
+                hint="The minimum counts as found when it lies within this of the volume calculated last."
+                numeric
+                required
+              />
+              <TextField
+                label="Reduction of the sphere radii"
+                value={reduction}
+                onChange={setReduction}
+                error={shown(errors.reduction)}
+                unit="%"
+                hint="Empty: the radii as they are. The spheres stay the same at all volumes and must not overlap at the smallest one, or the engine refuses the series: a volume 10 % smaller shortens every distance by 3.5 %. The radii are then set as setrmt does, this much below touching spheres (init_lapw -red)."
+                numeric
+              />
+            </div>
+            {shown(errors.series) !== null && (
+              <p className="field__error" role="alert">
+                {errors.series}
+              </p>
+            )}
+            <p className="muted">
+              Energies of different volumes are compared, so the cycles need a tight energy convergence (0.00001 Ry or below); k-mesh, RKmax and the other choices below hold for
+              every volume. A band structure or densities of states asked for below are made at the volume calculated last.
+            </p>
+          </fieldset>
+        )}
         <div className="grid grid--2">
           <SelectField
             label="Symmetry"

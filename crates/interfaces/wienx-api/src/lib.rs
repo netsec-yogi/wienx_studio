@@ -528,6 +528,8 @@ impl App {
                 let mut answer = jobs::summary(&job, &progress);
                 answer["iteration_records"] = to_json(&progress.iterations)?;
                 answer["end"] = to_json(&progress.end)?;
+                answer["volume_records"] = to_json(&progress.volumes)?;
+                answer["eos"] = to_json(&progress.eos)?;
                 Ok((200, answer))
             }
             ("POST", ["jobs", id, "cancel"]) => {

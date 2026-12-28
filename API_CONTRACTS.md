@@ -160,6 +160,7 @@ and queued jobs become `interrupted`.
 | GET | `/jobs` | – | `[JobSummary]`, newest first |
 | GET | `/projects/{id}/jobs` | – | `[JobSummary]` of one project; 404 if the project does not exist |
 | POST | `/jobs` | `NewCalculation` | `JobSummary` (201); 404 unknown project; 422 `invalid_structure` if the text is not a struct file or the structure of the project cannot be written as one; 422 `no_structure` if no struct file is given and the project has no structure; 400 for settings out of range; 503 `unavailable` if the installation has no engine |
+| POST | `/jobs/kmesh` | `NewCalculation` (the name is not used; `settings.kmesh` or `settings.kpoints` is required) | `KMeshPreview`: the k-mesh this calculation would get. The engine runs the steps of the initialisation that fix it (`sgroup` if the symmetry is looked for, `nn`, `symmetry`, `kgen`) in a directory of its own, which is removed; no job is made. 400 with the engine's message when the mesh cannot be made (divisions the lattice does not allow, symmetry not found), or when no mesh is named; otherwise the errors of `POST /jobs` |
 | GET | `/jobs/{id}` | – | `JobDetail` |
 | POST | `/jobs/{id}/cancel` | – | `JobSummary`; a queued job leaves the queue, the process of a running one is ended, its files stay; 400 if the job has ended |
 | POST | `/jobs/{id}/stop` | – | `JobSummary`. A running job is asked to end after the iteration it is in (the file `.stop` of WIEN2k): it stays `running` with `stop_requested: true` until the engine has ended by itself, then is `completed` with the result `stopped` and can be continued without loss. A job still in its initialisation stops after its first iteration. A queued job leaves the queue (`cancelled`); 400 if the job has ended |
@@ -180,6 +181,18 @@ NewCalculation  { project_id: string, name: string (1 to 120 characters), struct
 CalculationSettings   all optional; unknown entries are refused
   precision: 0 | 1 | 2 | 3         precision setting of the initialisation (default 1)
   kpoints: int 1..1000000          k-points in the whole Brillouin zone (default: from the precision)
+  kmesh: [int; 3] 1..200           the k-mesh by its divisions along the three reciprocal lattice vectors of
+                                   the cell the calculation runs in (init_lapw -numk 0 N1 N2 N3); not
+                                   together with kpoints. The engine refuses divisions the lattice does not
+                                   allow (unequal ones along equivalent vectors): the job fails with its words
+  kmesh_shift: bool                false: the mesh contains the zone centre (-nokshift); default: shifted
+                                   where the symmetry allows it, as init_lapw
+  radius_reduction: string         decimal number from 0 to 50: the sphere radii are set as setrmt does, this
+                                   many per cent below touching spheres (init_lapw -red). A series of volumes
+                                   needs spheres that do not overlap at its smallest volume
+  volume_optimization: VolumeOptimization
+                                   with it the calculation is a series of volumes and the fit of the equation
+                                   of state, not one cycle (see "Volume optimization"); not with spin_operation
   functional: "PBE" | "LDA" | "PBESOL"   (default PBE)
   rkmax: string                    decimal number between 2 and 12 (default: chosen by the initialisation)
   broadening: string               decimal number in Ry above 0 and at most 0.02: the states are occupied by a
@@ -276,10 +289,16 @@ JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or
               post_processing: bool (queued or running only for what was asked afterwards),
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
               cycle?: int (iteration that began last), iterations: int (finished iterations),
+              volumes?: int (of a series of volumes: how many have converged),
               energy?: string, distance?: string (of the last finished iteration, as printed by the engine),
               result?: "converged" | "not_converged" | "stopped" | "failed",
               estimated_memory_bytes: int | null (what the engine expects the cycle to hold at most) }
-JobDetail   JobSummary and { iteration_records: [Iteration], end?: End }
+JobDetail   JobSummary and { iteration_records: [Iteration], end?: End,
+              volume_records: [Volume] (empty unless the job is a series of volumes), eos?: EquationOfState }
+KMeshPreview  { divisions: [int; 3], points: int (k-points of the whole Brillouin zone, the product of the
+              divisions), irreducible: int (k-points of the irreducible wedge, those of case.klist), shifted: bool,
+              shift_allowed: bool, lattice: string (lattice type of the cell after the symmetry search),
+              atoms: int (atoms in that cell) }
 Iteration   { number: int, energy?: string (Ry), distance?: string (electrons), fermi_energy?: string (Ry),
               moment?: string (spin moment of the cell in Bohr magnetons, as printed in :MMTOT; null without
               spin polarization and when both spins hold the same density),
@@ -292,6 +311,58 @@ State `completed` means that the engine ran to its end; whether the calculation 
 Energies and distances are text, exactly as the engine prints them into `case.scf`; the interface does not
 recompute them. There is no percentage of progress: the number of iterations a cycle needs is not known in
 advance.
+
+### Volume optimization
+
+```
+VolumeOptimization {
+  range_percent: number 0.5..30    the series runs from this many per cent below the volume of the structure
+                                   to as many above, at constant ratios a:b:c
+  points: int 4..21                number of volumes, evenly spaced over the range (3..21 for order 2); the
+                                   changes are rounded to 0.01 per cent
+  order?: 2 | 3                    order of the Birch-Murnaghan form (default 3; 2 fixes B0' at 4)
+  refinements?: int 0..5           calculations at the fitted minimum that may follow the series (default 1)
+  tolerance_percent?: number 0.01..5   the minimum counts as found when it lies within this of the volume
+                                   calculated last (default 0.1)
+}                                  any other field is refused (400)
+Volume  { state: "started" | "finished", number: int (from one, in the order of the calculation), of: int
+          (volumes of the series proper; higher numbers are calculations at the fitted minimum),
+          change_percent: number, refinement: bool,
+          volume?: number (bohr^3, from :VOL), energy?: number (Ry), energy_text?: string (as printed in
+          :ENE); the last three only when finished }
+EquationOfState  { order: 2 | 3, volume: number (V0, bohr^3), volume_angstrom3: number, energy: number (E0, Ry),
+          bulk_modulus_gpa: number (with 1 Ry/bohr^3 = 14710.5076 GPa), derivative: number (B0'; 4 for order 2),
+          residual: number (root of the mean squared difference between energies and curve, Ry),
+          largest_difference: number (Ry), bracketed: bool (the minimum lies between the smallest and the
+          largest volume calculated), change_percent: number (the minimum from the volume given),
+          lattice: [number; 3] (a, b, c at the minimum, bohr), lattice_angstrom: [number; 3],
+          settled: bool (the volume calculated last is the minimum within the tolerance),
+          tolerance_percent: number, final: bool (false: a calculation at this minimum follows),
+          points: [{ change_percent, volume, energy, difference (curve minus energy, Ry), pressure_gpa (of the
+          curve at that volume) }], curve: [[volume, energy]; 61] (the fitted curve, from a tenth of the width
+          of the series below its smallest volume to a tenth above its largest) }
+```
+
+The job is one job with one directory. Its engine is started with `calculate case -volumes P1,P2,… -eos N
+[-refine N] [-vtol T] -init … -scf …` (`job.volume_options` holds these options): after the initialisation the
+cycle runs once per volume, each from a new starting density, with the sphere radii, k-mesh and plane-wave
+limits of the initialisation; then the fit, and the calculations at its minimum. `max_iterations` and the
+convergence limits hold for every volume. The record of events gets `{ event: "volume", state, number, of,
+change_percent, refinement, volume?, energy?, energy_text? }` at the beginning and the end of every volume, the
+event `iteration` carries `volume: int`, and after the last volume of the series and after every refinement
+`{ event: "eos", … }` with the fields of `EquationOfState`. `JobSummary.volumes` counts the volumes that have
+converged (null for other jobs); `iterations`, `energy` and `end` are those of all volumes and of the volume
+calculated last. Everything shown of the fit — parameters, differences, pressures, the curve — is computed by
+the engine; the interface draws it.
+
+A series ends as `failed` before its first cycle if the spheres overlap at its smallest volume, and as
+`completed` with `result: "not_converged"` if a cycle does not converge (its energy cannot be fitted). A minimum
+outside the volumes calculated is reported (`bracketed: false`) and followed by at most half the width of the
+series beyond its edge. Continuing (`POST /jobs/{id}/continue`) keeps the volumes that have converged and
+starts the one that was cut off again from its starting density. A band structure and densities of states,
+asked for with the job or afterwards, are made at the volume calculated last. The files `case.vol` (volumes and
+energies, the input of `eosfit`), `case.outputeos` (the fit in words) and, for every volume,
+`case_vol_<change>.struct`, `.scf` and `.clmsum` are among the files of the job.
 
 ### After a calculation has converged
 

@@ -113,6 +113,97 @@ pub struct CalculationSettings {
     /// 1 to 1000000; without it the mesh of the cycle. Only with `density_of_states`.
     #[serde(default)]
     pub dos_kpoints: Option<u64>,
+    /// Sphere radii from `setrmt` reduced by this many per cent below touching spheres, a decimal number from
+    /// 0 to 50 (`init_lapw -red`). A series of volumes needs spheres that do not overlap at its smallest
+    /// volume.
+    #[serde(default)]
+    pub radius_reduction: Option<String>,
+    /// With it the calculation is a series of volumes and the fit of the equation of state
+    /// (`wienx calculate -volumes`), not one cycle.
+    #[serde(default)]
+    pub volume_optimization: Option<VolumeOptimization>,
+}
+
+/// A series of volumes around the volume of the structure, at constant ratios a:b:c, and the Birch-Murnaghan
+/// fit of its energies.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VolumeOptimization {
+    /// The series runs from this many per cent below the volume of the structure to as many above: 0.5 to 30.
+    pub range_percent: f64,
+    /// Number of volumes, evenly spaced over the range: 4 to 21 (3 to 21 for the second order).
+    pub points: u32,
+    /// Order of the Birch-Murnaghan form, 2 (B' = 4) or 3 (default).
+    #[serde(default)]
+    pub order: Option<u8>,
+    /// How many calculations at the fitted minimum may follow the series: 0 to 5 (default 1).
+    #[serde(default)]
+    pub refinements: Option<u32>,
+    /// The minimum counts as found when it lies within this many per cent of the volume calculated last:
+    /// 0.01 to 5 (default 0.1).
+    #[serde(default)]
+    pub tolerance_percent: Option<f64>,
+}
+
+/// The options `-volumes …` of `wienx calculate` for a series of volumes.
+///
+/// # Errors
+/// A message for the first value out of range, or if the calculation is an antiferromagnetic one with an
+/// operation between the spins (the series is not validated for it).
+pub fn volume_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
+    let Some((s, v)) = settings.and_then(|s| s.volume_optimization.as_ref().map(|v| (s, v))) else {
+        return Ok(None);
+    };
+    if s.spin_operation.is_some() {
+        return Err("a series of volumes does not go with an operation between the spins yet".into());
+    }
+    if !(0.5..=30.0).contains(&v.range_percent) {
+        return Err(format!(
+            "the range of the volumes must be between 0.5 and 30 per cent, got {}",
+            v.range_percent
+        ));
+    }
+    let order = match v.order {
+        None | Some(3) => 3,
+        Some(2) => 2,
+        Some(other) => return Err(format!("the order of the Birch-Murnaghan form is 2 or 3, got {other}")),
+    };
+    let fewest = if order == 3 { 4 } else { 3 };
+    if !(fewest..=21).contains(&v.points) {
+        return Err(format!(
+            "the number of volumes must be between {fewest} and 21 for the order {order}, got {}",
+            v.points
+        ));
+    }
+    // two decimals, as the names of the struct files carry them
+    let changes: Vec<f64> = (0..v.points)
+        .map(|n| -v.range_percent + 2.0 * v.range_percent * f64::from(n) / f64::from(v.points - 1))
+        .map(|c| (c * 100.0).round() / 100.0 + 0.0)
+        .collect();
+    if changes.windows(2).any(|w| w[1] - w[0] < 0.005) {
+        return Err("the volumes lie closer than 0.01 per cent: fewer volumes or a wider range".into());
+    }
+    let mut out = vec![
+        "-volumes".to_string(),
+        changes.iter().map(f64::to_string).collect::<Vec<_>>().join(","),
+        "-eos".to_string(),
+        order.to_string(),
+    ];
+    match v.refinements {
+        None => {}
+        Some(n @ 0..=5) => out.extend(["-refine".to_string(), n.to_string()]),
+        Some(n) => return Err(format!("the refinements are 0 to 5, got {n}")),
+    }
+    match v.tolerance_percent {
+        None => {}
+        Some(t) if (0.01..=5.0).contains(&t) => out.extend(["-vtol".to_string(), t.to_string()]),
+        Some(t) => {
+            return Err(format!(
+                "the tolerance of the volume must be between 0.01 and 5 per cent, got {t}"
+            ))
+        }
+    }
+    Ok(Some(out))
 }
 
 /// Body of `POST /jobs`.
@@ -233,6 +324,15 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
             return Err(format!("RKmax must be between 2 and 12, got {value}"));
         }
         add(&mut init, "-rkmax", value);
+    }
+    if let Some(r) = &s.radius_reduction {
+        let value = decimal(r, "the reduction of the sphere radii")?;
+        if !value.parse::<f64>().is_ok_and(|v| (0.0..=50.0).contains(&v)) {
+            return Err(format!(
+                "the reduction of the sphere radii must be between 0 and 50 per cent, got {value}"
+            ));
+        }
+        add(&mut init, "-red", value);
     }
     if let Some(b) = &s.broadening {
         let value = decimal(b, "the broadening")?;
@@ -503,6 +603,7 @@ pub fn request(
     let (init_options, scf_options) = options(new.settings.as_ref())?;
     let bands_options = band_options(new.settings.as_ref())?;
     let dos_options = dos_options(new.settings.as_ref())?;
+    let volume_options = volume_options(new.settings.as_ref())?;
     let symmetry_tolerance = match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
         None => None,
         Some(_) if !finds_symmetry(&new) => {
@@ -532,6 +633,7 @@ pub fn request(
         threads,
         bands_options,
         dos_options,
+        volume_options,
     })
 }
 
@@ -550,6 +652,7 @@ pub fn summary(job: &Job, progress: &Progress) -> Value {
         "program": progress.program,
         "cycle": progress.cycle,
         "iterations": progress.iterations.len(),
+        "volumes": job.volume_options.as_ref().map(|_| progress.volumes.iter().filter(|v| v["state"] == "finished").count()),
         "energy": field("energy"),
         "distance": field("distance"),
         "result": progress.end.as_ref().and_then(|e| e.get("result")).cloned().unwrap_or(Value::Null),
@@ -609,6 +712,65 @@ mod tests {
         );
         assert!(kmesh_options(&new(json!({ "project_id": "p", "name": "n" }))).is_err());
         assert!(kmesh_options(&new(json!({ "project_id": "p", "name": "n", "settings": {} }))).is_err());
+    }
+
+    #[test]
+    fn a_series_of_volumes_becomes_the_options_of_calculate() {
+        let of = |body: Value| volume_options(Some(&settings(body)));
+        assert_eq!(of(json!({})).unwrap(), None);
+        let plain = of(json!({ "volume_optimization": { "range_percent": 6, "points": 5 } }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(plain, ["-volumes", "-6,-3,0,3,6", "-eos", "3"]);
+        let all = of(
+            json!({ "volume_optimization": { "range_percent": 2.5, "points": 3, "order": 2, "refinements": 0,
+            "tolerance_percent": 0.05 } }),
+        );
+        assert_eq!(
+            all.unwrap().unwrap(),
+            ["-volumes", "-2.5,0,2.5", "-eos", "2", "-refine", "0", "-vtol", "0.05"]
+        );
+        // seven volumes over ten per cent: two decimals
+        let seven = of(json!({ "volume_optimization": { "range_percent": 10, "points": 7 } }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(seven[1], "-10,-6.67,-3.33,0,3.33,6.67,10");
+        for (body, word) in [
+            (json!({ "range_percent": 6, "points": 3 }), "between 4 and 21"),
+            (json!({ "range_percent": 6, "points": 22 }), "between 4 and 21"),
+            (json!({ "range_percent": 0.1, "points": 5 }), "between 0.5 and 30"),
+            (json!({ "range_percent": 6, "points": 5, "order": 4 }), "2 or 3"),
+            (json!({ "range_percent": 6, "points": 5, "refinements": 6 }), "0 to 5"),
+            (
+                json!({ "range_percent": 6, "points": 5, "tolerance_percent": 0 }),
+                "between 0.01 and 5",
+            ),
+        ] {
+            let message = of(json!({ "volume_optimization": body })).unwrap_err();
+            assert!(message.contains(word), "{message}");
+        }
+        let afm = of(
+            json!({ "spin_polarized": true, "moments": "ud", "spin_operation": "0.5,0.5,0.5",
+            "volume_optimization": { "range_percent": 6, "points": 5 } }),
+        );
+        assert!(afm.unwrap_err().contains("operation between the spins"));
+        // the reduction of the spheres is an option of the initialisation
+        let (init, _) = options(Some(&settings(json!({ "radius_reduction": "5" })))).unwrap();
+        assert_eq!(init, ["-red", "5"]);
+        assert!(options(Some(&settings(json!({ "radius_reduction": "60" })))).is_err());
+        // and the request carries the series
+        let new = NewCalculation {
+            project_id: "p".into(),
+            name: "n".into(),
+            struct_file: None,
+            settings: Some(settings(
+                json!({ "volume_optimization": { "range_percent": 6, "points": 5 } }),
+            )),
+        };
+        assert_eq!(
+            request(new, String::new(), true, None).unwrap().volume_options.unwrap()[0],
+            "-volumes"
+        );
     }
 
     #[test]

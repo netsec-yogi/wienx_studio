@@ -908,6 +908,24 @@ without symmetry, 7 in which the original fails.
   1e-12 Å), tests of the selection logic and of the page, and an end-to-end step on quartz in the real 3D
   view.
 
+- **k-mesh by divisions** (2026-12-28; DECISIONS D-059): fields Kx, Ky, Kz, the position of the mesh and
+  presets by dimensionality in the dialog of a new calculation; "Count k-points" asks the engine for the
+  k-points of the whole zone and of the irreducible wedge before anything runs (`wienx kmesh`,
+  `POST /jobs/kmesh`). Tested: options of the engine from the settings, the command on silicon (8 × 8 × 8: 512
+  and 29 k-points; unequal divisions refused), the dialog, and end to end with the real engine. The meshes
+  themselves are those of `wienx kgen`, compared with the original for divisions before.
+- **Volume optimization and equation of state** (2026-12-28; DECISIONS D-060): the kind "Volume
+  optimization" of a new calculation (range, number of volumes, order of the Birch-Murnaghan form,
+  refinements, tolerance, reduction of the sphere radii); the engine runs the series as one job
+  (`wienx calculate -volumes`), fits the equation of state and ends at the volume of its minimum; the page of
+  the job shows energy against volume with the fitted curve, V0, E0, B0, B0', the lattice parameters at V0,
+  the quality of the fit, the table of the volumes, and exports them. Also `wienx optimize` (struct files of
+  `x optimize`, choice 1) and `wienx eosfit`. Validated against WIEN2k (`validation/compare_optimize.py`):
+  struct files byte for byte, the fit in every printed digit, a whole series for silicon to 3e-8 Ry. Limits:
+  volume at constant a:b:c only; no relaxation of positions; not for antiferromagnets with an operation
+  between the spins; every volume starts from the atoms (no extrapolation of the density); one material
+  (silicon) compared as a whole series.
+
 ## Dependencies introduced in v0.1
 
 Rust: serde, serde_json, toml, thiserror, tracing, tracing-subscriber, rusqlite (bundled SQLite), sha2, time,

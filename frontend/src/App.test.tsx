@@ -5,7 +5,7 @@ import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { cornerName } from "./pages/jobs/BandPlot";
 import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
-import type { BandStructure, DensityOfStates } from "./types/api";
+import type { BandStructure, DensityOfStates, EquationOfState, JobDetail } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -645,6 +645,119 @@ describe("calculations", () => {
     const row = within(await screen.findByRole("row", { name: /Fixture run/ }));
     expect(row.getByText("Converged after 2 iterations")).toBeTruthy();
   });
+  it("sends a volume optimization with its series and shows the equation of state the engine fitted", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "eos" } });
+    // the fields of the series belong to its kind of calculation
+    expect(dialog.queryByLabelText("Number of volumes")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "volume" } });
+    expect(dialog.getByLabelText<HTMLInputElement>("Range of the volume (± %)").value).toBe("10");
+    // the third order needs four volumes; a range out of bounds and an empty field are not sent
+    fireEvent.change(dialog.getByLabelText("Number of volumes"), { target: { value: "3" } });
+    fireEvent.change(dialog.getByLabelText("Range of the volume (± %)"), { target: { value: "40" } });
+    fireEvent.change(dialog.getByLabelText("Refinement runs at the fitted minimum"), { target: { value: "" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("The number of volumes must be a whole number from 4 to 21.")).toBeTruthy();
+    expect(dialog.getByText("The range must be between 0.5 and 30 per cent.")).toBeTruthy();
+    expect(dialog.getByText("The number of refinements is needed.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    // the second order takes three
+    fireEvent.change(dialog.getByLabelText("Birch–Murnaghan form"), { target: { value: "2" } });
+    expect(dialog.queryByText(/The number of volumes must be/)).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Birch–Murnaghan form"), { target: { value: "3" } });
+    fireEvent.change(dialog.getByLabelText("Number of volumes"), { target: { value: "5" } });
+    fireEvent.change(dialog.getByLabelText("Range of the volume (± %)"), { target: { value: "6" } });
+    fireEvent.change(dialog.getByLabelText("Refinement runs at the fitted minimum"), { target: { value: "2" } });
+    fireEvent.change(dialog.getByLabelText("Reduction of the sphere radii (%)"), { target: { value: "4" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings).toMatchObject({
+      radius_reduction: "4",
+      volume_optimization: { range_percent: 6, points: 5, order: 3, refinements: 2, tolerance_percent: 0.1 },
+    });
+  });
+
+  it("shows the volumes, the fitted curve and its parameters on the page of a volume optimization", async () => {
+    const points = [
+      { change_percent: -3, volume: 262.10253, energy: -1160.1362312, difference: -1.2e-7, pressure_gpa: 5.41 },
+      { change_percent: 0, volume: 270.20882, energy: -1160.13834589, difference: 1.7e-7, pressure_gpa: 2.29 },
+      { change_percent: 3, volume: 278.31512, energy: -1160.13884466, difference: -1e-7, pressure_gpa: -0.43 },
+      { change_percent: 6, volume: 286.42138, energy: -1160.1379302, difference: 3e-8, pressure_gpa: -2.82 },
+    ];
+    const eos: EquationOfState = {
+      order: 3,
+      volume: 276.9573,
+      volume_angstrom3: 41.0409,
+      energy: -1160.138865,
+      bulk_modulus_gpa: 89.4862,
+      derivative: 3.5448,
+      residual: 1.2e-7,
+      largest_difference: 1.7e-7,
+      bracketed: true,
+      change_percent: 2.4975,
+      lattice: [10.34725, 10.34725, 10.34725],
+      lattice_angstrom: [5.47553, 5.47553, 5.47553],
+      settled: false,
+      tolerance_percent: 0.1,
+      final: true,
+      points,
+      curve: [
+        [259.67, -1160.1353],
+        [270.2, -1160.13834],
+        [276.96, -1160.138865],
+        [288.85, -1160.1374],
+      ],
+    };
+    const series: JobDetail = {
+      ...JOB,
+      job: { ...JOB.job, id: "j-eos", name: "eos", volume_options: ["-volumes", "-3,0,3,6", "-eos", "3"] },
+      volumes: 4,
+      volume_records: [
+        ...points.map((point, index) => ({ state: "finished" as const, number: index + 1, of: 4, change_percent: point.change_percent, refinement: false, volume: point.volume, energy: point.energy, energy_text: point.energy.toFixed(8) })),
+        { state: "started" as const, number: 5, of: 4, change_percent: 2.5, refinement: true },
+      ],
+      eos,
+      iteration_records: JOB.iteration_records.map((record) => ({ ...record, volume: 1 })),
+    };
+    installFakeBackend({ jobs: [series, JOB] });
+    window.location.hash = "#/jobs/j-eos";
+    render(<App />);
+    // a series opens on its equation of state
+    const tab = await screen.findByRole("tab", { name: "Equation of state" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("img", { name: /Total energy against volume: 4 calculated volumes and the fitted Birch-Murnaghan curve with its minimum at 276\.957 cubic bohr/ })).toBeTruthy();
+    expect(screen.getByText(/^276\.9573 bohr³ \(41\.0409 Å³\), \+2\.50 % from the volume given$/)).toBeTruthy();
+    expect(screen.getByText("89.49 GPa")).toBeTruthy();
+    expect(screen.getByText("3.545")).toBeTruthy();
+    expect(screen.getByText(/10\.34725, 10\.34725, 10\.34725 bohr \(5\.47553, 5\.47553, 5\.47553 Å\)/)).toBeTruthy();
+    // the last volume is not the minimum within the tolerance: said, not hidden
+    expect(screen.getByText(/The volume calculated last is not the minimum of the fit within 0\.1 %/)).toBeTruthy();
+    const rows = within(screen.getByRole("table", { name: "Volumes of the series" })).getAllByRole("row");
+    expect(rows).toHaveLength(6);
+    expect(rows[1]?.textContent).toContain("-1160.13623120");
+    expect(rows[1]?.textContent).toContain("converged");
+    expect(rows[5]?.textContent).toContain("begun");
+    expect(screen.getByRole("button", { name: "Export volumes and fit (CSV)" })).toBeTruthy();
+    // the iterations say which volume they belong to
+    fireEvent.click(screen.getByRole("tab", { name: "Convergence" }));
+    expect(within(screen.getByRole("table", { name: "SCF iterations" })).getByRole("columnheader", { name: "Volume" })).toBeTruthy();
+    cleanup();
+    // another calculation has no such tab
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    expect(await screen.findByRole("tab", { name: "Convergence" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Equation of state" })).toBeNull();
+  });
+
   it("takes the k-mesh by its divisions and shows the count of the engine", async () => {
     const backend = installFakeBackend();
     window.localStorage.setItem("wienx.currentProject", PROJECT.id);

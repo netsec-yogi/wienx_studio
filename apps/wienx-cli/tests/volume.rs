@@ -1,0 +1,321 @@
+//! The series of volumes and the equation of state: `wienx optimize` and `wienx eosfit` against the files of
+//! `x optimize` and `x eosfit` of WIEN2k 24.1, and `wienx calculate -volumes` on silicon.
+
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn golden() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/golden")
+}
+
+fn work(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("wienx-volume-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(golden().join("bands_si/si.struct"), dir.join("si.struct")).unwrap();
+    dir
+}
+
+fn wienx(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_wienx"))
+        .args(args)
+        .current_dir(dir)
+        .env("OMP_NUM_THREADS", "2")
+        .env("RAYON_NUM_THREADS", "2")
+        .output()
+        .unwrap()
+}
+
+fn events(dir: &Path) -> Vec<Value> {
+    std::fs::read_to_string(dir.join("events.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// The events of one kind and state.
+fn of<'a>(events: &'a [Value], kind: &str, state: Option<&str>) -> Vec<&'a Value> {
+    events
+        .iter()
+        .filter(|e| e["event"] == kind && state.is_none_or(|s| e["state"] == s))
+        .collect()
+}
+
+#[test]
+fn struct_files_and_fit_are_those_of_the_original() {
+    let dir = work("files");
+    let gold = golden().join("optimize_si");
+    let run = wienx(&dir, &["optimize", "si", "-volumes", "-5,3.33,10"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for name in [
+        "si_initial.struct",
+        "si_vol___-5.00.struct",
+        "si_vol____3.33.struct",
+        "si_vol___10.00.struct",
+    ] {
+        assert_eq!(
+            std::fs::read(dir.join(name)).unwrap(),
+            std::fs::read(gold.join(name)).unwrap(),
+            "{name}"
+        );
+    }
+    // the template is used the next time, as by the original
+    std::fs::write(dir.join("si.struct"), "changed\n").unwrap();
+    let again = wienx(&dir, &["optimize", "si", "-volumes", "-5"]);
+    assert!(String::from_utf8_lossy(&again.stdout).contains("using si_initial.struct as template"));
+    assert_eq!(
+        std::fs::read(dir.join("si_vol___-5.00.struct")).unwrap(),
+        std::fs::read(gold.join("si_vol___-5.00.struct")).unwrap()
+    );
+    assert!(!wienx(&dir, &["optimize", "si"]).status.success());
+
+    // the energies of run_lapw of WIEN2k at five volumes, and what x eosfit made of them:
+    // V0,B(GPa),BP,E0       276.9574        89.4435         3.5450      -1160.138865
+    std::fs::copy(gold.join("si.vol"), dir.join("si.vol")).unwrap();
+    let fit = wienx(&dir, &["eosfit", "si"]);
+    assert!(fit.status.success(), "{}", String::from_utf8_lossy(&fit.stderr));
+    let text = std::fs::read_to_string(dir.join("si.outputeos")).unwrap();
+    let line = text.lines().find(|l| l.starts_with("V0 (bohr**3)")).unwrap();
+    let found: Vec<f64> = line.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+    let original = std::fs::read_to_string(gold.join("si.outputeos_wien2k")).unwrap();
+    let theirs: Vec<f64> = original
+        .lines()
+        .find(|l| l.contains("V0,B(GPa),BP,E0"))
+        .unwrap()
+        .split_whitespace()
+        .filter_map(|w| w.parse().ok())
+        .collect();
+    assert_eq!(theirs, [276.9574, 89.4435, 3.5450, -1_160.138_865]);
+    assert!((found[0] - theirs[0]).abs() < 1.01e-4, "{line}");
+    // the bulk modulus with the constant of the original, 14703.6 GPa per Ry/bohr^3
+    assert!(
+        (found[1] * 14_703.6 / 14_710.507_6 - theirs[1]).abs() < 1.01e-4,
+        "{line}"
+    );
+    assert!((found[2] - theirs[2]).abs() < 1.01e-4, "{line}");
+    assert!((found[3] - theirs[3]).abs() < 1.01e-6, "{line}");
+    // second order: B' is 4 and said so
+    let second = wienx(&dir, &["eosfit", "si", "-eos", "2"]);
+    assert!(String::from_utf8_lossy(&second.stdout).contains("BP = 4 (second order)"));
+    assert!(!wienx(&dir, &["eosfit", "si", "-eos", "5"]).status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_series_of_volumes_ends_at_the_minimum_of_its_fit_and_goes_on_after_an_interruption() {
+    let dir = work("series");
+    let case = dir.join("si");
+    std::fs::create_dir_all(&case).unwrap();
+    std::fs::rename(dir.join("si.struct"), case.join("si.struct")).unwrap();
+    let options = [
+        "calculate",
+        "si",
+        "-events",
+        "../events.jsonl",
+        "-volumes",
+        "-2,4,10,16",
+        "-refine",
+        "2",
+        "-vtol",
+        "0.5",
+        "-init",
+        "-numk",
+        "10",
+        "-scf",
+        "-ec",
+        "0.00001",
+    ];
+    let run = wienx(&case, &options);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let all = events(&dir);
+    let finished = of(&all, "volume", Some("finished"));
+    let changes: Vec<f64> = finished.iter().map(|e| e["change_percent"].as_f64().unwrap()).collect();
+    assert_eq!(changes[..4], [-2.0, 4.0, 10.0, 16.0]);
+    // calculations at the fitted minimum follow (one, or two if the first moved the minimum), and the case is
+    // left there
+    assert!(finished.len() == 5 || finished.len() == 6, "{changes:?}");
+    assert_eq!(
+        (&finished[3]["refinement"], &finished[4]["refinement"]),
+        (&Value::Bool(false), &Value::Bool(true))
+    );
+    let fits = of(&all, "eos", None);
+    assert_eq!(fits.len(), finished.len() - 3);
+    assert_eq!(
+        (&fits[0]["final"], &fits[fits.len() - 1]["final"]),
+        (&Value::Bool(false), &Value::Bool(true))
+    );
+    let last = fits[fits.len() - 1];
+    assert_eq!(last["points"].as_array().unwrap().len(), finished.len());
+    assert_eq!(last["curve"].as_array().unwrap().len(), 61);
+    assert_eq!(
+        (&last["bracketed"], &last["settled"]),
+        (&Value::Bool(true), &Value::Bool(true))
+    );
+    // silicon in PBE on this coarse mesh
+    let (v0, b0, bp) = (
+        last["volume"].as_f64().unwrap(),
+        last["bulk_modulus_gpa"].as_f64().unwrap(),
+        last["derivative"].as_f64().unwrap(),
+    );
+    assert!(
+        (290.0..310.0).contains(&v0) && (50.0..110.0).contains(&b0) && (2.0..8.0).contains(&bp),
+        "{last}"
+    );
+    let at_the_end = *changes.last().unwrap();
+    assert!((at_the_end - last["change_percent"].as_f64().unwrap()).abs() < 0.5);
+    let a0 = last["lattice"][0].as_f64().unwrap();
+    assert!(
+        (a0.powi(3) / 4.0 - v0).abs() < 1e-6 * v0,
+        "the fcc cell holds a quarter of the cube"
+    );
+    assert!((last["lattice_angstrom"][0].as_f64().unwrap() - a0 * 0.529_177_210_903).abs() < 1e-12);
+    // every iteration names its volume, and the numbers of the iterations run on
+    let iterations = of(&all, "iteration", None);
+    assert!(iterations.iter().all(|i| i["volume"].as_u64().is_some()));
+    assert!(iterations
+        .windows(2)
+        .all(|w| w[1]["number"].as_u64() == w[0]["number"].as_u64().map(|n| n + 1)));
+    // the files: the struct file of the last volume is the one of the case, every volume kept its case.scf
+    let name = format!("si_vol_{:_>7}", format!("{at_the_end:.2}"));
+    // (the mixer adds the positions with all their digits behind the last line, as the mixer of WIEN2k does)
+    let of_the_volume = std::fs::read(case.join(format!("{name}.struct"))).unwrap();
+    assert!(std::fs::read(case.join("si.struct"))
+        .unwrap()
+        .starts_with(&of_the_volume));
+    assert_eq!(
+        std::fs::read(case.join("si.scf")).unwrap(),
+        std::fs::read(case.join(format!("{name}.scf"))).unwrap()
+    );
+    assert!(case.join("si_vol___-2.00.scf").exists() && case.join("si_vol___-2.00.clmsum").exists());
+    assert_eq!(
+        std::fs::read_to_string(case.join("si.vol")).unwrap().lines().count(),
+        finished.len()
+    );
+    let report = std::fs::read_to_string(case.join("si.outputeos")).unwrap();
+    assert!(report.contains("minimum within the volumes calculated"), "{report}");
+    // the fit of the event is the one wienx eosfit makes of case.vol
+    let again = wienx(&case, &["eosfit", "si"]);
+    let line = String::from_utf8_lossy(&again.stdout)
+        .lines()
+        .find(|l| l.starts_with("V0 (bohr**3)"))
+        .unwrap()
+        .to_string();
+    let refit: Vec<f64> = line.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+    assert!(
+        (refit[0] - v0).abs() < 1e-4 && (refit[1] - b0).abs() < 1e-4,
+        "{line} {last}"
+    );
+
+    // interrupted after the second volume: -continue keeps the two and goes on with the third
+    let record = std::fs::read_to_string(dir.join("events.jsonl")).unwrap();
+    let mut kept = String::new();
+    let mut done = 0;
+    for line in record.lines() {
+        kept.push_str(line);
+        kept.push('\n');
+        if line.contains(r#""event":"volume""#) && line.contains(r#""state":"finished""#) {
+            done += 1;
+            if done == 2 {
+                break;
+            }
+        }
+    }
+    std::fs::write(dir.join("events.jsonl"), &kept).unwrap();
+    let mut continued = vec!["calculate", "si", "-continue"];
+    continued.extend(&options[2..]);
+    let run = wienx(&case, &continued);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let all = events(&dir);
+    let position = all.iter().position(|e| e["event"] == "continued").unwrap();
+    assert_eq!(all[position]["initialisation"], "kept");
+    let begun: Vec<u64> = of(&all[position..], "volume", Some("started"))
+        .iter()
+        .map(|e| e["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(begun[..3], [3, 4, 5]);
+    let after = of(&all, "volume", Some("finished"));
+    assert!(after.len() >= 5);
+    // the same volumes give the same energies again (to the convergence of the cycle), and the same minimum
+    for (first, second) in finished.iter().zip(&after).take(5) {
+        assert_eq!(first["change_percent"], second["change_percent"]);
+        assert!((first["energy"].as_f64().unwrap() - second["energy"].as_f64().unwrap()).abs() < 2e-5);
+    }
+    let fit = of(&all, "eos", None).last().copied().unwrap().clone();
+    assert!((fit["volume"].as_f64().unwrap() - v0).abs() < 0.005 * v0, "{fit}");
+    assert_eq!(all.last().unwrap()["result"], "converged");
+
+    // interrupted within the first volume, when case.struct already is the file of that volume: the series
+    // still starts from the struct file of the initialisation (one iteration is enough to see it)
+    let template = std::fs::read(case.join("si_initial.struct")).unwrap();
+    let first = std::fs::read(case.join("si_vol___-2.00.struct")).unwrap();
+    let begun: String = record
+        .lines()
+        .take_while(|line| !(line.contains(r#""event":"volume""#) && line.contains(r#""state":"finished""#)))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(begun.contains(r#""state":"started""#));
+    std::fs::write(dir.join("events.jsonl"), &begun).unwrap();
+    std::fs::copy(case.join("si_vol___16.00.struct"), case.join("si.struct")).unwrap();
+    let mut short = continued.clone();
+    let ec = short.iter().position(|o| *o == "-ec").unwrap();
+    short.splice(ec..ec + 2, ["-i", "1"]);
+    let run = wienx(&case, &short);
+    assert_eq!(run.status.code(), Some(1), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read(case.join("si_initial.struct")).unwrap(), template);
+    assert_eq!(std::fs::read(case.join("si_vol___-2.00.struct")).unwrap(), first);
+    assert!(std::fs::read(case.join("si.struct")).unwrap().starts_with(&first));
+    let all = events(&dir);
+    assert_eq!(all.last().unwrap()["result"], "not_converged");
+    assert!(of(&all, "volume", Some("finished")).is_empty() && of(&all, "eos", None).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_cannot_be_a_series_is_refused_before_a_cycle_runs() {
+    let dir = work("refused");
+    // options that do not make a series: refused before anything is written
+    for (options, word) in [
+        (vec!["-volumes", "-5,0,5"], "at least 4 volumes"),
+        (vec!["-volumes", "-5,0,5,x"], "not a change of the volume"),
+        (vec!["-volumes", "-5,0,5,10", "-eos", "4"], "the order is 2 or 3"),
+        (vec!["-eos", "3"], "belong to -volumes"),
+        (vec!["-volumes", "-5,0,5,10", "-afm", "0.5,0.5,0.5"], "-afm"),
+    ] {
+        let mut args = vec!["calculate", "si"];
+        args.extend(options);
+        let run = wienx(&dir, &args);
+        let message = String::from_utf8_lossy(&run.stderr).to_string();
+        assert!(!run.status.success() && message.contains(word), "{args:?}: {message}");
+        assert!(
+            !dir.join("si.struct_given").exists(),
+            "{args:?} began the initialisation"
+        );
+    }
+    // spheres that overlap at the smallest volume: refused after the initialisation, before the first cycle
+    let run = wienx(
+        &dir,
+        &[
+            "calculate",
+            "si",
+            "-events",
+            "events.jsonl",
+            "-volumes",
+            "-45,-30,-15,0",
+            "-init",
+            "-numk",
+            "10",
+        ],
+    );
+    let message = String::from_utf8_lossy(&run.stderr).to_string();
+    assert!(!run.status.success(), "{message}");
+    assert!(
+        message.contains("with the volume changed by -45 per cent the spheres of atoms") && message.contains("-red"),
+        "{message}"
+    );
+    let all = events(&dir);
+    assert!(of(&all, "volume", None).is_empty() && of(&all, "iteration", None).is_empty());
+    assert_eq!(all.last().unwrap()["result"], "failed");
+    let _ = std::fs::remove_dir_all(&dir);
+}

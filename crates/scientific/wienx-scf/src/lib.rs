@@ -6,8 +6,9 @@
 //! library, for calculations without spin polarization: [`convergence`] holds the tests, in the decimal
 //! arithmetic of the original, and [`cycle`] the loop over the programs, which it reaches through the trait
 //! [`cycle::Programs`], so it does not depend on how they are run. [`in1`] is the one change of an input file that
-//! the scripts make between iterations.
+//! the scripts make between iterations. [`eos`] fits the equation of state to the energies of a series of volumes.
 
 pub mod convergence;
 pub mod cycle;
+pub mod eos;
 pub mod in1;

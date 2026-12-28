@@ -80,6 +80,12 @@ pub(crate) fn replace(path: &str, bytes: &[u8]) -> Result<()> {
 }
 
 /// `nn`. Returns false if the equivalent atoms had to be regrouped.
+/// The pairs of atoms of a struct file whose spheres overlap, with their distance in bohr.
+pub(crate) fn overlaps(struct_file: &str) -> Result<Vec<(usize, usize, f64)>> {
+    let s = load(struct_file)?;
+    Ok(neighbours::analyse(&s, &neighbours::Options::default())?.overlaps())
+}
+
 pub fn nn(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let mut o = neighbours::Options {

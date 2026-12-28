@@ -86,8 +86,8 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Spin-orbit coupling, step 2: `wienx lapw2 -so` (D-057) | done: 164 of 164 runs as `x lapw2 -c -so`, `case.scf2` and `case.weight` byte for byte (`compare_lapw2so.py`) |
 | Spin-orbit coupling, step 3: the cycle (`wienx scf -so`: `lapwso` after `lapw1`, `case.scfso` in the record), the initialisation (`case.inso`, `case.in2c`, higher `emax` in `case.in1`; `symmetso` for spin-polarized cases), setting in the API and the application; compared with `run_lapw -so` and `runsp_lapw -so` | – (set aside on 2026-12-28 for the tasks of the owner on structure tools, optimizations, DFT+U and phonons) |
 | Enhancement stage A (docs/ENHANCEMENT_PLAN.md): Structure Studio with vacuum, selection of several atoms and layers, bulk operations (D-058) | done |
-| Enhancement stage B: k-mesh by divisions with the numbers of k-points shown | – |
-| Enhancement stage C: volume optimization with the Birch-Murnaghan fit | – |
+| Enhancement stage B: k-mesh by divisions with the numbers of k-points shown (D-059) | done; the mesh of the densities of states is still a number of k-points only |
+| Enhancement stage C: volume optimization with the Birch-Murnaghan fit (D-060) | done for the volume at constant a:b:c. Open: c/a and the other choices of `x optimize`; the density extrapolated from the volume before (`clmextrapol_lapw`); a whole series compared with the original for a metal and a spin-polarized case; the series for antiferromagnets |
 | Enhancement stage D: valence forces (`lapw2` FOR), total force, optimization of atomic positions | – |
 | Enhancement stage E: orbital potentials (`orb`, `lapwdm`, `lapw1 -orb`) and Hubbard U in a calculation | – |
 | Enhancement stage F: phonons with Phonopy (needs stage D); infrared and Raman intensities need Born charges and Raman tensors, which do not exist | – |

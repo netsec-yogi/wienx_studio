@@ -312,6 +312,8 @@ export interface Job {
   bands_options?: string[] | null;
   /** Options of the densities of states that follow the cycle; null if none were asked for. Absent in jobs of older versions. */
   dos_options?: string[] | null;
+  /** Options of the series of volumes, if the calculation is one (equation of state); null or absent otherwise. */
+  volume_options?: string[] | null;
   /** While the job is queued or running only for a band structure or densities of states asked for afterwards: their options. */
   post?: { bands_options: string[] | null; dos_options: string[] | null } | null;
   /** How many times the engine was started only for what follows the calculation. */
@@ -366,6 +368,8 @@ export interface JobSummary {
   cycle: number | null;
   /** Finished iterations. */
   iterations: number;
+  /** Of a series of volumes: how many volumes have converged; null for other calculations. */
+  volumes?: number | null;
   energy: string | null;
   distance: string | null;
   result: JobResult | null;
@@ -383,6 +387,52 @@ export interface IterationRecord {
   charge_converged?: boolean | null;
   energy_change?: string;
   seconds?: number;
+  /** Of a series of volumes: the number of the volume the iteration belongs to. */
+  volume?: number;
+}
+
+/** A volume of a series, as the engine recorded it last. */
+export interface VolumeRecord {
+  state: "started" | "finished";
+  /** Counted from one, in the order of the calculation. */
+  number: number;
+  /** Volumes of the series proper; numbers above it are calculations at the fitted minimum. */
+  of: number;
+  change_percent: number;
+  refinement: boolean;
+  /** bohr³, from the :VOL line; only when finished. */
+  volume?: number;
+  energy?: number;
+  /** The total energy as printed in case.scf. */
+  energy_text?: string | null;
+}
+
+/** The Birch-Murnaghan fit of a series of volumes, as the engine made it. Energies in Ry, volumes in bohr³. */
+export interface EquationOfState {
+  order: 2 | 3;
+  volume: number;
+  volume_angstrom3: number;
+  energy: number;
+  bulk_modulus_gpa: number;
+  derivative: number;
+  /** Root of the mean squared difference between the energies and the curve. */
+  residual: number;
+  largest_difference: number;
+  /** Whether the minimum lies between the smallest and the largest volume calculated. */
+  bracketed: boolean;
+  /** The minimum, in per cent from the volume of the structure given. */
+  change_percent: number;
+  /** a, b, c at the minimum, bohr. */
+  lattice: [number, number, number];
+  lattice_angstrom: [number, number, number];
+  /** Whether the volume calculated last is the minimum within the tolerance. */
+  settled: boolean;
+  tolerance_percent: number;
+  /** false: a calculation at the minimum of this fit follows. */
+  final: boolean;
+  points: { change_percent: number; volume: number; energy: number; difference: number; pressure_gpa: number }[];
+  /** The fitted curve: volume and energy at 61 volumes. */
+  curve: [number, number][];
 }
 
 export interface JobEnd {
@@ -398,6 +448,20 @@ export interface JobEnd {
 export interface JobDetail extends JobSummary {
   iteration_records: IterationRecord[];
   end: JobEnd | null;
+  /** Of a series of volumes: every volume begun, in the order of the calculation. */
+  volume_records?: VolumeRecord[];
+  eos?: EquationOfState | null;
+}
+
+/** A series of volumes around the volume of the structure and the Birch-Murnaghan fit of its energies. */
+export interface VolumeOptimization {
+  /** The series runs from this many per cent below the volume given to as many above. */
+  range_percent: number;
+  points: number;
+  order?: 2 | 3;
+  /** Calculations at the fitted minimum that may follow the series. */
+  refinements?: number;
+  tolerance_percent?: number;
 }
 
 export interface CalculationSettings {
@@ -407,6 +471,10 @@ export interface CalculationSettings {
   kmesh?: [number, number, number];
   /** false: the mesh contains the centre of the zone; otherwise shifted where the symmetry allows it. */
   kmesh_shift?: boolean;
+  /** Sphere radii this many per cent below touching spheres (a decimal number as text). */
+  radius_reduction?: string;
+  /** With it the calculation is a series of volumes with the fit of the equation of state. */
+  volume_optimization?: VolumeOptimization;
   functional?: "PBE" | "LDA" | "PBESOL";
   rkmax?: string;
   broadening?: string;
