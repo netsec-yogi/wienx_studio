@@ -85,6 +85,12 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Spin-orbit coupling, step 1: `wienx lapwso` (D-057) | done: 186 of 186 runs on 36 cases as `x lapwso`, eigenvalues to 1.1e-13 Ry (`compare_lapwso.py`) |
 | Spin-orbit coupling, step 2: `wienx lapw2 -so` (D-057) | done: 164 of 164 runs as `x lapw2 -c -so`, `case.scf2` and `case.weight` byte for byte (`compare_lapw2so.py`) |
 | Spin-orbit coupling, step 3: the cycle (`wienx scf -so`: `lapwso` after `lapw1`, `case.scfso` in the record), the initialisation (`case.inso`, `case.in2c`, higher `emax` in `case.in1`; `symmetso` for spin-polarized cases), setting in the API and the application; compared with `run_lapw -so` and `runsp_lapw -so` | – (set aside on 2026-12-28 for the tasks of the owner on structure tools, optimizations, DFT+U and phonons) |
+| Enhancement stage A (docs/ENHANCEMENT_PLAN.md): Structure Studio with vacuum, selection of several atoms and layers, bulk operations (D-058) | done |
+| Enhancement stage B: k-mesh by divisions with the numbers of k-points shown | – |
+| Enhancement stage C: volume optimization with the Birch-Murnaghan fit | – |
+| Enhancement stage D: valence forces (`lapw2` FOR), total force, optimization of atomic positions | – |
+| Enhancement stage E: orbital potentials (`orb`, `lapwdm`, `lapw1 -orb`) and Hubbard U in a calculation | – |
+| Enhancement stage F: phonons with Phonopy (needs stage D); infrared and Raman intensities need Born charges and Raman tensors, which do not exist | – |
 | Spin-orbit coupling: relativistic p 1/2 local orbitals, `-orb`, partial charges and densities of states of spin-orbit states (`lapw2 -so -qtl`, `tetra`) | – |
 | Band structure: the usual path with the lines a crystal of lower symmetry than its lattice needs (D-056) | done: `validate_kpath_symmetry.py`, 18 crystals, every kind of line found by eigenvalues is on the path, 10 lines added, none superfluous; the hexagonal path extended by A L H A, L M and K H, so that trigonal crystals get K - H' |
 | Bands and densities of states for a calculation that has already converged (`wienx calculate -post`, `POST /jobs/{id}/postprocess`, dialog on the page of a job; files of the k-mesh left aside by an ended run are brought back; D-048) | done: command, job manager, API, dialog, end to end on iron with the real engine |

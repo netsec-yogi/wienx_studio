@@ -140,6 +140,13 @@ struct ExportRequest {
 }
 
 #[derive(Deserialize)]
+struct LayersRequest {
+    structure: Structure,
+    axis: usize,
+    tolerance: Option<f64>,
+}
+
+#[derive(Deserialize)]
 struct SymmetryRequest {
     structure: Structure,
     tolerance: Option<f64>,
@@ -150,6 +157,9 @@ struct NewStructure {
     name: String,
     cell: CellParameters,
 }
+
+/// Heights within this many ångström of a neighbour belong to one layer, unless the request says otherwise.
+pub const LAYER_TOLERANCE: f64 = 0.3;
 
 /// Largest accepted size of an imported file.
 pub const IMPORT_LIMIT: usize = 32 << 20;
@@ -337,6 +347,14 @@ impl App {
             ("POST", ["structures", "edit"]) => {
                 let request: EditRequest = parse(body, "edit request")?;
                 Ok((200, checked(&edit::apply(&request.structure, &request.operation)?)?))
+            }
+            ("POST", ["structures", "layers"]) => {
+                let request: LayersRequest = parse(body, "layers request")?;
+                ok(&edit::layers(
+                    &request.structure,
+                    request.axis,
+                    request.tolerance.unwrap_or(LAYER_TOLERANCE),
+                )?)
             }
             ("POST", ["structures", "new"]) => {
                 let new: NewStructure = parse(body, "new-structure request")?;

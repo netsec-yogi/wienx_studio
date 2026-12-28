@@ -136,6 +136,85 @@ try {
     await page.waitForFunction(() => document.querySelectorAll(".tree__site").length === 9);
   });
 
+  await step("several atoms are selected by click, box and layer, deleted after a confirmation, and vacuum is added", async () => {
+    const bar = page.getByRole("toolbar", { name: "Selection" });
+    const count = () => bar.getByRole("status").innerText();
+    await bar.getByText("Nothing selected (9 atoms)").waitFor();
+    // Ctrl+click and Shift+click in the list
+    const sites = page.locator(".tree__site");
+    await sites.nth(0).click();
+    await sites.nth(2).click({ modifiers: ["Control"] });
+    await bar.getByText(/^2 atoms selected in \d+ layers? of \d+ along c$/).waitFor();
+    await sites.nth(5).click({ modifiers: ["Shift"] });
+    await bar.getByText(/^5 atoms selected/).waitFor();
+    await bar.getByRole("button", { name: "Invert" }).click();
+    await bar.getByText(/^4 atoms selected/).waitFor();
+    await bar.getByRole("button", { name: "Clear" }).click();
+    // a box over the whole view takes every atom that is drawn
+    await bar.getByRole("button", { name: /^Box:/ }).click();
+    const frame = await page.locator(".viewport__frame canvas").boundingBox();
+    await page.mouse.move(frame.x + 4, frame.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2, { steps: 4 });
+    await page.locator(".viewport__box").waitFor();
+    await page.mouse.move(frame.x + frame.width - 4, frame.y + frame.height - 4, { steps: 4 });
+    await page.mouse.up();
+    await bar.getByText(/^9 atoms selected/).waitFor();
+    assert.equal(await page.locator(".viewport__box").count(), 0);
+    await bar.getByRole("button", { name: /^Atoms:/ }).click();
+    await page.keyboard.press("Escape");
+    await bar.getByText("Nothing selected (9 atoms)").waitFor();
+
+    // layers along c as the engine finds them: quartz has its three Si at 0, 1/3, 2/3 with the O between
+    const layersFold = page.locator("details.fold", { hasText: "Layers" }).first();
+    await layersFold.locator("summary").click();
+    const layers = page.getByRole("list", { name: "Layers along c" }).locator(".tree__layer");
+    await layers.first().waitFor();
+    const found = await layers.count();
+    assert.ok(found >= 3 && found <= 9, `${found} layers along c`);
+    const answer = (await api("POST", "/structures/layers", { structure: (await api("GET", `/projects/${(await api("GET", "/projects")).body[0].id}/structure`)).body.structure, axis: 2 })).body;
+    assert.equal(answer.layers.length, found);
+    assert.equal(answer.layers.flatMap((l) => l.sites).length, 9);
+    assert.ok(Math.abs(answer.spacing - 5.405) < 0.01, `faces ${answer.spacing} Å apart`);
+    await layers.nth(0).click();
+    await layers.nth(1).click({ modifiers: ["Control"] });
+    const chosen = answer.layers[0].sites.length + answer.layers[1].sites.length;
+    await bar.getByText(new RegExp(`^${chosen} atoms? selected in 2 layers of ${found} along c$`)).waitFor();
+
+    // hidden atoms are not drawn and not selected, and come back
+    await bar.getByRole("button", { name: "Hide", exact: true }).click();
+    await page.getByText(new RegExp(`^${chosen} of 9 atoms are hidden in this view`)).waitFor();
+    await bar.getByRole("button", { name: "Show all" }).click();
+
+    // deleting two layers asks first, is one step, and Undo brings them back
+    await layers.nth(0).click();
+    await layers.nth(1).click({ modifiers: ["Control"] });
+    await bar.getByRole("button", { name: "Delete selected" }).click();
+    await dialog.getByText(new RegExp(`${chosen} of 9 atoms will be removed.*2 of the ${found} layers along c, 2 of which are removed whole`)).waitFor();
+    await dialog.getByRole("button", { name: `Delete ${chosen} atoms` }).click();
+    await page.waitForFunction((n) => document.querySelectorAll(".tree__site").length === n, 9 - chosen);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".tree__site").length === 9);
+
+    // 10 Å of vacuum along c: the hexagonal cell gets 10 Å longer and nothing else changes
+    const lattice = page.locator("details.fold", { hasText: "Apply cell parameters" }).first();
+    const cell = async () => Promise.all(["a (Å)", "b (Å)", "c (Å)", "γ (°)"].map(async (name) => Number(await lattice.getByLabel(name, { exact: true }).inputValue())));
+    const before = await cell();
+    const vacuum = page.locator("details.fold", { hasText: "Add vacuum" }).first();
+    await vacuum.locator("summary").click();
+    await vacuum.getByLabel("Vacuum Z (along c) (Å)").fill("10");
+    await vacuum.getByRole("button", { name: "Add vacuum" }).click();
+    await page.getByText("● Unsaved changes").waitFor();
+    await page.waitForTimeout(300);
+    const after = await cell();
+    assert.ok(Math.abs(after[2] - before[2] - 10) < 1e-5, `c went from ${before[2]} to ${after[2]}`);
+    assert.deepEqual([after[0], after[1], after[3]], [before[0], before[1], before[3]]);
+    assert.equal(await page.locator(".tree__site").count(), 9);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.waitForFunction(() => document.querySelector(".studio__unsaved")?.textContent === "");
+    assert.equal(await count(), "Nothing selected (9 atoms)");
+  });
+
   await step("projects are renamed, duplicated, archived and moved to the trash", async () => {
     await page.goto(`${base}/#/projects`);
     await page.getByRole("button", { name: "Rename Quartz" }).click();

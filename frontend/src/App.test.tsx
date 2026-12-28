@@ -645,4 +645,65 @@ describe("calculations", () => {
     const row = within(await screen.findByRole("row", { name: /Fixture run/ }));
     expect(row.getByText("Converged after 2 iterations")).toBeTruthy();
   });
+  it("selects several atoms and layers, deletes them after a confirmation, and adds vacuum", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/structure";
+    render(<App />);
+    const bar = within(await screen.findByRole("toolbar", { name: "Selection" }, { timeout: 5000 }));
+    expect(bar.getByText("Nothing selected (2 atoms)")).toBeTruthy();
+    expect(bar.getByRole("button", { name: "Delete selected" }).hasAttribute("disabled")).toBe(true);
+
+    // Ctrl+click in the list adds to the selection; the layers come from the backend.
+    const tree = within(screen.getByLabelText("Structure tree"));
+    fireEvent.click(tree.getByText("Na1"));
+    fireEvent.click(tree.getByText("Cl1"), { ctrlKey: true });
+    await waitFor(() => expect(backend.requests("POST", "/structures/layers").length).toBeGreaterThan(0));
+    expect(backend.requests("POST", "/structures/layers")[0]?.body).toMatchObject({ axis: 2, tolerance: 0.3 });
+    expect(await bar.findByText("2 atoms selected in 2 layers of 2 along c")).toBeTruthy();
+    expect(screen.getByText("2 of 2 atoms")).toBeTruthy();
+
+    // Invert and select all work on the whole structure; Ctrl+click on a selected atom takes it out.
+    fireEvent.click(bar.getByRole("button", { name: "Invert" }));
+    expect(bar.getByText("Nothing selected (2 atoms)")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    expect(await bar.findByText("2 atoms selected in 2 layers of 2 along c")).toBeTruthy();
+    fireEvent.click(tree.getByText("Na1"), { ctrlKey: true });
+    expect(await bar.findByText("1 atom selected in 1 layer of 2 along c")).toBeTruthy();
+
+    // A whole layer from the list of layers, added with Ctrl.
+    const layers = within(screen.getByRole("list", { name: "Layers along c" }));
+    fireEvent.click(layers.getByText("Na"), { ctrlKey: true });
+    expect(await bar.findByText("2 atoms selected in 2 layers of 2 along c")).toBeTruthy();
+    fireEvent.click(layers.getByText("Na"), { ctrlKey: true });
+    expect(await bar.findByText("1 atom selected in 1 layer of 2 along c")).toBeTruthy();
+
+    // Deleting asks first and names atoms and layers; cancelling changes nothing.
+    fireEvent.click(bar.getByRole("button", { name: "Delete selected" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Delete the atom?" }));
+    expect(dialog.getByText(/1 of 2 atoms will be removed.*1 of the 2 layers along c, 1 of which is removed whole/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(backend.requests("POST", "/structures/edit")).toHaveLength(0);
+    fireEvent.keyDown(window, { key: "Delete" });
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete the atom?" })).getByRole("button", { name: "Delete atom" }));
+    await waitFor(() => expect(backend.requests("POST", "/structures/edit")).toHaveLength(1));
+    expect(backend.requests("POST", "/structures/edit")[0]?.body).toMatchObject({ operation: { type: "remove_sites", indices: [1] } });
+    expect(await bar.findByText("Nothing selected (1 atom)")).toBeTruthy();
+
+    // One step back brings the atom back.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await bar.findByText("Nothing selected (2 atoms)")).toBeTruthy();
+
+    // Vacuum: three thicknesses, a preset, and one request to the backend.
+    fireEvent.click(screen.getByRole("button", { name: "Slab / 2D" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Vacuum Z (along c) (Å)").value).toBe("15");
+    fireEvent.change(screen.getByLabelText("Vacuum X (along a) (Å)"), { target: { value: "2.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add vacuum" }));
+    await waitFor(() => expect(backend.requests("POST", "/structures/edit")).toHaveLength(2));
+    expect(backend.requests("POST", "/structures/edit")[1]?.body).toMatchObject({
+      operation: { type: "add_vacuum", thickness: [2.5, 0, 15], centre: true },
+    });
+  }, 20000);
 });

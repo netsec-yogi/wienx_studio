@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { ToastKind } from "../components/ui/Toasts";
 import type { History } from "../lib/history";
+import type { SiteGroup } from "./sessionReducer";
 import type {
   Checked,
   Element,
@@ -102,6 +103,10 @@ export interface StructureSessionValue {
   dirty: boolean;
   busy: boolean;
   selection: number[];
+  /** Atoms not drawn in the view (display only). */
+  hidden: number[];
+  /** Named selections of this editing session. */
+  groups: SiteGroup[];
   symmetry: SymmetryResult | null;
   symmetryBusy: boolean;
   importRequested: boolean;
@@ -114,6 +119,10 @@ export interface StructureSessionValue {
   undo: () => void;
   redo: () => void;
   select: (sites: number[]) => void;
+  hide: (sites: number[]) => void;
+  showAll: () => void;
+  saveGroup: (name: string, sites: number[]) => void;
+  removeGroup: (name: string) => void;
   analyseSymmetry: (tolerance: number | undefined) => Promise<void>;
   requestImport: (requested: boolean) => void;
 }

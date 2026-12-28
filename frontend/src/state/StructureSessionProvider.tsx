@@ -9,8 +9,14 @@ function selectionAfter(operation: Operation, result: Checked): number[] | null 
     case "add_site":
       return [result.structure.sites.length - 1];
     case "remove_site":
+    case "remove_sites":
     case "supercell":
       return [];
+    case "duplicate_sites": {
+      // the copies are appended in the order of the indices
+      const count = result.structure.sites.length;
+      return operation.indices.map((_, position) => count - operation.indices.length + position);
+    }
     default:
       return null;
   }
@@ -108,6 +114,10 @@ export function StructureSessionProvider({ children }: { children: ReactNode }) 
   const undo = useCallback(() => dispatch({ type: "undo" }), []);
   const redo = useCallback(() => dispatch({ type: "redo" }), []);
   const select = useCallback((sites: number[]) => dispatch({ type: "select", sites }), []);
+  const hide = useCallback((sites: number[]) => dispatch({ type: "hide", sites }), []);
+  const showAll = useCallback(() => dispatch({ type: "show_all" }), []);
+  const saveGroup = useCallback((name: string, sites: number[]) => dispatch({ type: "group_saved", group: { name, sites } }), []);
+  const removeGroup = useCallback((name: string) => dispatch({ type: "group_removed", name }), []);
   const requestImport = useCallback((requested: boolean) => dispatch({ type: "import_requested", requested }), []);
 
   const value = useMemo<StructureSessionValue>(
@@ -120,6 +130,8 @@ export function StructureSessionProvider({ children }: { children: ReactNode }) 
       dirty: state.history.present !== state.saved,
       busy: state.pending > 0,
       selection: state.selection,
+      hidden: state.hidden,
+      groups: state.groups,
       symmetry: state.symmetry,
       symmetryBusy: state.symmetryBusy,
       importRequested: state.importRequested,
@@ -131,10 +143,14 @@ export function StructureSessionProvider({ children }: { children: ReactNode }) 
       undo,
       redo,
       select,
+      hide,
+      showAll,
+      saveGroup,
+      removeGroup,
       analyseSymmetry,
       requestImport,
     }),
-    [state, loadProject, attachToProject, apply, adopt, save, undo, redo, select, analyseSymmetry, requestImport],
+    [state, loadProject, attachToProject, apply, adopt, save, undo, redo, select, hide, showAll, saveGroup, removeGroup, analyseSymmetry, requestImport],
   );
 
   return <StructureSessionContext.Provider value={value}>{children}</StructureSessionContext.Provider>;

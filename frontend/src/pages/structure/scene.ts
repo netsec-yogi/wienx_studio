@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { boundingSphere, cellEdges, latticeGrid, type DisplayAtom, type DisplayBond, type Segment } from "../../lib/geometry";
+import { pointsInBox } from "../../lib/selection";
 import type { Mat3, Vec3 } from "../../types/api";
 
 export interface SceneInput {
@@ -116,6 +117,11 @@ export class SceneContent {
     return this.atomMeshes.length;
   }
 
+  /** Centres of the drawn atoms, in the order of the input. */
+  centres(): THREE.Vector3[] {
+    return this.atomMeshes.map((mesh) => mesh.position.clone());
+  }
+
   dispose(): void {
     this.clear();
     this.sphere.dispose();
@@ -197,8 +203,27 @@ export class SceneContent {
 export interface ViewportCallbacks {
   /** Drawn-atom index under the pointer with the pointer position relative to the canvas, or null. */
   onHover: (atom: number | null, x: number, y: number) => void;
-  /** Drawn-atom index that was clicked, or null for a click on empty space. */
-  onPick: (atom: number | null) => void;
+  /** Drawn-atom index that was clicked, or null for a click on empty space, with the modifier keys held. */
+  onPick: (atom: number | null, keys: PointerKeys) => void;
+  /** While a box is drawn: its two corners relative to the canvas; null when it ends. */
+  onBoxChange?: (box: Box | null) => void;
+  /** Drawn-atom indices inside a finished box. */
+  onBox?: (atoms: number[], keys: PointerKeys) => void;
+}
+
+export interface PointerKeys {
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}
+
+export interface Box {
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+}
+
+function keysOf(event: PointerEvent): PointerKeys {
+  return { ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey };
 }
 
 const FOV = 35;
@@ -223,6 +248,8 @@ export class ViewportController {
   private framed: string | null = null;
   private aspect = 1;
   private pointerDown: { x: number; y: number } | null = null;
+  private boxMode = false;
+  private boxFrom: { x: number; y: number } | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -262,6 +289,16 @@ export class ViewportController {
       this.resetCamera();
     } else {
       this.requestRender();
+    }
+  }
+
+  /** In box mode a drag with the left button draws a selection box and the camera stays where it is. */
+  setBoxMode(on: boolean): void {
+    this.boxMode = on;
+    this.controls.enabled = !on;
+    if (!on && this.boxFrom !== null) {
+      this.boxFrom = null;
+      this.callbacks.onBoxChange?.(null);
     }
   }
 
@@ -337,6 +374,7 @@ export class ViewportController {
     controls.zoomToCursor = true;
     controls.listenToKeyEvents(this.canvas);
     controls.addEventListener("change", this.requestRender);
+    controls.enabled = !this.boxMode;
     return controls;
   }
 
@@ -384,7 +422,30 @@ export class ViewportController {
     return { atom: this.content.pick(this.raycaster), x, y };
   }
 
+  private local(event: PointerEvent): { x: number; y: number } {
+    const bounds = this.canvas.getBoundingClientRect();
+    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  }
+
+  /** Drawn atoms whose centres are seen inside the box. */
+  private atomsInBox(from: { x: number; y: number }, to: { x: number; y: number }): number[] {
+    const bounds = this.canvas.getBoundingClientRect();
+    this.camera.updateMatrixWorld();
+    const points = this.content.centres().map((centre) => {
+      const seen = centre.project(this.camera);
+      // behind the camera or beyond the far plane
+      if (seen.z < -1 || seen.z > 1) return null;
+      return { x: ((seen.x + 1) / 2) * bounds.width, y: ((1 - seen.y) / 2) * bounds.height };
+    });
+    return pointsInBox(points, from, to);
+  }
+
   private readonly handlePointerMove = (event: PointerEvent): void => {
+    if (this.boxFrom !== null) {
+      this.callbacks.onHover(null, 0, 0);
+      this.callbacks.onBoxChange?.({ from: this.boxFrom, to: this.local(event) });
+      return;
+    }
     if (event.buttons !== 0) {
       this.callbacks.onHover(null, 0, 0);
       return;
@@ -395,13 +456,27 @@ export class ViewportController {
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
     this.pointerDown = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+    if (this.boxMode && event.button === 0) {
+      this.boxFrom = this.local(event);
+      this.canvas.setPointerCapture(event.pointerId);
+    }
   };
 
   private readonly handlePointerUp = (event: PointerEvent): void => {
     const down = this.pointerDown;
     this.pointerDown = null;
-    if (down === null || Math.hypot(event.clientX - down.x, event.clientY - down.y) > CLICK_SLOP) return;
-    this.callbacks.onPick(this.atomAt(event).atom);
+    const from = this.boxFrom;
+    this.boxFrom = null;
+    if (from !== null) {
+      if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
+      this.callbacks.onBoxChange?.(null);
+    }
+    if (down === null) return;
+    if (Math.hypot(event.clientX - down.x, event.clientY - down.y) > CLICK_SLOP) {
+      if (from !== null) this.callbacks.onBox?.(this.atomsInBox(from, this.local(event)), keysOf(event));
+      return;
+    }
+    this.callbacks.onPick(this.atomAt(event).atom, keysOf(event));
   };
 
   private readonly handlePointerLeave = (): void => {

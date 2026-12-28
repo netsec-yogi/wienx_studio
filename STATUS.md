@@ -899,6 +899,15 @@ without symmetry, 7 in which the original fails.
   spin-orbit coupling. A calculation with spin-orbit coupling can so far only be put together by hand from the
   single programs.
 
+- **Structure Studio: vacuum, several atoms, layers** (2026-12-28; DECISIONS D-058): vacuum along each
+  lattice vector with presets for slabs, wires and molecules; selection of several atoms by Ctrl+click,
+  Shift+click, a box drawn in the view, by layer, all, inverted; a list of the layers along a, b or c; for the
+  selection: delete (after a confirmation that names atoms and layers), duplicate, move by a vector, change
+  element, hide, keep as a named group. Every change of the structure is one operation of the backend and one
+  step of undo. Tested: unit tests of the operations (distances between the faces, positions in space to
+  1e-12 Å), tests of the selection logic and of the page, and an end-to-end step on quartz in the real 3D
+  view.
+
 ## Dependencies introduced in v0.1
 
 Rust: serde, serde_json, toml, thiserror, tracing, tracing-subscriber, rusqlite (bundled SQLite), sha2, time,

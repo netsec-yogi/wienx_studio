@@ -1,6 +1,8 @@
 import type {
+  BandStructure,
   CellParameters,
   Checked,
+  DensityOfStates,
   Element,
   ErrorCode,
   ExportResult,
@@ -8,12 +10,11 @@ import type {
   Health,
   ImportRequest,
   ImportResult,
-  BandStructure,
-  DensityOfStates,
   JobDetail,
   JobFile,
   JobFileText,
   JobSummary,
+  Layers,
   NewCalculation,
   Operation,
   PostProcessing,
@@ -241,6 +242,13 @@ export const api = {
       "/structures/symmetry",
       tolerance === undefined ? { structure } : { structure, tolerance },
       "Analyse the symmetry",
+    ),
+  layers: (structure: Structure, axis: number, tolerance?: number) =>
+    request<Layers>(
+      "POST",
+      "/structures/layers",
+      tolerance === undefined ? { structure, axis } : { structure, axis, tolerance },
+      "Find the layers of the structure",
     ),
   newStructure: (name: string, cell: CellParameters) =>
     request<Checked>("POST", "/structures/new", { name, cell }, "Create a new structure"),

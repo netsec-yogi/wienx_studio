@@ -109,6 +109,7 @@ Feature        { id, area, name: string,
 | POST | `/structures/import` | `{ format: "cif" \| "wien2k-struct", filename: string, content: string }` | `{ structure, report, notes: [string] }` |
 | POST | `/structures/export` | `{ structure: Structure, format: "cif" }` | `{ filename: string, content: string }` |
 | POST | `/structures/symmetry` | `{ structure: Structure, tolerance?: f64 }` | `SymmetryReport` |
+| POST | `/structures/layers` | `{ structure: Structure, axis: 0 \| 1 \| 2, tolerance?: f64 }` | `Layers` |
 | POST | `/structures/new` | `{ name, cell: CellParameters }` | `Checked` (empty cell) |
 
 `Operation` is tagged by `type`:
@@ -124,7 +125,24 @@ Feature        { id, area, name: string,
 { type: "rename", name: string }
 { type: "supercell", repeat: [int;3] }
 { type: "wrap" }                                                   bring all fractional coordinates into [0,1)
+{ type: "add_vacuum", thickness: [f64;3], centre?: bool }          Å added between the faces along a, b, c
+{ type: "remove_sites", indices: [int] }
+{ type: "duplicate_sites", indices: [int], shift: [f64;3] }        copies appended, moved by a fractional vector
+{ type: "translate_sites", indices: [int], shift: [f64;3], cartesian?: bool }   fractional, or Å with cartesian
+{ type: "set_elements", indices: [int], element: string }
 ```
+
+`add_vacuum`: `thickness[i]` is added to the distance between the two faces of the cell that the i-th lattice
+vector connects (the volume over the area of the face of the other two vectors); the vector is lengthened in its
+own direction, the other two stay. Cartesian positions are kept; with `centre` all atoms are moved by half of
+the added vectors, so that the space is added in equal parts on both sides. Negative values and three zeros are
+refused. The operations with `indices` refuse an empty list, an index twice and an index that is not there;
+each is one request, so that the interface has one step of undo for it.
+
+`Layers`, the atoms grouped by their height along one lattice vector (coordinate taken in [0, 1)): `{ axis,
+spacing: f64 (Å between the faces), layers: [{ height: f64 (Å, mean of the layer), sites: [int] }] }`, from the
+lowest to the highest. Atoms belong to one layer when their heights differ by no more than `tolerance` Å
+(default 0.3) from a neighbour in height, also across the face of the cell. Every atom is in exactly one layer.
 
 `/structures/edit` applies the operation and returns the new structure with its report; an operation
 that cannot be applied (index out of range, unknown element, singular lattice) gives 400 `bad_request`.

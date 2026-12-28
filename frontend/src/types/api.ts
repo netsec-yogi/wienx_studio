@@ -258,7 +258,27 @@ export type Operation =
   | { type: "set_label"; index: number; label: string }
   | { type: "rename"; name: string }
   | { type: "supercell"; repeat: [number, number, number] }
-  | { type: "wrap" };
+  | { type: "wrap" }
+  | { type: "add_vacuum"; thickness: Vec3; centre: boolean }
+  | { type: "remove_sites"; indices: number[] }
+  | { type: "duplicate_sites"; indices: number[]; shift: Vec3 }
+  | { type: "translate_sites"; indices: number[]; shift: Vec3; cartesian: boolean }
+  | { type: "set_elements"; indices: number[]; element: string };
+
+/** Atoms at the same height along a lattice vector. */
+export interface Layer {
+  /** Å above the face of the cell through the origin, along the normal of that face. */
+  height: number;
+  sites: number[];
+}
+
+export interface Layers {
+  /** 0, 1 or 2: the layers are stacked along a, b or c. */
+  axis: number;
+  /** Distance between the two faces of the cell that this vector connects, Å. */
+  spacing: number;
+  layers: Layer[];
+}
 
 export type ErrorCode =
   | "bad_request"

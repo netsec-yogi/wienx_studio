@@ -1,4 +1,4 @@
-import { CircleCheck, CircleX, Plus, Trash2 } from "lucide-react";
+import { CircleCheck, CircleX, Copy, EyeOff, Move, Plus, Trash2 } from "lucide-react";
 import { useState, type SubmitEvent } from "react";
 import { Button } from "../../components/ui/Button";
 import { SelectField, TextField } from "../../components/ui/Field";
@@ -61,7 +61,7 @@ function StructureName({ checked }: { checked: Checked }) {
   );
 }
 
-function AtomEditor({ checked, index }: { checked: Checked; index: number }) {
+function AtomEditor({ checked, index, onDelete }: { checked: Checked; index: number; onDelete: (sites: number[]) => void }) {
   const { elements } = useApp();
   const session = useStructureSession();
   const site = checked.structure.sites[index];
@@ -141,7 +141,7 @@ function AtomEditor({ checked, index }: { checked: Checked; index: number }) {
           </p>
         )}
         <div className="row row--between">
-          <Button variant="danger" icon={<Trash2 size={15} aria-hidden />} disabled={session.busy} onClick={() => void session.apply({ type: "remove_site", index })}>
+          <Button variant="danger" icon={<Trash2 size={15} aria-hidden />} disabled={session.busy} onClick={() => onDelete([index])}>
             Delete atom
           </Button>
           <Button type="submit" variant="primary" disabled={session.busy}>
@@ -153,25 +153,164 @@ function AtomEditor({ checked, index }: { checked: Checked; index: number }) {
   );
 }
 
-function Selection({ checked }: { checked: Checked }) {
+const SHIFT_SYSTEMS: readonly { value: CoordinateSystem; label: string }[] = [
+  { value: "cartesian", label: "Cartesian (Å)" },
+  { value: "fractional", label: "Fractional (units of a, b, c)" },
+];
+
+/** What can be done with several atoms at once. Each action is one request and one step of Undo. */
+function SelectedAtoms({ checked, onDelete }: { checked: Checked; onDelete: (sites: number[]) => void }) {
+  const { elements } = useApp();
   const session = useStructureSession();
   const { selection } = session;
-  if (selection.length === 0) return <p className="muted side-pad">Click an atom in the view or in the list to inspect and edit it.</p>;
+  const [element, setElement] = useState("");
+  const [system, setSystem] = useState<CoordinateSystem>("cartesian");
+  const [shift, setShift] = useState<Triple>(["0", "0", "0"]);
+  const [group, setGroup] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const species = [...new Set(selection.map((site) => checked.structure.sites[site]?.element ?? "?"))];
+  const vector = (): Vec3 | null => {
+    const parsed = parseTriple(shift);
+    if (parsed === null) {
+      setError("Enter three numbers for the vector.");
+      return null;
+    }
+    if (parsed.every((value) => value === 0)) {
+      setError("The vector is zero.");
+      return null;
+    }
+    setError(null);
+    return parsed;
+  };
+  const translate = () => {
+    const by = vector();
+    if (by !== null) void session.apply({ type: "translate_sites", indices: selection, shift: by, cartesian: system === "cartesian" });
+  };
+  const duplicate = () => {
+    const by = vector();
+    if (by === null) return;
+    if (system === "cartesian") {
+      setError("Copies are placed by a vector in units of a, b, c: choose fractional coordinates.");
+      return;
+    }
+    void session.apply({ type: "duplicate_sites", indices: selection, shift: by });
+  };
+
+  return (
+    <div className="stack side-pad">
+      <Facts
+        items={[
+          { label: "Selected", value: `${selection.length} of ${checked.structure.sites.length} atoms` },
+          { label: "Elements", value: species.join(", ") },
+          { label: "Sites", value: <span className="num">{selection.map((site) => site + 1).join(", ")}</span> },
+        ]}
+      />
+      <form
+        className="inline-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (element !== "") void session.apply({ type: "set_elements", indices: selection, element });
+        }}
+      >
+        <SelectField label="Change element of all selected" value={element} options={[{ value: "", label: "Choose an element…" }, ...elementOptions(elements)]} onChange={setElement} />
+        <Button type="submit" disabled={session.busy || element === ""}>
+          Change
+        </Button>
+      </form>
+      <SelectField label="Vector given in" value={system} options={SHIFT_SYSTEMS} onChange={setSystem} />
+      <TripleFields labels={system === "fractional" ? ["Δu", "Δv", "Δw"] : ["Δx", "Δy", "Δz"]} unit={system === "fractional" ? "fractional" : "Å"} values={shift} onChange={setShift} />
+      {error !== null && (
+        <p className="field__error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="row row--between">
+        <Button icon={<Copy size={15} aria-hidden />} disabled={session.busy} onClick={duplicate} title="Add copies of the selected atoms, moved by the vector (fractional)">
+          Duplicate
+        </Button>
+        <Button variant="primary" icon={<Move size={15} aria-hidden />} disabled={session.busy} onClick={translate} title="Move the selected atoms by the vector">
+          Move by vector
+        </Button>
+      </div>
+      <form
+        className="inline-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (group.trim() === "") return;
+          session.saveGroup(group.trim(), selection);
+          setGroup("");
+        }}
+      >
+        <TextField label="Keep the selection as a group" value={group} onChange={setGroup} hint="A name to select these atoms again; kept until atoms are added or removed." />
+        <Button type="submit" disabled={group.trim() === ""}>
+          Group
+        </Button>
+      </form>
+      <div className="row row--between">
+        <Button icon={<EyeOff size={15} aria-hidden />} onClick={() => session.hide(selection)}>
+          Hide
+        </Button>
+        <Button variant="danger" icon={<Trash2 size={15} aria-hidden />} disabled={session.busy} onClick={() => onDelete(selection)}>
+          Delete {selection.length} atoms
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Groups() {
+  const session = useStructureSession();
+  if (session.groups.length === 0) return null;
+  return (
+    <div className="stack side-pad">
+      <span className="muted">Groups</span>
+      <ul className="tree" aria-label="Groups of atoms">
+        {session.groups.map((group) => (
+          <li key={group.name} className="row row--between">
+            <button type="button" className="tree__all" onClick={() => session.select(group.sites)}>
+              {group.name} ({group.sites.length} atoms)
+            </button>
+            <Button onClick={() => session.removeGroup(group.name)} title={`Forget the group ${group.name}; its atoms stay`}>
+              Forget
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Selection({ checked, onDelete }: { checked: Checked; onDelete: (sites: number[]) => void }) {
+  const session = useStructureSession();
+  const { selection } = session;
+  if (selection.length === 0) {
+    return (
+      <>
+        <p className="muted side-pad">
+          Click an atom in the view or in the list to inspect and edit it. Ctrl+click selects several, Shift+click a range; the bar above the view selects
+          layers or the atoms inside a box.
+        </p>
+        <Groups />
+      </>
+    );
+  }
   const first = selection[0];
   if (selection.length === 1 && first !== undefined) {
     const site = checked.structure.sites[first];
     const key = `${first}|${site?.label ?? ""}|${site?.element ?? ""}|${site?.fractional.join(",") ?? ""}`;
-    return <AtomEditor key={key} checked={checked} index={first} />;
+    return (
+      <>
+        <AtomEditor key={key} checked={checked} index={first} onDelete={onDelete} />
+        <Groups />
+      </>
+    );
   }
   return (
-    <div className="stack side-pad">
-      <p>
-        {selection.length} sites selected: <span className="num">{selection.map((site) => site + 1).join(", ")}</span>. Select a single site to edit it.
-      </p>
-      <div className="row">
-        <Button onClick={() => session.select([])}>Clear selection</Button>
-      </div>
-    </div>
+    <>
+      <SelectedAtoms checked={checked} onDelete={onDelete} />
+      <Groups />
+    </>
   );
 }
 
@@ -359,6 +498,69 @@ function CellOperations() {
   );
 }
 
+const CENTRE_OPTIONS: readonly { value: "yes" | "no"; label: string }[] = [
+  { value: "yes", label: "Half on each side (atoms shifted to stay in the middle)" },
+  { value: "no", label: "All on the far side (atoms keep their positions)" },
+];
+
+const VACUUM_PRESETS: readonly { label: string; title: string; thickness: Triple }[] = [
+  { label: "Slab / 2D", title: "15 Å along c: a layer or a surface slab with a and b in the plane", thickness: ["0", "0", "15"] },
+  { label: "Wire / 1D", title: "15 Å along a and b: a chain or a tube along c", thickness: ["15", "15", "0"] },
+  { label: "Molecule", title: "15 Å in all three directions: an isolated molecule or cluster", thickness: ["15", "15", "15"] },
+];
+
+/** Empty space added to the cell. The lengthening of the lattice vectors is computed by the backend. */
+function Vacuum() {
+  const session = useStructureSession();
+  const [thickness, setThickness] = useState<Triple>(["0", "0", "0"]);
+  const [centre, setCentre] = useState<"yes" | "no">("yes");
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    const values = parseTriple(thickness);
+    if (values === null || values.some((value) => value < 0)) {
+      setError("Enter three thicknesses of 0 or more.");
+      return;
+    }
+    if (values.every((value) => value === 0)) {
+      setError("Give a thickness for at least one direction.");
+      return;
+    }
+    setError(null);
+    void session.apply({ type: "add_vacuum", thickness: values, centre: centre === "yes" });
+  };
+
+  return (
+    <form className="stack side-pad" onSubmit={submit} noValidate>
+      <TripleFields labels={["Vacuum X (along a)", "Vacuum Y (along b)", "Vacuum Z (along c)"]} unit="Å" values={thickness} onChange={setThickness} />
+      <div className="chips">
+        {VACUUM_PRESETS.map((preset) => (
+          <Button key={preset.label} title={preset.title} onClick={() => setThickness(preset.thickness)}>
+            {preset.label}
+          </Button>
+        ))}
+      </div>
+      <SelectField label="Where the vacuum is added" value={centre} options={CENTRE_OPTIONS} onChange={setCentre} />
+      {error !== null && (
+        <p className="field__error" role="alert">
+          {error}
+        </p>
+      )}
+      <p className="muted">
+        Each thickness is added to the distance between the two faces of the cell that the lattice vector connects; the vector is lengthened in its own
+        direction and the other two stay as they are. Distances between the atoms do not change. The calculation is periodic in all three directions: the
+        vacuum separates the copies, and its thickness has to be tested for convergence.
+      </p>
+      <div className="row row--end">
+        <Button type="submit" variant="primary" disabled={session.busy}>
+          Add vacuum
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function Validation({ checked }: { checked: Checked }) {
   const session = useStructureSession();
   const { report } = checked;
@@ -381,7 +583,7 @@ function Validation({ checked }: { checked: Checked }) {
   );
 }
 
-export function PropertiesPanel({ checked }: { checked: Checked }) {
+export function PropertiesPanel({ checked, onDelete }: { checked: Checked; onDelete: (sites: number[]) => void }) {
   const { selection } = useStructureSession();
   const cellKey = JSON.stringify(checked.report.summary?.cell ?? checked.structure.lattice.vectors);
   return (
@@ -389,8 +591,8 @@ export function PropertiesPanel({ checked }: { checked: Checked }) {
       <Fold title="Validation" meta={`${checked.report.issues.length} issue${checked.report.issues.length === 1 ? "" : "s"}`}>
         <Validation checked={checked} />
       </Fold>
-      <Fold title="Selected atom" meta={selection.length === 0 ? "none" : `${selection.length} selected`}>
-        <Selection checked={checked} />
+      <Fold title={selection.length > 1 ? "Selected atoms" : "Selected atom"} meta={selection.length === 0 ? "none" : `${selection.length} selected`}>
+        <Selection checked={checked} onDelete={onDelete} />
       </Fold>
       <Fold title="Lattice">
         <LatticeEditor key={cellKey} checked={checked} />
@@ -400,6 +602,9 @@ export function PropertiesPanel({ checked }: { checked: Checked }) {
       </Fold>
       <Fold title="Cell operations" defaultOpen={false}>
         <CellOperations />
+      </Fold>
+      <Fold title="Vacuum" defaultOpen={false}>
+        <Vacuum />
       </Fold>
       <Fold title="Structure" defaultOpen={false}>
         <StructureName key={checked.structure.name} checked={checked} />

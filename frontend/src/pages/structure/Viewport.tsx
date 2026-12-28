@@ -7,7 +7,7 @@ import { elementColor, sphereRadius } from "../../lib/elementColors";
 import { formatFixed } from "../../lib/format";
 import { BOND_ATOM_LIMIT, BOND_TOLERANCE, displayBonds, replicateSites, type DisplayAtom } from "../../lib/geometry";
 import type { Element, Structure, Vec3 } from "../../types/api";
-import { ViewportController, type Projection, type SceneInput } from "./scene";
+import { ViewportController, type Box as SelectionBox, type PointerKeys, type Projection, type SceneInput } from "./scene";
 
 interface ViewportProps {
   structure: Structure;
@@ -15,7 +15,14 @@ interface ViewportProps {
   latticeValid: boolean;
   elements: readonly Element[];
   selection: readonly number[];
-  onSelect: (sites: number[]) => void;
+  /** Sites that are not drawn. */
+  hidden: readonly number[];
+  /** A drag with the left button draws a selection box instead of turning the view. */
+  boxMode: boolean;
+  /** A click on an atom (its site) or on empty space (null), with the modifier keys held. */
+  onPick: (site: number | null, keys: PointerKeys) => void;
+  /** The sites with a drawn atom inside a finished selection box. */
+  onBox: (sites: number[], keys: PointerKeys) => void;
 }
 
 interface Hover {
@@ -60,12 +67,13 @@ function triple(values: Vec3, digits: number): string {
 const REPEAT_OPTIONS = [1, 2, 3] as const;
 const AXIS_NAMES = ["a", "b", "c"] as const;
 
-function ViewportCanvas({ structure, latticeValid, elements, selection, onSelect }: ViewportProps) {
+function ViewportCanvas({ structure, latticeValid, elements, selection, hidden, boxMode, onPick, onBox }: ViewportProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<ViewportController | null>(null);
   const atomsRef = useRef<readonly DisplayAtom[]>([]);
-  const onSelectRef = useRef(onSelect);
+  const handlersRef = useRef({ onPick, onBox });
+  const [box, setBox] = useState<SelectionBox | null>(null);
   const [repeat, setRepeat] = useState<Vec3>([1, 1, 1]);
   const [showBonds, setShowBonds] = useState(false);
   const [projection, setProjection] = useState<Projection>("perspective");
@@ -73,7 +81,12 @@ function ViewportCanvas({ structure, latticeValid, elements, selection, onSelect
   const colors = useThemeColors();
 
   const bySymbol = useMemo(() => new Map(elements.map((element) => [element.symbol, element])), [elements]);
-  const atoms = useMemo(() => replicateSites(structure.sites, structure.lattice.vectors, repeat), [structure, repeat]);
+  const atoms = useMemo(() => {
+    const all = replicateSites(structure.sites, structure.lattice.vectors, repeat);
+    if (hidden.length === 0) return all;
+    const unseen = new Set(hidden);
+    return all.filter((atom) => !unseen.has(atom.site));
+  }, [structure, repeat, hidden]);
   const covalent = useMemo(() => structure.sites.map((site) => bySymbol.get(site.element)?.covalent_radius ?? null), [structure, bySymbol]);
   const bonds = useMemo(() => (showBonds ? displayBonds(atoms, covalent) : []), [showBonds, atoms, covalent]);
   const species = useMemo(() => [...new Set(structure.sites.map((site) => site.element))], [structure]);
@@ -96,8 +109,8 @@ function ViewportCanvas({ structure, latticeValid, elements, selection, onSelect
 
   useEffect(() => {
     atomsRef.current = atoms;
-    onSelectRef.current = onSelect;
-  }, [atoms, onSelect]);
+    handlersRef.current = { onPick, onBox };
+  }, [atoms, onPick, onBox]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -109,9 +122,18 @@ function ViewportCanvas({ structure, latticeValid, elements, selection, onSelect
         const atom = index === null ? undefined : atomsRef.current[index];
         setHover(atom === undefined ? null : { atom, x, y });
       },
-      onPick: (index) => {
+      onPick: (index, keys) => {
         const atom = index === null ? undefined : atomsRef.current[index];
-        onSelectRef.current(atom === undefined ? [] : [atom.site]);
+        handlersRef.current.onPick(atom === undefined ? null : atom.site, keys);
+      },
+      onBoxChange: setBox,
+      onBox: (indices, keys) => {
+        const sites = new Set<number>();
+        for (const index of indices) {
+          const atom = atomsRef.current[index];
+          if (atom !== undefined) sites.add(atom.site);
+        }
+        handlersRef.current.onBox([...sites].sort((a, b) => a - b), keys);
       },
     });
     controllerRef.current = controller;
@@ -136,6 +158,10 @@ function ViewportCanvas({ structure, latticeValid, elements, selection, onSelect
   useEffect(() => {
     controllerRef.current?.setProjection(projection);
   }, [projection]);
+
+  useEffect(() => {
+    controllerRef.current?.setBoxMode(boxMode);
+  }, [boxMode, projection]);
 
   const hoveredSite = hover === null ? undefined : structure.sites[hover.atom.site];
   const bondsSkipped = showBonds && atoms.length > BOND_ATOM_LIMIT;
@@ -199,7 +225,25 @@ function ViewportCanvas({ structure, latticeValid, elements, selection, onSelect
           ref={canvasRef}
           tabIndex={0}
           aria-label={`3D view of ${structure.name}: ${structure.sites.length} sites, ${atoms.length} atoms drawn. Drag to rotate, right-drag or arrow keys to pan, wheel to zoom. Sites can also be selected in the list on the left.`}
+          style={boxMode ? { cursor: "crosshair" } : undefined}
         />
+        {box !== null && (
+          <div
+            className="viewport__box"
+            aria-hidden
+            style={{
+              left: Math.min(box.from.x, box.to.x),
+              top: Math.min(box.from.y, box.to.y),
+              width: Math.abs(box.to.x - box.from.x),
+              height: Math.abs(box.to.y - box.from.y),
+            }}
+          />
+        )}
+        {hidden.length > 0 && (
+          <div className="viewport__banner" role="status" style={{ top: "auto", bottom: 8 }}>
+            {hidden.length} of {structure.sites.length} atoms are hidden in this view; they are still part of the structure.
+          </div>
+        )}
         {!latticeValid && (
           <div className="viewport__banner" role="status">
             The lattice is reported as invalid; the drawing may be meaningless until it is corrected.

@@ -202,8 +202,22 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
         return json(201, created);
       }
       case "POST /structures/edit": {
-        const request = body as { structure: Structure };
-        return json(200, { structure: { ...request.structure }, report: REPORT });
+        const request = body as { structure: Structure; operation: { type: string; indices?: number[] } };
+        // the one edit the fake carries out itself: several atoms removed
+        const gone = request.operation.type === "remove_sites" ? new Set(request.operation.indices ?? []) : new Set<number>();
+        const sites = request.structure.sites.filter((_, index) => !gone.has(index));
+        return json(200, { structure: { ...request.structure, sites }, report: REPORT });
+      }
+      case "POST /structures/layers": {
+        const request = body as { structure: Structure; axis: number };
+        // one layer for every different coordinate along the axis
+        const heights = new Map<number, number[]>();
+        request.structure.sites.forEach((site, index) => {
+          const height = site.fractional[request.axis] ?? 0;
+          heights.set(height, [...(heights.get(height) ?? []), index]);
+        });
+        const layers = [...heights.entries()].sort((a, b) => a[0] - b[0]).map(([height, sites]) => ({ height, sites }));
+        return json(200, { axis: request.axis, spacing: 1, layers });
       }
       default:
         break;
