@@ -223,6 +223,16 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
         break;
     }
     if (key === "GET /jobs") return json(200, state.jobs);
+    if (key === "POST /jobs/kmesh") {
+      const request = body as NewCalculation;
+      const mesh = request.settings?.kmesh;
+      if (mesh === undefined) return json(400, { error: { code: "bad_request", message: "give the divisions of the k-mesh or a number of k-points", details: null } });
+      if (mesh[0] !== mesh[1]) {
+        return json(400, { error: { code: "bad_request", message: `the lattice needs equal divisions along reciprocal vectors 1 and 2, got ${mesh[0]} and ${mesh[1]}`, details: null } });
+      }
+      const shifted = request.settings?.kmesh_shift !== false;
+      return json(200, { divisions: mesh, points: mesh[0] * mesh[1] * mesh[2], irreducible: 29, shifted, shift_allowed: true, lattice: "F", atoms: 2 });
+    }
     if (key === "POST /jobs") {
       const request = body as NewCalculation;
       const created: JobDetail = {

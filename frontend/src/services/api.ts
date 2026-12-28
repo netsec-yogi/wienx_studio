@@ -14,6 +14,7 @@ import type {
   JobFile,
   JobFileText,
   JobSummary,
+  KMeshPreview,
   Layers,
   NewCalculation,
   Operation,
@@ -257,6 +258,7 @@ export const api = {
   projectJobs: (projectId: string) => request<JobSummary[]>("GET", `/projects/${id(projectId)}/jobs`, undefined, "List the calculations of the project"),
   job: (jobId: string) => request<JobDetail>("GET", `/jobs/${id(jobId)}`, undefined, "Read the calculation"),
   submitJob: (body: NewCalculation) => request<JobSummary>("POST", "/jobs", body, "Start the calculation"),
+  kmesh: (body: NewCalculation) => request<KMeshPreview>("POST", "/jobs/kmesh", body, "Count the k-points"),
   postProcessJob: (jobId: string, asked: PostProcessing) =>
     request<JobSummary>("POST", `/jobs/${id(jobId)}/postprocess`, asked, "Ask for the band structure or the densities of states"),
   continueJob: (jobId: string) => request<JobSummary>("POST", `/jobs/${id(jobId)}/continue`, undefined, "Continue the calculation"),

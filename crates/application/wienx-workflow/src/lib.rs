@@ -188,6 +188,12 @@ const USAGE: &str = "usage:
                                     on a mesh of its own lapw1 therefore runs again with eigenvalues 1.5 Ry
                                     further up (at most three times) while the curves would end below -emax;
                                     -de E: instead once, up to E Ry above the Fermi energy
+  wienx kmesh CASE [-sgroup | -exact T] (-numk N | -numk 0 N1 N2 N3 | -numk -1 SPACING) [-nokshift]
+                                    the k-mesh a calculation with these choices would get: runs the steps of
+                                    the initialisation that fix it (sgroup if asked for, nn, symmetry, kgen)
+                                    and prints one line of JSON with the divisions, the k-points of the
+                                    whole Brillouin zone and of the irreducible wedge, and whether the mesh
+                                    is shifted; changes the files of CASE, so use a copy of the struct file
   wienx lapwso CASE [-c] [-up]      spin-orbit coupling in second variation (x lapwso): the eigenstates of
                                     lapw1 of both spins are the basis; -up for a spin-polarized calculation
                                     (CASE.vspup, CASE.vspdn and the files of lapw1 -up and -dn), -c is
@@ -428,6 +434,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["coulomb", case, ref options @ ..] => programs::coulomb(case, options),
         ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
+        ["kmesh", case, ref options @ ..] => init::kmesh_preview(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         ["lapwso", case, ref options @ ..] => programs::lapwso(case, options),
         ["spaghetti", case, ref options @ ..] => programs::spaghetti(case, options),

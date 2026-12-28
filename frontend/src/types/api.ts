@@ -403,6 +403,10 @@ export interface JobDetail extends JobSummary {
 export interface CalculationSettings {
   precision?: 0 | 1 | 2 | 3;
   kpoints?: number;
+  /** Divisions of the k-mesh along the three reciprocal lattice vectors; not together with kpoints. */
+  kmesh?: [number, number, number];
+  /** false: the mesh contains the centre of the zone; otherwise shifted where the symmetry allows it. */
+  kmesh_shift?: boolean;
   functional?: "PBE" | "LDA" | "PBESOL";
   rkmax?: string;
   broadening?: string;
@@ -525,4 +529,19 @@ export interface JobFile {
 export interface JobFileText extends JobFile {
   truncated: boolean;
   text: string;
+}
+
+/** The k-mesh a calculation would get, as the engine finds it. */
+export interface KMeshPreview {
+  divisions: [number, number, number];
+  /** k-points of the whole Brillouin zone. */
+  points: number;
+  /** k-points of the irreducible wedge, those the calculation works on. */
+  irreducible: number;
+  shifted: boolean;
+  shift_allowed: boolean;
+  /** Lattice type of the cell the calculation runs in (after the symmetry search). */
+  lattice: string;
+  /** Atoms in that cell. */
+  atoms: number;
 }

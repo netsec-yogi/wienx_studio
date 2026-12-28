@@ -45,6 +45,9 @@ try {
       await new Promise((r) => setTimeout(r, 100));
     }
   }
+  // an answer from another server on this port (one left by a run that was cut off) is not this server
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(server.exitCode, null, `the server ended at once: is port ${port} taken by another one?`);
   browser = await chromium.launch({ executablePath, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   const errors = [];
@@ -256,6 +259,14 @@ try {
     await dialog.getByLabel("Project").selectOption({ label: "Silicon run" });
     await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/reference/si/si.struct"));
     await dialog.getByText(/si\.struct \(/).waitFor();
+    // the k-mesh by its divisions: the engine counts the k-points and refuses what the lattice does not allow
+    for (const [label, value] of [["Kx", "8"], ["Ky", "8"], ["Kz", "8"]]) await dialog.getByLabel(label, { exact: true }).fill(value);
+    await dialog.getByRole("button", { name: "Count k-points" }).click();
+    await dialog.getByText(/^8 × 8 × 8 = 512 k-points in the whole Brillouin zone, 29 in the irreducible wedge \(contains Γ: the symmetry allows no shift; lattice F, 2 atoms in the cell\)\.$/).waitFor();
+    await dialog.getByLabel("Kz", { exact: true }).fill("4");
+    await dialog.getByRole("button", { name: "Count k-points" }).click();
+    await dialog.getByText(/the lattice needs equal divisions along reciprocal vectors 1 and 3, got 8 and 4/).waitFor();
+    for (const label of ["Kx", "Ky", "Kz"]) await dialog.getByLabel(label, { exact: true }).fill("");
     await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
     await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
     await dialog.getByRole("button", { name: "Start calculation" }).click();
@@ -268,6 +279,10 @@ try {
     const jobs = (await api("GET", `/projects/${project.id}/jobs`)).body;
     assert.deepEqual(jobs.map((j) => [j.job.name, j.job.state, j.result, j.iterations, j.energy]), [["si", "completed", "converged", 7, "-1159.95529945"]]);
     assert.deepEqual(jobs[0].job.init_options, ["-prec", "1", "-numk", "10", "-vxc", "PBE"]);
+    // the same question through the API, and the settings as options of the engine
+    const mesh = await api("POST", "/jobs/kmesh", { project_id: project.id, name: "k", struct_file: readFileSync(join(here, "../../validation/reference/si/si.struct"), "utf8"), settings: { kmesh: [4, 4, 4] } });
+    assert.deepEqual([mesh.status, mesh.body.points, mesh.body.irreducible, mesh.body.lattice], [200, 64, 8, "F"]);
+    assert.equal((await api("POST", "/jobs/kmesh", { project_id: project.id, name: "k", settings: {} })).status, 400);
     await page.getByRole("tab", { name: "Files" }).click();
     await page.getByRole("button", { name: "case.scf", exact: true }).click();
     await page.getByLabel("Content of case.scf").getByText(/:ENE/).first().waitFor();

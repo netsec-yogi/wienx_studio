@@ -1040,6 +1040,59 @@ impl Manager {
         self.inner.engine.is_some()
     }
 
+    /// The k-mesh a calculation from this struct file would get, asked of the engine (`kmesh case options...`)
+    /// in a directory of its own that is removed afterwards: the line of JSON the engine prints. No job is
+    /// created, and the call waits for the engine (the steps before the first program of the cycle).
+    ///
+    /// # Errors
+    /// `Invalid` with the engine's message if it refuses (no engine, symmetry not found, a mesh the lattice
+    /// does not allow); `Io` if the directory or the process cannot be made.
+    pub fn kmesh(&self, struct_file: &str, options: &[String]) -> Result<String> {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let engine = self
+            .inner
+            .engine
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("no engine is configured".into()))?;
+        let dir = std::env::temp_dir().join(format!(
+            "wienx-kmesh-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(io("creating a directory for the k-mesh"))?;
+        let run = std::fs::write(dir.join(format!("{CASE}.struct")), struct_file)
+            .and_then(|()| {
+                Command::new(&engine.program)
+                    .args(&engine.arguments)
+                    .args(["kmesh", CASE])
+                    .args(options)
+                    .current_dir(&dir)
+                    .stdin(Stdio::null())
+                    .env("OMP_NUM_THREADS", "1")
+                    .output()
+            })
+            .map_err(io("running the engine for the k-mesh"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let run = run?;
+        let last = |bytes: &[u8]| {
+            String::from_utf8_lossy(bytes)
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .to_string()
+        };
+        if run.status.success() {
+            Ok(last(&run.stdout))
+        } else {
+            let message = last(&run.stderr);
+            Err(Error::Invalid(
+                message.strip_prefix("invalid input: ").unwrap_or(&message).to_string(),
+            ))
+        }
+    }
+
     /// Create a job and put it in the queue.
     ///
     /// # Errors

@@ -396,22 +396,28 @@ fn stages(
     Ok(programs::scf_reporting(case, &for_scf, &mut report)?.end)
 }
 
+/// The struct file with the symmetry `sgroup` finds, as by hand: `x sgroup; cp case.struct_sgroup case.struct`.
+/// With `exact` (a tolerance) positions and cell are made exact for the group found with it.
+pub(crate) fn symmetrise(case: &str, exact: Option<&str>) -> Result<()> {
+    let options: Vec<&str> = exact.map(|t| vec!["-tol", t, "-exact"]).unwrap_or_default();
+    programs::sgroup(case, &options).map_err(|e| {
+        let e = match e {
+            Error::Invalid(message) => message,
+            other => other.to_string(),
+        };
+        Error::Invalid(format!(
+            "the symmetry of the structure was not found (sgroup: {e}); lattice parameters or positions \
+             may be rounded too coarsely for its tolerance of 0.00001"
+        ))
+    })?;
+    wienx_core::files::copy(format!("{case}.struct_sgroup"), format!("{case}.struct"))?;
+    Ok(())
+}
+
 /// Everything before the cycle: symmetry and sphere radii if asked for, and the initialisation.
 fn prepare(case: &str, (find_symmetry, exact, set_radii): (bool, Option<&str>, bool), for_init: &[&str]) -> Result<()> {
     if find_symmetry {
-        // as by hand: x sgroup; cp case.struct_sgroup case.struct
-        let options: Vec<&str> = exact.map(|t| vec!["-tol", t, "-exact"]).unwrap_or_default();
-        programs::sgroup(case, &options).map_err(|e| {
-            let e = match e {
-                Error::Invalid(message) => message,
-                other => other.to_string(),
-            };
-            Error::Invalid(format!(
-                "the symmetry of the structure was not found (sgroup: {e}); lattice parameters or positions \
-                 may be rounded too coarsely for its tolerance of 0.00001"
-            ))
-        })?;
-        wienx_core::files::copy(format!("{case}.struct_sgroup"), format!("{case}.struct"))?;
+        symmetrise(case, exact)?;
     }
     if set_radii {
         // as by hand: setrmt_lapw case; cp case.struct_setrmt case.struct

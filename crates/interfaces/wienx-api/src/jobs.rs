@@ -20,6 +20,15 @@ pub struct CalculationSettings {
     /// Number of k-points in the whole Brillouin zone; without it the mesh follows from the precision.
     #[serde(default)]
     pub kpoints: Option<u32>,
+    /// The k-mesh by its divisions along the three reciprocal lattice vectors of the cell the calculation
+    /// runs in (`init_lapw -numk 0 N1 N2 N3`), each 1 to 200; not together with `kpoints`. Divisions that the
+    /// symmetry of the lattice does not allow (unequal ones along equivalent vectors) are refused by the engine.
+    #[serde(default)]
+    pub kmesh: Option<[u32; 3]>,
+    /// Whether the mesh is shifted off the centre of the zone where the symmetry allows it (the default, as
+    /// `init_lapw`); `false`: the mesh contains the centre (`-nokshift`).
+    #[serde(default)]
+    pub kmesh_shift: Option<bool>,
     /// Exchange-correlation functional: `PBE` (default), `LDA` or `PBESOL`.
     #[serde(default)]
     pub functional: Option<String>,
@@ -212,6 +221,7 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
         Some(k @ 1..=1_000_000) => add(&mut init, "-numk", k.to_string()),
         Some(k) => return Err(format!("the number of k-points must be between 1 and 1000000, got {k}")),
     }
+    init.extend(mesh_options(s)?);
     match s.functional.as_deref() {
         None => {}
         Some(name @ ("PBE" | "LDA" | "PBESOL")) => add(&mut init, "-vxc", name.to_string()),
@@ -284,6 +294,61 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
         scf.push("-afm".to_string());
     }
     Ok((init, scf))
+}
+
+/// `-numk 0 N1 N2 N3` and `-nokshift` for the settings `kmesh` and `kmesh_shift`.
+fn mesh_options(s: &CalculationSettings) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    if let Some(n) = s.kmesh {
+        if s.kpoints.is_some() {
+            return Err("give the k-mesh either as a number of k-points or by its divisions, not both".into());
+        }
+        if n.iter().any(|d| !(1..=200).contains(d)) {
+            return Err(format!(
+                "the divisions of the k-mesh must be between 1 and 200, got {} {} {}",
+                n[0], n[1], n[2]
+            ));
+        }
+        out.extend(["-numk".to_string(), "0".to_string()]);
+        out.extend(n.iter().map(u32::to_string));
+    }
+    if s.kmesh_shift == Some(false) {
+        out.push("-nokshift".to_string());
+    }
+    Ok(out)
+}
+
+/// The options of `wienx kmesh` for a calculation: how the symmetry is found and which mesh is asked for.
+///
+/// # Errors
+/// If no mesh is named (neither `kmesh` nor `kpoints`), or a setting is out of range.
+pub fn kmesh_options(new: &NewCalculation) -> Result<Vec<String>, String> {
+    let Some(s) = new.settings.as_ref() else {
+        return Err("give the divisions of the k-mesh or a number of k-points".into());
+    };
+    let mut out = Vec::new();
+    if finds_symmetry(new) {
+        match s.symmetry_tolerance.as_deref() {
+            Some(text) => {
+                let value = decimal(text, "the symmetry tolerance")?;
+                if !value.parse::<f64>().is_ok_and(|v| (0.00001..=0.01).contains(&v)) {
+                    return Err(format!(
+                        "the symmetry tolerance must be between 0.00001 and 0.01, got {value}"
+                    ));
+                }
+                out.extend(["-exact".to_string(), value]);
+            }
+            None => out.push("-sgroup".to_string()),
+        }
+    }
+    match (s.kmesh, s.kpoints) {
+        (None, None) => return Err("give the divisions of the k-mesh or a number of k-points".into()),
+        (None, Some(k @ 1..=1_000_000)) => out.extend(["-numk".to_string(), k.to_string()]),
+        (None, Some(k)) => return Err(format!("the number of k-points must be between 1 and 1000000, got {k}")),
+        (Some(_), _) => {}
+    }
+    out.extend(mesh_options(s)?);
+    Ok(out)
 }
 
 /// The operation between the spins of an antiferromagnet, as `wienx calculate -afm` takes it.
@@ -507,6 +572,43 @@ mod tests {
 
     fn settings(body: Value) -> CalculationSettings {
         serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn the_k_mesh_by_divisions_becomes_numk_0() {
+        let (init, _) = options(Some(&settings(json!({ "precision": 1, "kmesh": [12, 12, 1] })))).unwrap();
+        assert_eq!(init, ["-prec", "1", "-numk", "0", "12", "12", "1"]);
+        let (init, _) = options(Some(&settings(json!({ "kmesh": [4, 4, 4], "kmesh_shift": false })))).unwrap();
+        assert_eq!(init, ["-numk", "0", "4", "4", "4", "-nokshift"]);
+        let (init, _) = options(Some(&settings(json!({ "kpoints": 100, "kmesh_shift": true })))).unwrap();
+        assert_eq!(init, ["-numk", "100"]);
+        for bad in [
+            json!({ "kmesh": [4, 4, 0] }),
+            json!({ "kmesh": [4, 4, 201] }),
+            json!({ "kmesh": [4, 4, 4], "kpoints": 64 }),
+        ] {
+            assert!(options(Some(&settings(bad))).is_err());
+        }
+        assert!(serde_json::from_value::<CalculationSettings>(json!({ "kmesh": [4, 4] })).is_err());
+
+        // the preview: the symmetry as the calculation would find it, then the mesh
+        let new = |body: Value| serde_json::from_value::<NewCalculation>(body).unwrap();
+        let of_project = new(json!({ "project_id": "p", "name": "n", "settings": { "kmesh": [6, 6, 2] } }));
+        assert_eq!(
+            kmesh_options(&of_project).unwrap(),
+            ["-sgroup", "-numk", "0", "6", "6", "2"]
+        );
+        let of_file = new(json!({ "project_id": "p", "name": "n", "struct_file": "x",
+            "settings": { "kpoints": 500, "kmesh_shift": false } }));
+        assert_eq!(kmesh_options(&of_file).unwrap(), ["-numk", "500", "-nokshift"]);
+        let exact = new(json!({ "project_id": "p", "name": "n",
+            "settings": { "kmesh": [2, 2, 2], "symmetry_tolerance": "0.0001" } }));
+        assert_eq!(
+            kmesh_options(&exact).unwrap(),
+            ["-exact", "0.0001", "-numk", "0", "2", "2", "2"]
+        );
+        assert!(kmesh_options(&new(json!({ "project_id": "p", "name": "n" }))).is_err());
+        assert!(kmesh_options(&new(json!({ "project_id": "p", "name": "n", "settings": {} }))).is_err());
     }
 
     #[test]

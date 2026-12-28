@@ -5,9 +5,9 @@ import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { formatBytes } from "../../lib/format";
 import { PARTS, bandPathError, decimalError, integerError, spinOperationError } from "../../lib/jobs";
-import { api } from "../../services/api";
+import { ApiError, api } from "../../services/api";
 import { useApp } from "../../state/contexts";
-import type { CalculationSettings, JobSummary, NewCalculation, Project } from "../../types/api";
+import type { CalculationSettings, JobSummary, KMeshPreview, NewCalculation, Project } from "../../types/api";
 
 const FUNCTIONALS = [
   { value: "PBE", label: "PBE (generalised gradient approximation)" },
@@ -54,6 +54,28 @@ const PRECISIONS = [
   { value: "3", label: "3: highest, slow" },
 ] as const;
 
+const MESH_PRESETS: readonly { label: string; title: string; divisions: [string, string, string] }[] = [
+  { label: "3D bulk", title: "8 × 8 × 8: a starting mesh for a small cell of a bulk crystal", divisions: ["8", "8", "8"] },
+  { label: "2D (vacuum along c)", title: "12 × 12 × 1: a layer or slab; one division along the vacuum", divisions: ["12", "12", "1"] },
+  { label: "1D (chain along c)", title: "1 × 1 × 12: a chain or tube; one division along each vacuum direction", divisions: ["1", "1", "12"] },
+  { label: "Molecule", title: "1 × 1 × 1: an isolated molecule in a large cell", divisions: ["1", "1", "1"] },
+];
+
+const MESH_POSITIONS: readonly { value: "shifted" | "centre"; label: string }[] = [
+  { value: "shifted", label: "Shifted where the symmetry allows it (as init_lapw of WIEN2k)" },
+  { value: "centre", label: "Contains the zone centre Γ (not shifted)" },
+];
+
+/** All three divisions or none; whole numbers from 1 to 200; not beside a number of k-points. */
+function divisionsError(divisions: readonly string[], kpoints: string): string | null {
+  const given = divisions.filter((text) => text.trim() !== "");
+  if (given.length === 0) return null;
+  if (given.length < 3) return "Give all three of Kx, Ky and Kz, or none.";
+  if (given.some((text) => !/^\d+$/.test(text.trim()) || Number(text) < 1 || Number(text) > 200)) return "Kx, Ky and Kz are whole numbers from 1 to 200.";
+  if (kpoints.trim() !== "") return "Give either the number of k-points or Kx, Ky, Kz, not both.";
+  return null;
+}
+
 interface Props {
   projects: readonly Project[];
   /** Project chosen when the dialog opens. */
@@ -89,6 +111,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [dos, setDos] = useState<"no" | "yes">("no");
   const [dosKpoints, setDosKpoints] = useState("");
   const [kpoints, setKpoints] = useState("");
+  const [divisions, setDivisions] = useState<[string, string, string]>(["", "", ""]);
+  const [kshift, setKshift] = useState<"shifted" | "centre">("shifted");
+  const [preview, setPreview] = useState<{ key: string; result: KMeshPreview | null; error: string | null } | null>(null);
+  const [counting, setCounting] = useState(false);
   const [rkmax, setRkmax] = useState("");
   const [broadening, setBroadening] = useState("");
   const [energyLimit, setEnergyLimit] = useState("0.0001");
@@ -121,6 +147,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     bandAtom: bands === "yes" ? integerError(bandAtom, "The atom", 1, 9999) : null,
     dosKpoints: dos === "yes" ? integerError(dosKpoints, "The number of k-points", 1, 1000000) : null,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),
+    divisions: divisionsError(divisions, kpoints),
     rkmax: decimalError(rkmax, "RKmax") ?? rkmaxRange,
     broadening: decimalError(broadening, "The broadening") ?? broadeningRange,
     energyLimit: decimalError(energyLimit, "The energy limit"),
@@ -139,12 +166,47 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     }
   };
 
+  /** The settings of the k-mesh as typed; the fields are known to be valid. */
+  const meshSettings = (): Pick<CalculationSettings, "kpoints" | "kmesh" | "kmesh_shift"> => {
+    const mesh: Pick<CalculationSettings, "kpoints" | "kmesh" | "kmesh_shift"> = {};
+    if (kpoints.trim() !== "") mesh.kpoints = Number(kpoints);
+    if (divisions.every((text) => text.trim() !== "")) mesh.kmesh = [Number(divisions[0]), Number(divisions[1]), Number(divisions[2])];
+    if (kshift === "centre") mesh.kmesh_shift = false;
+    return mesh;
+  };
+  const symmetrySettings = (): Pick<CalculationSettings, "find_symmetry" | "symmetry_tolerance"> => {
+    const chosen: Pick<CalculationSettings, "find_symmetry" | "symmetry_tolerance"> = {};
+    if (symmetry !== null) chosen.find_symmetry = symmetry !== "given";
+    const tolerance = symmetry === null ? undefined : ROUNDED[symmetry];
+    if (tolerance !== undefined) chosen.symmetry_tolerance = tolerance;
+    return chosen;
+  };
+  // what the count of k-points depends on: a count shown belongs to exactly these choices
+  const meshKey = JSON.stringify([project, source, file?.name, file?.size, symmetry, kpoints, divisions, kshift]);
+  const meshNamed = kpoints.trim() !== "" || divisions.every((text) => text.trim() !== "");
+  const canCount = meshNamed && errors.kpoints === null && errors.divisions === null && errors.file === null && errors.structure === null && project !== "";
+  const count = async () => {
+    const key = meshKey;
+    const body: NewCalculation = { project_id: project, name: "k-mesh", settings: { ...meshSettings(), ...symmetrySettings() } };
+    if (source === "file" && file !== null) body.struct_file = file.text;
+    setCounting(true);
+    try {
+      setPreview({ key, result: await api.kmesh(body), error: null });
+    } catch (error) {
+      // the engine says why a mesh cannot be made (divisions the lattice does not allow, symmetry not found)
+      setPreview({ key, result: null, error: error instanceof ApiError ? error.message : "The k-points could not be counted." });
+    } finally {
+      setCounting(false);
+    }
+  };
+  const counted = preview !== null && preview.key === meshKey ? preview : null;
+
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     setTouched(true);
     if (invalid || project === "") return;
     const settings: CalculationSettings = { precision: Number(precision) as 0 | 1 | 2 | 3, functional };
-    if (kpoints.trim() !== "") settings.kpoints = Number(kpoints);
+    Object.assign(settings, meshSettings());
     if (rkmax.trim() !== "") settings.rkmax = rkmax.trim();
     if (broadening.trim() !== "") settings.broadening = broadening.trim();
     if (energyLimit.trim() !== "") settings.energy_limit = energyLimit.trim();
@@ -163,9 +225,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (dos === "yes") settings.density_of_states = true;
     if (dos === "yes" && dosKpoints.trim() !== "") settings.dos_kpoints = Number(dosKpoints);
     if (source === "file" && radii === "set") settings.set_radii = true;
-    if (symmetry !== null) settings.find_symmetry = symmetry !== "given";
-    const tolerance = symmetry === null ? undefined : ROUNDED[symmetry];
-    if (tolerance !== undefined) settings.symmetry_tolerance = tolerance;
+    Object.assign(settings, symmetrySettings());
     setBusy(true);
     try {
       const request: NewCalculation = { project_id: project, name: name.trim(), settings };
@@ -302,9 +362,73 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             value={kpoints}
             onChange={setKpoints}
             error={shown(errors.kpoints)}
-            hint="Empty: chosen from the precision."
+            hint="Empty: chosen from the precision, or given by Kx, Ky, Kz below."
             numeric
           />
+          <fieldset className="stack">
+            <legend>k-mesh by divisions</legend>
+            <div className="triple">
+              {(["Kx", "Ky", "Kz"] as const).map((label, index) => (
+                <TextField
+                  key={label}
+                  label={label}
+                  value={divisions[index] ?? ""}
+                  onChange={(value) => {
+                    const next: [string, string, string] = [...divisions];
+                    next[index] = value;
+                    setDivisions(next);
+                  }}
+                  numeric
+                />
+              ))}
+            </div>
+            {shown(errors.divisions) !== null && (
+              <p className="field__error" role="alert">
+                {errors.divisions}
+              </p>
+            )}
+            <div className="chips">
+              {MESH_PRESETS.map((preset) => (
+                <Button
+                  key={preset.label}
+                  title={preset.title}
+                  onClick={() => {
+                    setDivisions(preset.divisions);
+                    setKpoints("");
+                  }}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+            <p className="muted">
+              Divisions along the three reciprocal lattice vectors of the cell the calculation runs in (the cell after the symmetry search), as kgen of WIEN2k
+              takes them; all three empty: the number of k-points above or the precision decides. The presets are starting values for a vacuum along c (2D), a
+              chain along c (1D) or no periodicity; the mesh has to be tested for convergence. The lattice may demand equal divisions along equivalent
+              directions; the count below says so.
+            </p>
+            <SelectField
+              label="Position of the mesh"
+              value={kshift}
+              options={MESH_POSITIONS}
+              onChange={setKshift}
+              hint="Shifted meshes need fewer k-points for the same accuracy; a mesh that contains Γ is needed when Γ itself matters. kgen ignores the shift where the symmetry does not allow it."
+            />
+            <div className="row">
+              <Button busy={counting} disabled={!canCount} onClick={() => void count()} title={meshNamed ? undefined : "Give Kx, Ky, Kz or a number of k-points first"}>
+                Count k-points
+              </Button>
+              <span role="status">
+                {counted?.result != null &&
+                  `${counted.result.divisions.join(" × ")} = ${counted.result.points} k-points in the whole Brillouin zone, ${counted.result.irreducible} in the irreducible wedge (${counted.result.shifted ? "shifted" : counted.result.shift_allowed ? "contains Γ" : "contains Γ: the symmetry allows no shift"}; lattice ${counted.result.lattice}, ${counted.result.atoms} atom${counted.result.atoms === 1 ? "" : "s"} in the cell).`}
+              </span>
+            </div>
+            {counted?.error != null && (
+              <p className="field__error" role="alert">
+                {counted.error}
+              </p>
+            )}
+          </fieldset>
           <TextField label="RKmax" value={rkmax} onChange={setRkmax} error={shown(errors.rkmax)} hint="Empty: chosen from the smallest sphere." numeric />
           <TextField
             label="Broadening"

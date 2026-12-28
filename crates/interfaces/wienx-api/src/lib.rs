@@ -236,6 +236,54 @@ impl App {
             .unwrap_or_else(|| std::path::PathBuf::from("wienx-data"))
     }
 
+    /// The struct file a calculation starts from: the one given, or the one written from the structure of
+    /// the project (then the second value is true).
+    fn struct_file_of(&self, new: &jobs::NewCalculation) -> Result<(String, bool), Failure> {
+        Ok(match &new.struct_file {
+            Some(text) => {
+                if text.len() > IMPORT_LIMIT {
+                    return Err(Failure::bad(format!(
+                        "the struct file has {} bytes; the limit is {IMPORT_LIMIT}",
+                        text.len()
+                    )));
+                }
+                // The engine reads the file again; this only refuses at once what is not a struct file.
+                if let Err(e) = wien2k::read_struct(text) {
+                    return Err(Failure::new(
+                        422,
+                        "invalid_structure",
+                        format!("the struct file cannot be used: {e}"),
+                    ));
+                }
+                (text.clone(), false)
+            }
+            None => {
+                let Some(structure) = self.store.load_structure(&new.project_id)? else {
+                    return Err(Failure::new(
+                        422,
+                        "no_structure",
+                        "the project has no structure yet: import one, or give a struct file",
+                    ));
+                };
+                // Atoms named by their element alone are what sgroup takes as one sort; without it
+                // every atom stays an atom of its own.
+                let names = if jobs::finds_symmetry(new) {
+                    wien2k::AtomNames::Element
+                } else {
+                    wien2k::AtomNames::Numbered
+                };
+                let export = wien2k::write_struct(&structure, names).map_err(|e| {
+                    Failure::new(
+                        422,
+                        "invalid_structure",
+                        format!("the structure of the project cannot be written as a struct file: {e}"),
+                    )
+                })?;
+                (export.text, true)
+            }
+        })
+    }
+
     /// Answer one request. Never panics on bad input; every failure becomes an error body.
     pub fn handle(&self, method: &str, path: &str, body: &Value) -> Response {
         let segments: Vec<&str> = path
@@ -450,55 +498,30 @@ impl App {
                         "this installation has no engine to run calculations",
                     ));
                 }
-                let (struct_file, from_structure) = match &new.struct_file {
-                    Some(text) => {
-                        if text.len() > IMPORT_LIMIT {
-                            return Err(Failure::bad(format!(
-                                "the struct file has {} bytes; the limit is {IMPORT_LIMIT}",
-                                text.len()
-                            )));
-                        }
-                        // The engine reads the file again; this only refuses at once what is not a struct file.
-                        if let Err(e) = wien2k::read_struct(text) {
-                            return Err(Failure::new(
-                                422,
-                                "invalid_structure",
-                                format!("the struct file cannot be used: {e}"),
-                            ));
-                        }
-                        (text.clone(), false)
-                    }
-                    None => {
-                        let Some(structure) = self.store.load_structure(&new.project_id)? else {
-                            return Err(Failure::new(
-                                422,
-                                "no_structure",
-                                "the project has no structure yet: import one, or give a struct file",
-                            ));
-                        };
-                        // Atoms named by their element alone are what sgroup takes as one sort; without it
-                        // every atom stays an atom of its own.
-                        let names = if jobs::finds_symmetry(&new) {
-                            wien2k::AtomNames::Element
-                        } else {
-                            wien2k::AtomNames::Numbered
-                        };
-                        let export = wien2k::write_struct(&structure, names).map_err(|e| {
-                            Failure::new(
-                                422,
-                                "invalid_structure",
-                                format!("the structure of the project cannot be written as a struct file: {e}"),
-                            )
-                        })?;
-                        (export.text, true)
-                    }
-                };
+                let (struct_file, from_structure) = self.struct_file_of(&new)?;
                 let cores = std::thread::available_parallelism().map_or(1, usize::from);
                 let threads = threads_per_job(&self.store.settings()?, cores);
                 let request = jobs::request(new, struct_file, from_structure, threads).map_err(Failure::bad)?;
                 let job = self.jobs.submit(&request)?;
                 tracing::info!(id = %job.id, project = %job.project_id, "calculation submitted");
                 Ok((201, jobs::summary(&job, &self.jobs.progress(&job.id)?)))
+            }
+            ("POST", ["jobs", "kmesh"]) => {
+                let new: jobs::NewCalculation = parse(body, "calculation request")?;
+                self.store.get(&new.project_id)?;
+                if !self.jobs.has_engine() {
+                    return Err(Failure::new(
+                        503,
+                        "unavailable",
+                        "this installation has no engine to run calculations",
+                    ));
+                }
+                let options = jobs::kmesh_options(&new).map_err(Failure::bad)?;
+                let (struct_file, _) = self.struct_file_of(&new)?;
+                let answer = self.jobs.kmesh(&struct_file, &options)?;
+                let value: Value = serde_json::from_str(&answer)
+                    .map_err(|_| Failure::new(500, "engine", format!("the engine answered '{answer}'")))?;
+                Ok((200, value))
             }
             ("GET", ["jobs", id]) => {
                 let (job, progress) = (self.jobs.get(id)?, self.jobs.progress(id)?);

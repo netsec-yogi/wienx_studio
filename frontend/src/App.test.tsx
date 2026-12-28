@@ -645,6 +645,52 @@ describe("calculations", () => {
     const row = within(await screen.findByRole("row", { name: /Fixture run/ }));
     expect(row.getByText("Converged after 2 iterations")).toBeTruthy();
   });
+  it("takes the k-mesh by its divisions and shows the count of the engine", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "slab" } });
+    const count = dialog.getByRole("button", { name: "Count k-points" });
+    expect(count.hasAttribute("disabled")).toBe(true);
+
+    // two of three divisions, or divisions beside a number of k-points, are not sent
+    fireEvent.change(dialog.getByLabelText("Kx"), { target: { value: "12" } });
+    fireEvent.change(dialog.getByLabelText("Ky"), { target: { value: "12" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("Give all three of Kx, Ky and Kz, or none.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("Kz"), { target: { value: "1" } });
+    fireEvent.change(dialog.getByLabelText("k-points in the whole Brillouin zone"), { target: { value: "200" } });
+    expect(await dialog.findByText("Give either the number of k-points or Kx, Ky, Kz, not both.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("k-points in the whole Brillouin zone"), { target: { value: "" } });
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+
+    // the count is the engine's, for the whole zone and the irreducible wedge
+    fireEvent.change(dialog.getByLabelText("Position of the mesh"), { target: { value: "centre" } });
+    fireEvent.click(count);
+    expect(await dialog.findByText(/^12 × 12 × 1 = 144 k-points in the whole Brillouin zone, 29 in the irreducible wedge \(contains Γ; lattice F, 2 atoms in the cell\)\.$/)).toBeTruthy();
+    expect(backend.requests("POST", "/jobs/kmesh")[0]?.body).toMatchObject({ project_id: PROJECT.id, settings: { kmesh: [12, 12, 1], kmesh_shift: false } });
+    // a count belongs to the choices it was made for; what the engine refuses is shown in its words
+    fireEvent.change(dialog.getByLabelText("Ky"), { target: { value: "6" } });
+    expect(dialog.queryByText(/144 k-points/)).toBeNull();
+    fireEvent.click(count);
+    expect(await dialog.findByText(/the lattice needs equal divisions along reciprocal vectors 1 and 2, got 12 and 6/)).toBeTruthy();
+
+    // a preset fills the three fields; the calculation is sent with them
+    fireEvent.click(dialog.getByRole("button", { name: "3D bulk" }));
+    expect(dialog.getByLabelText<HTMLInputElement>("Kz").value).toBe("8");
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings).toMatchObject({ kmesh: [8, 8, 8], kmesh_shift: false });
+    expect("kpoints" in sent.settings).toBe(false);
+  }, 20000);
+
   it("selects several atoms and layers, deletes them after a confirmation, and adds vacuum", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);

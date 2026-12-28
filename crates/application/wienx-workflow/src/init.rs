@@ -71,6 +71,124 @@ fn mesh_wish(options: &mut Vec<&str>) -> Result<Mesh> {
     })
 }
 
+/// `nn` with the bond factor 2; atoms that are grouped wrongly are regrouped and `nn` runs again.
+fn regroup(case: &str) -> Result<()> {
+    let mut rounds = 0;
+    loop {
+        println!("init: nn");
+        programs::nn(case, &["-factor", "2"])?;
+        let report = read(case, "outputnn")?;
+        if report.contains("UNPHYSICAL RMT of") {
+            return Err(Error::Invalid(format!(
+                "the sphere sizes are unphysically small, see {case}.outputnn"
+            )));
+        }
+        if report.contains("WARNING:") {
+            rounds += 1;
+            if !Path::new(&format!("{case}.struct_nn")).exists() || rounds > 5 {
+                return Err(Error::Invalid(format!(
+                    "nn warns and gives no new struct file that ends the warning, see {case}.outputnn (init_lapw \
+                     would run nn without end here)"
+                )));
+            }
+            copy(case, "struct", "struct_init")?;
+            copy(case, "struct_nn", "struct")?;
+            println!("init: atoms regrouped by nn, the struct file before is kept as {case}.struct_init");
+            continue;
+        }
+        if report.contains("ERROR") {
+            return Err(Error::Invalid(format!("nn reports an error, see {case}.outputnn")));
+        }
+        break;
+    }
+    Ok(())
+}
+
+/// `symmetry`, with the checks of the script on what it reports. Returns `case.outputs`.
+fn symmetry_checked(case: &str) -> Result<String> {
+    println!("init: symmetry");
+    let _ = std::fs::remove_file(format!("{case}.in2_sy"));
+    programs::symmetry(case, &[])?;
+    let report = read(case, "outputs")?;
+    if words(&report, "SHIFTED").len() == 9 {
+        return Err(Error::Invalid(format!(
+            "the structure has an inversion centre that is not at the origin; shift the atoms as {case}.outputs \
+         says (struct file with the shift: {case}.struct_st is not it; use x sgroup of WIEN2k or shift by hand)"
+        )));
+    }
+    let orders: Vec<&str> = report
+        .lines()
+        .filter(|l| l.contains("nsym found by symmetry differs"))
+        .flat_map(|l| l.get(55..).unwrap_or("").split_whitespace())
+        .collect();
+    if let [found, given] = orders[..] {
+        if found.parse::<i64>().unwrap_or(0) < given.parse::<i64>().unwrap_or(0) {
+            return Err(Error::Invalid(format!(
+                "the struct file lists {given} symmetry operations but only {found} are symmetries of the structure"
+            )));
+        }
+    }
+    if report.contains("ERROR") {
+        return Err(Error::Invalid(format!("symmetry reports an error, see {case}.outputs")));
+    }
+    Ok(report)
+}
+
+/// `wienx kmesh`: the k-mesh that a calculation with these choices would get, without running it. Does the
+/// steps of the initialisation that fix the mesh (`sgroup` if asked for, `nn`, `symmetry`, `kgen`) on the struct
+/// file of `case` and prints one line of JSON: the divisions, the number of k-points of the whole Brillouin
+/// zone and of its irreducible wedge, and whether the mesh is shifted. Changes the files of `case`: meant for
+/// a copy of the struct file in a directory of its own.
+///
+/// # Errors
+/// As the initialisation, and if no mesh is named (`-numk N`, `-numk 0 N1 N2 N3` or `-numk -1 SPACING`).
+pub fn kmesh_preview(case: &str, options: &[&str]) -> Result<bool> {
+    let mut options: Vec<&str> = options.to_vec();
+    let mesh = mesh_wish(&mut options)?;
+    let mut flags = Flags(options);
+    let shift = !flags.switch("-nokshift");
+    let exact: Option<String> = flags.value("-exact")?;
+    let find_symmetry = flags.switch("-sgroup") || exact.is_some();
+    flags.finish()?;
+    let density = match mesh {
+        Mesh::Divisions(n) => Density::Divisions(n),
+        Mesh::Spacing(d) => Density::Spacing(d),
+        Mesh::Total(text) => Density::Total(
+            text.parse()
+                .map_err(|_| Error::Invalid(format!("-numk: cannot use '{text}'")))?,
+        ),
+        Mesh::Automatic => {
+            return Err(Error::Invalid(
+                "kmesh needs -numk N, -numk 0 N1 N2 N3 or -numk -1 SPACING".into(),
+            ))
+        }
+    };
+    if find_symmetry {
+        crate::calculate::symmetrise(case, exact.as_deref())?;
+    }
+    regroup(case)?;
+    symmetry_checked(case)?;
+    if Path::new(&format!("{case}.struct_st")).exists() {
+        copy(case, "struct_st", "struct")?;
+    }
+    let structure = crate::load(&format!("{case}.struct"))?;
+    let k = kmesh::generate(&structure, density, shift, Reduction::WithTimeReversal)?;
+    let whole: u64 = k.divisions.iter().map(|n| u64::from(*n)).product();
+    println!(
+        "{}",
+        serde_json::json!({
+            "divisions": k.divisions,
+            "points": whole,
+            "irreducible": k.points.len(),
+            "shifted": k.shifted,
+            "shift_allowed": k.shift_allowed,
+            "lattice": structure.lattice.trim(),
+            "atoms": structure.sites.iter().map(|site| site.positions.len()).sum::<usize>(),
+        })
+    );
+    Ok(true)
+}
+
 /// `init_lapw -b`. Returns false if a program reports that it did not finish properly.
 #[allow(clippy::too_many_lines)]
 /// The moments named by the letters `u`, `d`, `n` (commas between them are allowed), as the answers to
@@ -186,66 +304,13 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
         copy(case, "struct_setrmt", "struct")?;
     }
 
-    // nn, with the bond factor 2; atoms that are grouped wrongly are regrouped and nn runs again
-    let mut rounds = 0;
-    loop {
-        println!("init: nn");
-        programs::nn(case, &["-factor", "2"])?;
-        let report = read(case, "outputnn")?;
-        if report.contains("UNPHYSICAL RMT of") {
-            return Err(Error::Invalid(format!(
-                "the sphere sizes are unphysically small, see {case}.outputnn"
-            )));
-        }
-        if report.contains("WARNING:") {
-            rounds += 1;
-            if !Path::new(&format!("{case}.struct_nn")).exists() || rounds > 5 {
-                return Err(Error::Invalid(format!(
-                    "nn warns and gives no new struct file that ends the warning, see {case}.outputnn (init_lapw \
-                     would run nn without end here)"
-                )));
-            }
-            copy(case, "struct", "struct_init")?;
-            copy(case, "struct_nn", "struct")?;
-            println!("init: atoms regrouped by nn, the struct file before is kept as {case}.struct_init");
-            continue;
-        }
-        if report.contains("ERROR") {
-            return Err(Error::Invalid(format!("nn reports an error, see {case}.outputnn")));
-        }
-        break;
-    }
+    regroup(case)?;
 
     let mut limit = core_limit.to_string();
     // how often lstart was repeated for leaking core charge, and spheres were set back
     let (mut tail, mut resets) = (0usize, 0usize);
     let (report, chosen) = 'symmetry: loop {
-        // symmetry
-        println!("init: symmetry");
-        let _ = std::fs::remove_file(format!("{case}.in2_sy"));
-        programs::symmetry(case, &[])?;
-        let report = read(case, "outputs")?;
-        if words(&report, "SHIFTED").len() == 9 {
-            return Err(Error::Invalid(format!(
-                "the structure has an inversion centre that is not at the origin; shift the atoms as {case}.outputs \
-             says (struct file with the shift: {case}.struct_st is not it; use x sgroup of WIEN2k or shift by hand)"
-            )));
-        }
-        let orders: Vec<&str> = report
-            .lines()
-            .filter(|l| l.contains("nsym found by symmetry differs"))
-            .flat_map(|l| l.get(55..).unwrap_or("").split_whitespace())
-            .collect();
-        if let [found, given] = orders[..] {
-            if found.parse::<i64>().unwrap_or(0) < given.parse::<i64>().unwrap_or(0) {
-                return Err(Error::Invalid(format!(
-                "the struct file lists {given} symmetry operations but only {found} are symmetries of the structure"
-            )));
-            }
-        }
-        if report.contains("ERROR") {
-            return Err(Error::Invalid(format!("symmetry reports an error, see {case}.outputs")));
-        }
+        let report = symmetry_checked(case)?;
 
         'lstart: loop {
             // lstart, with the configurations of instgen_lapw unless the case has its own

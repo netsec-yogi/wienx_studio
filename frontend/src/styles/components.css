@@ -1127,3 +1127,15 @@
 .bands__symmetry .table {
   margin-top: var(--space-2, 8px);
 }
+
+fieldset.stack {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+fieldset.stack > legend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
