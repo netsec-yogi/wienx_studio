@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobSummary } from "../types/api";
-import { activity, decimalError, formatDuration, integerError, isFinal, spinOperationError } from "./jobs";
+import { activity, columnsCsv, decimalError, dispersionCsv, formatDuration, integerError, inUnit, isFinal, spinOperationError, tripleError } from "./jobs";
 
 const summary = (change: Partial<JobSummary>, job: Partial<JobSummary["job"]> = {}): JobSummary => ({
   job: {
@@ -102,5 +102,34 @@ describe("durations and settings", () => {
     expect(spinOperationError("0.5,0.5,0.5", "uu", "")).toMatch(/atoms up and down/);
     expect(spinOperationError("0.5,0.5,0.5", "", "")).toMatch(/atoms up and down/);
     expect(spinOperationError("0.5,0.5,0.5", "ud", "0")).toMatch(/fixed spin moment/);
+  });
+});
+
+describe("phonons", () => {
+  it("converts frequencies and nothing else", () => {
+    expect(inUnit(15.45, "THz")).toBe(15.45);
+    expect(inUnit(15.45, "cm-1")).toBeCloseTo(515.36, 2);
+    expect(inUnit(15.45, "meV")).toBeCloseTo(63.896, 3);
+  });
+
+  it("checks the three numbers of a supercell", () => {
+    expect(tripleError(["2", "2", "2"], "The supercell", 1, 6)).toBeNull();
+    expect(tripleError(["2", "", "2"], "The supercell", 1, 6)).toBe("The supercell needs all three numbers.");
+    expect(tripleError(["2", "7", "2"], "The supercell", 1, 6)).toBe("The supercell is three whole numbers from 1 to 6.");
+    expect(tripleError(["2", "1.5", "2"], "The supercell", 1, 6)).toBe("The supercell is three whole numbers from 1 to 6.");
+  });
+
+  it("writes dispersion and columns as tables", () => {
+    const csv = dispersionCsv({ distances: [0, 0.1, 0.1], ticks: [{ distance: 0, label: "GAMMA" }, { distance: 0.1, label: "X|K" }], branches: [[0, 4.2, 4], [15, 13.8, 13.9]] });
+    expect(csv).toBe('distance,point,branch_1_THz,branch_2_THz\n0,"GAMMA",0,15\n0.1,"X|K",4.2,13.8\n0.1,"X|K",4,13.9\n');
+    expect(columnsCsv([{ name: "t", values: [0, 10] }, { name: "c", values: [0, 0.04] }])).toBe("t,c\n0,0\n10,0.04\n");
+  });
+
+  it("says which displaced cell a phonon calculation is at", () => {
+    const base = { job: { state: "running", message: "", stop_requested: false, phonon_options: ["-phonons", "2,2,2"] }, stage: "scf", program: "lapw1", cycle: 4, iterations: 3, result: null, post_processing: false, displacements: 1, displacements_of: 3 } as unknown as JobSummary;
+    expect(activity(base)).toBe("Displaced cell 2 of 3: SCF iteration 4, lapw1");
+    expect(activity({ ...base, stage: "init" })).toBe("Displaced cell 2 of 3: initialisation");
+    expect(activity({ ...base, stage: "phonons" })).toBe("Phonons from the forces (Phonopy)");
+    expect(activity({ ...base, job: { ...base.job, state: "completed" }, result: "converged", displacements: 3 })).toBe("Phonons from 3 displaced cells");
   });
 });

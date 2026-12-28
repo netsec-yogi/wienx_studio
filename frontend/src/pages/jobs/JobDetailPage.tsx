@@ -16,6 +16,7 @@ import { DosPlot } from "./DosPlot";
 import { EosPanel } from "./EosPlot";
 import { EV_ANGSTROM_PER_MRY_BOHR, PositionsPanel } from "./ForcePlot";
 import { JobActionDialog, JobStateBadge } from "./JobsPage";
+import { PhononPanel } from "./PhononPlot";
 import { PostProcessDialog } from "./PostProcessDialog";
 
 const WIDTH = 600;
@@ -250,10 +251,11 @@ function Files({ jobId, live }: { jobId: string; live: boolean }) {
   );
 }
 
-type Tab = "eos" | "positions" | "convergence" | "bands" | "dos" | "output" | "files";
+type Tab = "eos" | "positions" | "phonons" | "convergence" | "bands" | "dos" | "output" | "files";
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: "eos", label: "Equation of state" },
   { id: "positions", label: "Position optimization" },
+  { id: "phonons", label: "Phonons" },
   { id: "convergence", label: "Convergence" },
   { id: "bands", label: "Band structure" },
   { id: "dos", label: "Densities of states" },
@@ -321,7 +323,8 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   // a series of volumes opens on its equation of state
   const series = job.volume_options != null;
   const relaxed = job.position_options != null;
-  const shownTab: Tab = tab ?? (series ? "eos" : relaxed ? "positions" : "convergence");
+  const phonons = job.phonon_options != null;
+  const shownTab: Tab = tab ?? (series ? "eos" : relaxed ? "positions" : phonons ? "phonons" : "convergence");
   const usage = job.usage;
   const busy = usage !== null && data.elapsed_seconds !== null && data.elapsed_seconds >= 1 ? usage.cpu_seconds / data.elapsed_seconds : null;
   return (
@@ -421,6 +424,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
                 ? []
                 : [{ label: "Antiferromagnet", value: job.spin_operation === "auto" ? "spin down from spin up by an operation that the engine finds" : <>spin down from spin up by the operation <code>{job.spin_operation}</code></> }]),
               ...(job.hubbard_options == null ? [] : [{ label: "Hubbard U", value: describeHubbard(job.hubbard_options) ?? <code>{job.hubbard_options.join(" ")}</code> }]),
+              ...(job.phonon_options == null ? [] : [{ label: "Phonons", value: <code>{job.phonon_options.join(" ")}</code> }]),
               { label: "Sphere radii", value: job.set_radii ? "set from the neighbour distances (setrmt)" : "as in the struct file" },
               { label: "Threads", value: job.threads === null ? "chosen by the engine (all cores)" : String(job.threads) },
               {
@@ -452,7 +456,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
             <div className="stack">
               <Facts
                 items={[
-                  { label: "Outcome", value: end.result === "converged" ? "Converged" : end.result === "not_converged" ? "Not converged: the iterations were used up" : "Stopped" },
+                  { label: "Outcome", value: end.result === "converged" ? (phonons ? "Every displaced cell converged; phonons made" : "Converged") : end.result === "not_converged" ? "Not converged: the iterations were used up" : "Stopped" },
                   { label: "Total energy", value: end.energy == null ? "–" : <span className="num">{end.energy} Ry</span> },
                   { label: "Fermi energy", value: end.fermi_energy == null ? "–" : <span className="num">{end.fermi_energy} Ry</span> },
                   { label: "Band gap", value: end.gap_ev == null ? "–" : <span className="num">{end.gap_ev} eV</span> },
@@ -461,7 +465,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
                 ]}
               />
               <p className="muted">
-                Read from the last iteration in case.scf.{end.result === "converged" ? "" : " The values of a cycle that has not converged are not results."} The gap is
+                {phonons ? "Energy, Fermi energy and gap are those of the displaced supercell calculated last, not of the crystal at rest. " : ""}Read from the last iteration in case.scf.{end.result === "converged" ? "" : " The values of a cycle that has not converged are not results."} The gap is
                 the one of the k-mesh of the calculation.
               </p>
             </div>
@@ -470,7 +474,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
       </div>
       <Panel title="Details">
         <div className="tabs" role="tablist" aria-label="Details of the calculation">
-          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null) && (entry.id !== "eos" || series) && (entry.id !== "positions" || relaxed)).map((entry) => (
+          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null) && (entry.id !== "eos" || series) && (entry.id !== "positions" || relaxed) && (entry.id !== "phonons" || phonons)).map((entry) => (
             <button
               key={entry.id}
               type="button"
@@ -488,6 +492,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
         <div role="tabpanel" id="job-tabpanel" aria-labelledby={`job-tab-${shownTab}`} className="tabs__panel">
           {shownTab === "eos" && <EosPanel detail={data} live={live} />}
           {shownTab === "positions" && <PositionsPanel detail={data} live={live} />}
+          {shownTab === "phonons" && <PhononPanel key={job.state} detail={data} live={live} />}
           {shownTab === "convergence" && <Convergence detail={data} />}
           {shownTab === "bands" && <BandPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
           {shownTab === "dos" && <DosPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}

@@ -1070,6 +1070,21 @@ pub fn corners(text: &str) -> Result<Vec<Vec<Corner>>> {
     Ok(pieces)
 }
 
+/// The corners of a path in Cartesian coordinates (with the factor 2π, in 1/bohr), in the axes that WIEN2k
+/// gives the lattice of the struct file.
+///
+/// # Errors
+/// If the struct file has no lattice parameters.
+pub fn cartesian_corners(structure: &str, corners: &[Corner]) -> Result<Vec<[f64; 3]>> {
+    let (lattice, lengths, angles) = cell_of(structure)?;
+    let mut points: Vec<[f64; 3]> = corners
+        .iter()
+        .map(|c| [0, 1, 2].map(|i| c.k[i].0 as f64 / c.k[i].1 as f64))
+        .collect();
+    cartesian(&mut points, &lattice, lengths, angles);
+    Ok(points)
+}
+
 /// `case.klist_band` for a path: about `points` k-points, shared among the lines by their lengths, so that
 /// the steps are about equally long everywhere. Only the corners carry names.
 ///

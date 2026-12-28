@@ -318,6 +318,8 @@ export interface Job {
   position_options?: string[] | null;
   /** Options of the orbital potential (Hubbard U), if the calculation has one: -hubbard atom:l:U:J;… -dc scheme, U and J in eV. */
   hubbard_options?: string[] | null;
+  /** Options of a phonon calculation, if it is one: -phonons n1,n2,n3 and what was given of -displacement, -qmesh, -tmax. */
+  phonon_options?: string[] | null;
   /** While the job is queued or running only for a band structure or densities of states asked for afterwards: their options. */
   post?: { bands_options: string[] | null; dos_options: string[] | null } | null;
   /** How many times the engine was started only for what follows the calculation. */
@@ -365,7 +367,7 @@ export interface JobSummary {
   post_processing: boolean;
   /** What the engine expects the cycle to hold at most, estimated after the initialisation; null before. */
   estimated_memory_bytes: number | null;
-  stage: "init" | "scf" | "bands" | "dos" | null;
+  stage: "init" | "scf" | "bands" | "dos" | "phonons" | null;
   /** Program of the cycle that runs now. */
   program: string | null;
   /** Iteration that began last. */
@@ -376,6 +378,10 @@ export interface JobSummary {
   volumes?: number | null;
   /** Of an optimization of the atomic positions: how many geometries are finished; null for other calculations. */
   geometries?: number | null;
+  /** Of a phonon calculation: how many displaced supercells are finished; null for other calculations. */
+  displacements?: number | null;
+  /** Of a phonon calculation: how many displaced supercells Phonopy asked for; null before it has. */
+  displacements_of?: number | null;
   /** The largest force of the last iteration that printed forces, mRy/bohr, in the local coordinates of the atoms. */
   largest_force?: number | null;
   energy: string | null;
@@ -514,6 +520,10 @@ export interface JobDetail extends JobSummary {
   /** Of an optimization of the atomic positions: every geometry begun, in the order of the calculation. */
   geometry_records?: GeometryRecord[];
   relaxation?: RelaxationRecord | null;
+  /** Of a phonon calculation: what Phonopy asked for. */
+  phonopy?: PhonopyRecord | null;
+  /** Of a phonon calculation: every displaced supercell that was begun. */
+  displacement_records?: DisplacementRecord[];
 }
 
 /** An optimization of the atomic positions at fixed cell, until the forces are below a threshold. */
@@ -532,6 +542,94 @@ export interface PositionOptimization {
 }
 
 /** One shell with an orbital potential: named by an element (all its atoms) or by the number of one inequivalent atom. */
+/** What Phonopy made of the structure: the supercell and its displacements. */
+export interface PhonopyRecord {
+  version: string;
+  space_group: string;
+  supercell: [number, number, number];
+  /** Atoms of the supercell and of the primitive cell. */
+  atoms: number;
+  primitive_atoms: number;
+  displacements: number;
+  distance_angstrom: number;
+}
+
+/** One displaced supercell of a phonon calculation, as the engine recorded it last. */
+export interface DisplacementRecord {
+  number: number;
+  of: number;
+  state: "started" | "finished";
+  /** The displaced atom, counted from 1 in the supercell, and its displacement along the Cartesian axes. */
+  atom?: number;
+  vector_angstrom?: [number, number, number];
+  /** Space group of the displaced cell and how many of its atoms are inequivalent. */
+  space_group?: string;
+  inequivalent_atoms?: number;
+  /** Finished: total energy as printed (Ry), the largest force on an atom and the mean force that was taken off (eV/Å). */
+  energy?: string;
+  largest_force_ev_angstrom?: number;
+  drift_ev_angstrom?: number;
+}
+
+/** Whether Phonopy is found on the machine of the engine (GET /system/phonopy). */
+export interface PhonopyAvailability {
+  available: boolean;
+  version?: string;
+  python?: string;
+  message?: string;
+}
+
+/** One set of degenerate modes at the zone centre. */
+export interface GammaModes {
+  /** Numbers of the modes, from 0 in the order of the frequencies. */
+  modes: number[];
+  /** THz. */
+  frequency: number;
+  /** Irreducible representation; null where Phonopy could not name it. */
+  label: string | null;
+  acoustic: boolean;
+  /** Whether symmetry allows the modes in an infrared or a Raman spectrum; null without a label. No intensity is known. */
+  infrared: boolean | null;
+  raman: boolean | null;
+}
+
+/** What GET /jobs/{id}/phonons answers: case.phonons.json of the engine. Frequencies in THz. */
+export interface PhononResult {
+  phonopy: string;
+  supercell: [number, number, number];
+  atoms: number;
+  primitive_atoms: number;
+  displacements: number;
+  distance_angstrom: number;
+  /** Always false so far: no Born effective charges, so no LO-TO splitting; no infrared or Raman intensities. */
+  born_charges: boolean;
+  intensities: boolean;
+  lowest: number;
+  highest: number;
+  /** Whether a frequency lies below imaginary_below (negative: imaginary). */
+  imaginary: boolean;
+  imaginary_below: number;
+  drift_ev_angstrom: number[];
+  dispersion: { distances: number[]; ticks: { distance: number; label: string }[]; branches: number[][] } | null;
+  dos: { frequencies: number[]; total: number[] };
+  mesh: { divisions: [number, number, number]; points: number; lowest: number; highest: number };
+  thermal: { temperatures: number[]; free_energy: number[]; entropy: number[]; heat_capacity: number[] };
+  gamma: { frequencies: number[]; point_group: string | null; sets: GammaModes[] } | null;
+  units: { frequency: string; cm_per_thz: number; free_energy: string; entropy: string; heat_capacity: string; per: string };
+}
+
+/** Phonons by finite displacements with Phonopy. */
+export interface PhononSettings {
+  /** Cells of the supercell along the three vectors the positions of the struct file refer to: each 1 to 6. */
+  supercell: [number, number, number];
+  /** Length of a displacement, 0.001 to 0.2 Å (default 0.01). */
+  displacement_angstrom?: number;
+  /** q-mesh of density of states and thermal properties, each 1 to 60 (default 16). */
+  q_mesh?: [number, number, number];
+  /** Highest temperature of the thermal properties, 10 to 5000 K (default 1000). */
+  max_temperature?: number;
+}
+
 export interface HubbardShell {
   element?: string;
   atom?: number;
@@ -573,6 +671,8 @@ export interface CalculationSettings {
   position_optimization?: PositionOptimization;
   /** With it the shells named get an orbital potential (LDA+U). */
   hubbard?: HubbardSettings;
+  /** With it the calculation is one of phonons; needs Phonopy on the machine. */
+  phonons?: PhononSettings;
   functional?: "PBE" | "LDA" | "PBESOL";
   rkmax?: string;
   broadening?: string;

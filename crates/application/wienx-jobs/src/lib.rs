@@ -140,6 +140,10 @@ pub struct Request {
     /// `wienx calculate`.
     #[serde(default)]
     pub hubbard_options: Option<Vec<String>>,
+    /// With it the calculation is one of phonons: the options `-phonons …` of `wienx calculate`, with
+    /// `-displacement`, `-qmesh` and `-tmax` if given.
+    #[serde(default)]
+    pub phonon_options: Option<Vec<String>>,
 }
 
 /// What a calculation that has converged is asked to do afterwards.
@@ -221,6 +225,9 @@ pub struct Job {
     /// follows a converged calculation gets them too.
     #[serde(default)]
     pub hubbard_options: Option<Vec<String>>,
+    /// The options of a phonon calculation, if the calculation is one (`wienx calculate -phonons …`).
+    #[serde(default)]
+    pub phonon_options: Option<Vec<String>>,
     /// While the job is queued or running only for what follows a converged calculation: what was asked for.
     #[serde(default)]
     pub post: Option<Post>,
@@ -283,7 +290,11 @@ impl Job {
     /// nothing of it is queued or running.
     #[must_use]
     pub fn can_post_process(&self) -> bool {
-        self.state == State::Completed && self.exit_code == Some(0) && self.post.is_none()
+        // a phonon calculation leaves a displaced supercell behind: its bands are not those of the crystal
+        self.state == State::Completed
+            && self.exit_code == Some(0)
+            && self.post.is_none()
+            && self.phonon_options.is_none()
     }
 
     /// Seconds the process of the job has run, all its runs together: until now while it runs, until its
@@ -410,6 +421,14 @@ pub struct Progress {
     pub geometries: Vec<Value>,
     /// Of an optimization of the atomic positions: how the last one ended, as the engine recorded it.
     pub relaxation: Option<Value>,
+    /// Of a phonon calculation: what Phonopy asked for (version, supercell, number of displacements).
+    pub phonopy: Option<Value>,
+    /// Of a phonon calculation: every displaced supercell that was begun, as the engine recorded it last
+    /// (`started`, or `finished` with energy, largest force and drift; the forces on all atoms are left in
+    /// the record of events), in the order of the calculation.
+    pub displacements: Vec<Value>,
+    /// Of a phonon calculation: the summary of its result, as the engine recorded it.
+    pub phonons: Option<Value>,
 }
 
 /// A file of a calculation.
@@ -929,6 +948,7 @@ fn whole(command: &mut Command, job: &Job) {
         .args(job.volume_options.iter().flatten())
         .args(job.position_options.iter().flatten())
         .args(job.hubbard_options.iter().flatten())
+        .args(job.phonon_options.iter().flatten())
         .arg("-init")
         .args(&job.init_options)
         .arg("-scf")
@@ -1003,6 +1023,17 @@ fn progress_of(dir: &Path) -> Progress {
                 progress.geometries.push(event);
             }
             Some("relaxation") => progress.relaxation = Some(event),
+            Some("phonopy") => progress.phonopy = Some(event),
+            Some("displacement") => {
+                let mut event = event;
+                if let Some(fields) = event.as_object_mut() {
+                    fields.remove("forces");
+                }
+                let number = event.get("number").cloned();
+                progress.displacements.retain(|d| d.get("number") != number.as_ref());
+                progress.displacements.push(event);
+            }
+            Some("phonons") => progress.phonons = Some(event),
             Some("end") => {
                 progress.program = None;
                 progress.end = Some(event);
@@ -1145,6 +1176,31 @@ impl Manager {
         }
     }
 
+    /// Whether the engine finds Phonopy on this machine: its answer, one JSON object (`available`, and
+    /// `version` and `python` or `message`).
+    ///
+    /// # Errors
+    /// `Invalid` if no engine is configured or it gives no answer.
+    pub fn phonopy(&self) -> Result<String> {
+        let engine = self
+            .inner
+            .engine
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("no engine is configured".into()))?;
+        let run = Command::new(&engine.program)
+            .args(&engine.arguments)
+            .arg("phonopy")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(io("running the engine to look for Phonopy"))?;
+        let answer = String::from_utf8_lossy(&run.stdout).trim().to_string();
+        if run.status.success() && !answer.is_empty() {
+            Ok(answer)
+        } else {
+            Err(Error::Invalid("the engine did not say whether Phonopy is there".into()))
+        }
+    }
+
     /// Create a job and put it in the queue.
     ///
     /// # Errors
@@ -1189,6 +1245,7 @@ impl Manager {
             volume_options: request.volume_options.clone(),
             position_options: request.position_options.clone(),
             hubbard_options: request.hubbard_options.clone(),
+            phonon_options: request.phonon_options.clone(),
             post: None,
             post_runs: 0,
             pid: None,
@@ -1507,5 +1564,44 @@ impl Drop for Manager {
                 None,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::progress_of;
+
+    #[test]
+    fn displaced_cells_of_a_phonon_calculation_are_recorded_once_and_without_their_forces() {
+        let dir = std::env::temp_dir().join(format!("wienx-jobs-progress-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let events = [
+            r#"{"event":"phonopy","version":"4.16.0","displacements":2,"atoms":16}"#,
+            r#"{"event":"displacement","number":1,"of":2,"state":"started","atom":1}"#,
+            r#"{"event":"displacement","number":1,"of":2,"state":"finished","energy":"-1.0","forces":[[0.1,0.0,0.0]]}"#,
+            r#"{"event":"displacement","number":2,"of":2,"state":"started","atom":9}"#,
+            r#"{"event":"continued"}"#,
+            r#"{"event":"displacement","number":2,"of":2,"state":"started","atom":9}"#,
+            r#"{"event":"displacement","number":2,"of":2,"state":"finished","energy":"-1.1","forces":[[0.2,0.0,0.0]]}"#,
+            r#"{"event":"phonons","displacements":2,"imaginary":false}"#,
+        ];
+        std::fs::write(dir.join("events.jsonl"), events.join("\n")).unwrap();
+        let progress = progress_of(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            progress.phonopy.as_ref().map(|p| p["displacements"].clone()),
+            Some(2.into())
+        );
+        assert_eq!(progress.displacements.len(), 2);
+        assert!(progress
+            .displacements
+            .iter()
+            .all(|d| d["state"] == "finished" && d.get("forces").is_none()));
+        assert_eq!(progress.displacements[1]["energy"], "-1.1");
+        assert_eq!(
+            progress.phonons.as_ref().map(|p| p["imaginary"].clone()),
+            Some(false.into())
+        );
     }
 }

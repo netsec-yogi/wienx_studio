@@ -2,6 +2,7 @@
 //! watches the run from outside.
 
 use crate::hubbard::Hubbard;
+use crate::phonons::{self, Phonons, Unit};
 use crate::positions::{self, Frame, Geometry, Relaxation};
 use crate::volume::{self, Point, Series};
 use crate::{init, programs};
@@ -119,6 +120,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut method, mut threshold, mut steps, mut largest_step, mut fixed) = (None, None, None, None, None);
     let mut layer = None;
     let (mut shells, mut double_counting) = (None, None);
+    let (mut cells, mut displacement, mut q_mesh, mut highest_temperature) = (None, None, None, None);
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -177,6 +179,17 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 match *word {
                     "-hubbard" => shells = Some(*value),
                     _ => double_counting = Some(*value),
+                }
+            }
+            ("-phonons" | "-displacement" | "-qmesh" | "-tmax", 0) => {
+                let value = words
+                    .next()
+                    .ok_or_else(|| Error::Invalid(format!("{word} needs a value")))?;
+                match *word {
+                    "-phonons" => cells = Some(*value),
+                    "-displacement" => displacement = Some(*value),
+                    "-qmesh" => q_mesh = Some(*value),
+                    _ => highest_temperature = Some(*value),
                 }
             }
             ("-init", 0) => target = 1,
@@ -279,6 +292,51 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             options.push("-orb");
         }
     }
+    // phonons: a cycle with forces for every displaced supercell that Phonopy asks for
+    let phonons = match cells {
+        Some(cells) => Some(Phonons::new(cells, displacement, q_mesh, highest_temperature)?),
+        None if displacement.or(q_mesh).or(highest_temperature).is_some() => {
+            return Err(Error::Invalid(
+                "-displacement, -qmesh and -tmax belong to -phonons".into(),
+            ));
+        }
+        None => None,
+    };
+    if phonons.is_some() {
+        let not_with = [
+            (post, "-post"),
+            (series.is_some(), "-volumes"),
+            (
+                relaxation.is_some(),
+                "-positions (optimize the positions first, then calculate the phonons of the result)",
+            ),
+            (
+                hubbard.is_some(),
+                "-hubbard (there are no forces with an orbital potential yet)",
+            ),
+            (
+                between.is_some() || for_scf.contains(&"-afm"),
+                "-afm (the forces are not validated for it)",
+            ),
+            (
+                for_scf.contains(&"-fsm"),
+                "a fixed spin moment (the forces are not validated for it)",
+            ),
+            (
+                for_init.contains(&"-moments"),
+                "-moments (the atoms of a supercell are not those of the unit cell)",
+            ),
+            (
+                for_bands.is_some() || for_dos.is_some(),
+                "-bands or -dos (the case is left as a displaced supercell)",
+            ),
+        ];
+        if let Some((_, what)) = not_with.iter().find(|n| n.0) {
+            return Err(Error::Invalid(format!("-phonons does not go with {what}")));
+        }
+        // before anything is calculated: without Phonopy there is no calculation
+        phonons::find().map_err(Error::Invalid)?;
+    }
     // the volumes an earlier run of the series finished, and the geometries of an optimization of positions
     let finished: Vec<Point> = if go_on { volumes_in(&before) } else { Vec::new() };
     let geometries = if go_on { before.clone() } else { String::new() };
@@ -304,7 +362,12 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         case,
         go_on.then_some(earlier),
         (find_symmetry, exact, set_radii),
-        (&for_init, between, hubbard.as_ref()),
+        (
+            &for_init,
+            between,
+            hubbard.as_ref(),
+            phonons.as_ref().map(|p| (p, geometries.as_str())),
+        ),
         (&for_scf, for_bands.as_deref()),
         (
             series.as_ref().map(|s| (s, finished)),
@@ -411,6 +474,14 @@ fn plain(e: &Error) -> String {
 
 /// What the cycle is part of: a series of volumes with the volumes an earlier run finished, and an
 /// optimization of the positions with the record of an earlier run.
+/// The options of the initialisation, the operation of an antiferromagnet, Hubbard U, and the settings of a
+/// phonon calculation with the record of the run before.
+type Wishes<'a> = (
+    &'a [&'a str],
+    Option<&'a str>,
+    Option<&'a Hubbard>,
+    Option<(&'a Phonons, &'a str)>,
+);
 type Planned<'a> = (Option<(&'a Series, Vec<Point>)>, Option<(&'a Relaxation, &'a str)>);
 
 /// What a run that is continued left in the record of events.
@@ -433,7 +504,7 @@ fn stages(
     case: &str,
     earlier: Option<Earlier>,
     (find_symmetry, exact, set_radii): (bool, Option<&str>, bool),
-    (for_init, between, hubbard): (&[&str], Option<&str>, Option<&Hubbard>),
+    (for_init, between, hubbard, phonons): Wishes<'_>,
     (for_scf, for_bands): (&[&str], Option<&[&str]>),
     (series, relaxation): Planned<'_>,
     record: &mut Record,
@@ -472,12 +543,20 @@ fn stages(
                 .map(|rules| json!({ "rotation": rules.rotation, "translation": rules.translation }));
             record.add(json!({ "event": "afminput", "operation": operation, "used": used }));
         }
+        if phonons.is_some() {
+            // the unit cell as the initialisation left it, with its spheres: every supercell is made from it
+            wienx_core::files::copy(&structure, format!("{case}_unit.struct"))?;
+        }
         wienx_core::files::write(initialised(case), "")?;
     }
     // the inputs of the orbital potential, for the atoms as the initialisation left them; written again when
     // a calculation goes on, so that it goes on with the settings it is given
     if let Some(hubbard) = hubbard {
         record.add(hubbard.prepare(case)?);
+    }
+    if let Some((settings, earlier_record)) = phonons {
+        let before = earlier.map_or(0, |e| e.iterations);
+        return displaced_cells(case, settings, for_init, for_scf, before, earlier_record, record);
     }
     // a path that cannot be made is refused now and not after the cycle
     if let Some(options) = for_bands {
@@ -537,6 +616,17 @@ fn cycle(
     of: (Option<usize>, Option<usize>),
     record: &mut Record,
 ) -> Result<(End, u32)> {
+    labelled(case, for_scf, before, (of.0, of.1, None), record)
+}
+
+/// The cycle, its iterations marked with the volume, the geometry and the displacement they belong to.
+fn labelled(
+    case: &str,
+    for_scf: &[&str],
+    before: u32,
+    of: (Option<usize>, Option<usize>, Option<usize>),
+    record: &mut Record,
+) -> Result<(End, u32)> {
     // As run_lapw: the charge and the forces are tested only if -cc and -fc are given, the energy unless only
     // they are given.
     let charge_tested = for_scf.contains(&"-cc");
@@ -571,6 +661,9 @@ fn cycle(
             }
             if let Some(geometry) = of.1 {
                 event["geometry"] = json!(geometry);
+            }
+            if let Some(displacement) = of.2 {
+                event["displacement"] = json!(displacement);
             }
             if !i.forces.is_empty() {
                 // per inequivalent atom, in its local coordinates: |F| and the components, mRy/bohr
@@ -813,6 +906,186 @@ fn relax(
 }
 
 /// The volumes that the record of events names as finished, in the order of their calculation.
+/// A phonon calculation (`-phonons`): Phonopy names the displaced supercells of the unit cell
+/// (`case_unit.struct`, as the initialisation left it); each becomes `case.struct` with the atoms grouped that
+/// its symmetry makes equivalent, is initialised and runs a cycle that ends with total forces; from the forces
+/// on all atoms Phonopy makes force constants, dispersion, density of states and thermal properties, which
+/// are written to `case.phonons.json`. Displacements that an earlier run finished are not calculated again.
+#[allow(clippy::too_many_lines)]
+fn displaced_cells(
+    case: &str,
+    settings: &Phonons,
+    for_init: &[&str],
+    for_scf: &[&str],
+    before: u32,
+    earlier: &str,
+    record: &mut Record,
+) -> Result<End> {
+    let found = phonons::find().map_err(Error::Invalid)?;
+    let unit_text = wienx_core::files::read_to_string(format!("{case}_unit.struct"))?;
+    let unit = Unit::new(&unit_text)?;
+    let asked = phonons::ask(&found, "displacements", &unit.request(settings))?;
+    let garbled = || Error::Invalid("the answer of Phonopy to the displacements cannot be read".into());
+    let unit_atom: Vec<usize> =
+        serde_json::from_value(asked["supercell"]["unit_atom"].clone()).map_err(|_| garbled())?;
+    let cells = asked["displacements"].as_array().ok_or_else(garbled)?;
+    let atoms = unit_atom.len();
+    record.add(
+        json!({ "event": "phonopy", "version": found.version, "python": found.python,
+        "space_group": asked["space_group"], "supercell": settings.supercell, "atoms": atoms,
+        "primitive_atoms": asked["primitive_atoms"], "displacements": cells.len(),
+        "distance_angstrom": settings.distance }),
+    );
+    let mut finished = phonons::finished_in(earlier, atoms);
+    let options = phonons::supercell_options(for_init, settings.supercell, unit.centring());
+    let options: Vec<&str> = options.iter().map(String::as_str).collect();
+    // the cycle of a displaced cell ends with total forces
+    let mut for_scf = for_scf.to_vec();
+    for_scf.retain(|o| *o != "-NI");
+    if !for_scf.contains(&"-fc") {
+        if !for_scf.contains(&"-ec") && !for_scf.contains(&"-cc") {
+            for_scf.extend(["-ec", "0.00001"]);
+        }
+        for_scf.extend(["-fc", "0.1"]);
+    }
+    let structure = format!("{case}.struct");
+    let mut iterations = before;
+    let mut estimated = false;
+    for (index, cell) in cells.iter().enumerate() {
+        let number = index + 1;
+        if finished.iter().any(|f| f.0 == number) {
+            continue;
+        }
+        let positions: Vec<[f64; 3]> = serde_json::from_value(cell["positions"].clone()).map_err(|_| garbled())?;
+        let equivalent: Vec<usize> = serde_json::from_value(cell["equivalent"].clone()).map_err(|_| garbled())?;
+        let displaced = unit.displaced(settings.supercell, &unit_atom, &positions, &equivalent, number)?;
+        let name = format!("{case}_displacement_{number:03}");
+        programs::replace(&format!("{name}.struct"), displaced.to_struct_file()?.as_bytes())?;
+        if let Some((i, j, d)) = programs::overlaps(&format!("{name}.struct"))?.first() {
+            return Err(Error::Invalid(format!(
+                "displacement {number}: the spheres of atoms {} and {} overlap (distance {d:.5} bohr): the atoms are \
+                 moved by {} angstrom, so the spheres must leave that room (initialisation with -red, such as \
+                 -red 3)",
+                i + 1,
+                j + 1,
+                settings.distance
+            )));
+        }
+        record.add(
+            json!({ "event": "displacement", "state": "started", "number": number, "of": cells.len(),
+            "atom": cell["atom"].as_u64().map(|a| a + 1), "vector_angstrom": cell["vector"],
+            "inequivalent_atoms": displaced.sites.len(), "atoms": atoms,
+            "space_group": cell["space_group"], "operations": cell["operations"] }),
+        );
+        wienx_core::files::copy(format!("{name}.struct"), &structure)?;
+        // what belongs to the cell before: the record of its cycle, the history of the mixer, and the free
+        // atoms, which the initialisation keeps when it finds them
+        for ending in [
+            "scf",
+            "broyd1",
+            "broyd2",
+            "scf_geometries",
+            "inst",
+            "struct_nn",
+            "struct_st",
+        ] {
+            let _ = std::fs::remove_file(format!("{case}.{ending}"));
+        }
+        if !init::init(case, &options)? {
+            return Err(Error::Invalid(format!(
+                "displacement {number}: the initialisation of the supercell did not finish"
+            )));
+        }
+        if !estimated {
+            // what the cycles will hold, for the memory check of the job manager
+            if let Ok(e) = crate::estimate::memory(case) {
+                record.add(json!({ "event": "estimate", "memory_bytes": e.bytes, "largest": e.programs.iter().max_by_key(|p| p.1).map(|p| p.0),
+                    "mesh": e.mesh, "matrix_size": e.matrix, "complex": e.complex, "k_points": e.k_points, "eigenvalues_assumed": e.eigenvalues,
+                    "k_points_at_once": e.together, "spin_polarized": e.spin_polarized }));
+            }
+            estimated = true;
+        }
+        let (end, ran) = labelled(case, &for_scf, iterations, (None, None, Some(number)), record)?;
+        iterations += ran;
+        if end != End::Converged {
+            return Ok(end);
+        }
+        let calculated: wienx_crystal::Structure = wienx_core::files::read_to_string(&structure)?
+            .parse()
+            .map_err(|e| Error::Invalid(format!("{structure}: {e}")))?;
+        let printed =
+            wienx_scf::convergence::printed_forces(&wienx_core::files::read_to_string(format!("{case}.scfm"))?);
+        let local: Vec<[f64; 3]> = (1..=calculated.sites.len())
+            .filter_map(|atom| printed.iter().find(|f| f.atom == atom && f.total))
+            .map(|f| [f.local[1], f.local[2], f.local[3]])
+            .collect();
+        if local.len() != calculated.sites.len() {
+            return Err(Error::Invalid(format!(
+                "displacement {number}: the cycle ended without a total force for every atom (see {case}.scfm)"
+            )));
+        }
+        let forces = unit.forces(settings.supercell, &calculated, &local, &positions)?;
+        let size = |f: &[f64; 3]| (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
+        let mean: [f64; 3] = std::array::from_fn(|d| forces.iter().map(|f| f[d]).sum::<f64>() / atoms as f64);
+        wienx_core::files::copy(format!("{case}.scf"), format!("{name}.scf"))?;
+        record.add(
+            json!({ "event": "displacement", "state": "finished", "number": number, "of": cells.len(),
+            "energy": last(case, ":ENE"), "forces": forces,
+            "largest_force_ev_angstrom": forces.iter().map(size).fold(0.0f64, f64::max),
+            "drift_ev_angstrom": size(&mean) }),
+        );
+        finished.push((number, forces));
+    }
+    // everything else is lattice dynamics: Phonopy
+    record.add(json!({ "event": "stage", "stage": "phonons" }));
+    finished.sort_by_key(|f| f.0);
+    let path = unit.path(&unit_text, 51)?;
+    let request = json!({ "task": "results", "forces": finished.iter().map(|f| &f.1).collect::<Vec<_>>(),
+        "path": path, "mesh": settings.mesh,
+        "temperatures": { "from": 0.0, "to": settings.highest_temperature, "step": 10.0 } });
+    let answer = phonons::ask(&found, "results", &request)?;
+    let lines = answer["bands"].as_array().cloned().unwrap_or_default();
+    let on_path = lines
+        .iter()
+        .filter_map(|l| l["frequencies"].as_array())
+        .flatten()
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(Value::as_f64);
+    let lowest = on_path
+        .chain(answer["mesh"]["lowest"].as_f64())
+        .chain(
+            answer["gamma"]["frequencies"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_f64),
+        )
+        .fold(f64::INFINITY, f64::min);
+    let imaginary = lowest < phonons::IMAGINARY_BELOW;
+    let all = json!({
+        "phonopy": found.version, "supercell": settings.supercell, "atoms": atoms, "displacements": cells.len(),
+        "distance_angstrom": settings.distance, "primitive_atoms": answer["primitive_atoms"],
+        "units": { "frequency": "THz", "cm_per_thz": phonons::CM_PER_THZ, "free_energy": "kJ/mol", "entropy": "J/(K mol)",
+            "heat_capacity": "J/(K mol)", "per": "primitive cell" },
+        "dispersion": if lines.is_empty() { Value::Null } else { phonons::dispersion(&lines) },
+        "dos": answer["dos"], "thermal": answer["thermal"], "mesh": answer["mesh"], "gamma": answer["gamma"],
+        "lowest": lowest, "highest": answer["mesh"]["highest"], "imaginary": imaginary,
+        "imaginary_below": phonons::IMAGINARY_BELOW,
+        "drift_ev_angstrom": answer["drift"],
+        // what a spectrum would need and does not exist here
+        "born_charges": false, "intensities": false,
+    });
+    programs::replace(&format!("{case}.phonons.json"), format!("{all}\n").as_bytes())?;
+    record.add(
+        json!({ "event": "phonons", "displacements": cells.len(), "atoms": atoms,
+        "lowest_thz": lowest, "highest_thz": answer["mesh"]["highest"], "imaginary": imaginary,
+        "dispersion": !lines.is_empty() }),
+    );
+    println!("phonons: {case}.phonons.json holds dispersion, density of states and thermal properties; FORCE_SETS and phonopy_params.yaml are for Phonopy");
+    Ok(End::Converged)
+}
+
 fn volumes_in(record: &str) -> Vec<Point> {
     record
         .lines()

@@ -23,12 +23,19 @@ export function activity(summary: JobSummary): string {
       if (job.message !== "") return job.message.startsWith("waits ") ? `Waiting ${job.message.slice("waits ".length)}` : job.message;
       return summary.post_processing ? "Waiting for a free place, for what was asked afterwards" : "Waiting for a free place";
     case "running":
+      if (stage === "phonons") return "Phonons from the forces (Phonopy)";
+      if (job.phonon_options != null && summary.displacements_of != null) {
+        const cell = `Displaced cell ${Math.min((summary.displacements ?? 0) + 1, summary.displacements_of)} of ${summary.displacements_of}`;
+        if (stage === "scf") return `${cell}: SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}${job.stop_requested ? "; stops when it is finished" : ""}`;
+        return `${cell}: initialisation`;
+      }
       if (stage === "scf") return `SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}${job.stop_requested ? "; stops when it is finished" : ""}`;
       if (stage === "bands") return "Band structure along the path";
       if (stage === "dos") return "Densities of states";
       if (summary.post_processing) return "Starting what was asked afterwards";
       return stage === "init" ? "Initialisation" : "Starting";
     case "completed":
+      if (job.phonon_options != null && result === "converged") return `Phonons from ${summary.displacements ?? 0} displaced cell${summary.displacements === 1 ? "" : "s"}`;
       if (result === "converged") return `Converged after ${iterations} iteration${iterations === 1 ? "" : "s"}`;
       if (result === "not_converged") return `Not converged after ${iterations} iterations`;
       return result === "stopped" ? `Stopped after ${iterations} iteration${iterations === 1 ? "" : "s"}` : "Ended";
@@ -151,4 +158,38 @@ export function integerError(text: string, what: string, min: number, max: numbe
   if (value === "") return null;
   const number = Number(value);
   return /^\d+$/.test(value) && number >= min && number <= max ? null : `${what} must be a whole number from ${min} to ${max}.`;
+}
+
+/** 1 THz in cm⁻¹ and in meV. */
+export const CM_PER_THZ = 33.3564095198152;
+export const MEV_PER_THZ = 4.135667696;
+
+export type FrequencyUnit = "THz" | "cm-1" | "meV";
+
+/** A frequency in THz in the unit asked for. */
+export function inUnit(thz: number, unit: FrequencyUnit): number {
+  return unit === "THz" ? thz : unit === "cm-1" ? thz * CM_PER_THZ : thz * MEV_PER_THZ;
+}
+
+/** The three whole numbers of a supercell or q-mesh, or what is wrong with them. */
+export function tripleError(values: readonly string[], what: string, low: number, high: number): string | null {
+  if (values.some((text) => text.trim() === "")) return `${what} needs all three numbers.`;
+  return values.every((text) => /^\d+$/.test(text.trim()) && Number(text) >= low && Number(text) <= high) ? null : `${what} is three whole numbers from ${low} to ${high}.`;
+}
+
+/** The dispersion as a table: distance along the path, then one column for each branch, in THz. */
+export function dispersionCsv(dispersion: { distances: readonly number[]; ticks: readonly { distance: number; label: string }[]; branches: readonly (readonly number[])[] }): string {
+  const head = ["distance", "point", ...dispersion.branches.map((_, index) => `branch_${index + 1}_THz`)].join(",");
+  const rows = dispersion.distances.map((distance, at) => {
+    const tick = dispersion.ticks.find((entry) => entry.distance === distance);
+    return [distance, tick === undefined ? "" : `"${tick.label}"`, ...dispersion.branches.map((branch) => branch[at] ?? "")].join(",");
+  });
+  return `${[head, ...rows].join("\n")}\n`;
+}
+
+/** Several columns of equal length as a table. */
+export function columnsCsv(columns: readonly { name: string; values: readonly number[] }[]): string {
+  const length = Math.max(0, ...columns.map((column) => column.values.length));
+  const rows = Array.from({ length }, (_, at) => columns.map((column) => column.values[at] ?? "").join(","));
+  return `${[columns.map((column) => column.name).join(","), ...rows].join("\n")}\n`;
 }

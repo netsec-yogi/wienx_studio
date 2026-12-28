@@ -1,0 +1,23 @@
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.60638528
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.60328876
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.60053980
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.58200616
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56721656
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56701383
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56697637
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56697146
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56696941
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56696843
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56696822
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56696816
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4640.56696813
+:FOR001:   1.ATOM       5.374336       0.000000       0.000000      -5.374336 total forces
+:FOR002:   2.ATOM       0.689489       0.000000       0.000000      -0.689489 total forces
+:FOR003:   3.ATOM       0.365080       0.000000       0.000000       0.365080 total forces
+:FOR004:   4.ATOM       1.887615      -1.312978      -1.356164       0.000000 total forces
+:FOR005:   5.ATOM       1.938359       1.354422      -1.386643       0.000000 total forces
+:FGL001:   1.ATOM                -5.374336383     0.000000000     0.000000000 total forces
+:FGL002:   2.ATOM                -0.689489073     0.000000000     0.000000000 total forces
+:FGL003:   3.ATOM                 0.365079962     0.000000000     0.000000000 total forces
+:FGL004:   4.ATOM                 1.312977765     0.958952487     0.958952487 total forces
+:FGL005:   5.ATOM                 1.354421672    -0.980504426     0.980504426 total forces

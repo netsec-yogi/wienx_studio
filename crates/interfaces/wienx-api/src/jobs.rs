@@ -130,6 +130,99 @@ pub struct CalculationSettings {
     /// must be spin-polarized.
     #[serde(default)]
     pub hubbard: Option<Hubbard>,
+    /// With it the calculation is one of phonons by finite displacements (`wienx calculate -phonons`), not
+    /// one cycle. Needs Phonopy on the machine.
+    #[serde(default)]
+    pub phonons: Option<Phonons>,
+}
+
+/// Phonons by finite displacements: Phonopy names the displaced supercells, the engine calculates the
+/// forces in each, Phonopy makes dispersion, density of states and thermal properties from them.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Phonons {
+    /// How many cells the supercell has along the three vectors the positions of the struct file refer to
+    /// (the conventional cell; the rhombohedral one for an R lattice): each 1 to 6.
+    pub supercell: [u32; 3],
+    /// The length of a displacement in Å: 0.001 to 0.2 (default 0.01, that of Phonopy).
+    #[serde(default)]
+    pub displacement_angstrom: Option<f64>,
+    /// The q-mesh of density of states and thermal properties: each 1 to 60 (default 16).
+    #[serde(default)]
+    pub q_mesh: Option<[u32; 3]>,
+    /// The highest temperature of the thermal properties in K: 10 to 5000 (default 1000).
+    #[serde(default)]
+    pub max_temperature: Option<f64>,
+}
+
+/// The options `-phonons …` of `wienx calculate` for a phonon calculation.
+///
+/// # Errors
+/// A message for the first value out of range, or if the calculation is one that phonons are not available
+/// for.
+pub fn phonon_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
+    let Some((s, p)) = settings.and_then(|s| s.phonons.as_ref().map(|p| (s, p))) else {
+        return Ok(None);
+    };
+    let not_with = [
+        (s.volume_optimization.is_some(), "a volume optimization"),
+        (
+            s.position_optimization.is_some(),
+            "an optimization of positions (optimize first, then calculate the phonons of the result)",
+        ),
+        (
+            s.hubbard.is_some(),
+            "Hubbard U (there are no forces with an orbital potential yet)",
+        ),
+        (
+            s.spin_operation.is_some() || s.fixed_moment.is_some(),
+            "an operation between the spins or a fixed spin moment (the forces are not validated for them)",
+        ),
+        (
+            s.moments.is_some(),
+            "starting moments atom by atom (the atoms of a supercell are not those of the unit cell)",
+        ),
+        (
+            s.band_structure || s.density_of_states,
+            "a band structure or densities of states (the calculation ends in a displaced supercell)",
+        ),
+    ];
+    if let Some((_, what)) = not_with.iter().find(|n| n.0) {
+        return Err(format!("phonons do not go with {what}"));
+    }
+    let join = |n: [u32; 3]| n.map(|x| x.to_string()).join(",");
+    if !p.supercell.iter().all(|n| (1..=6).contains(n)) {
+        return Err(format!(
+            "the supercell has 1 to 6 cells along every axis, got {}",
+            join(p.supercell)
+        ));
+    }
+    let mut out = vec!["-phonons".to_string(), join(p.supercell)];
+    match p.displacement_angstrom {
+        None => {}
+        Some(d) if (0.001..=0.2).contains(&d) => out.extend(["-displacement".to_string(), d.to_string()]),
+        Some(d) => return Err(format!("the displacement must be between 0.001 and 0.2 Å, got {d}")),
+    }
+    match p.q_mesh {
+        None => {}
+        Some(m) if m.iter().all(|n| (1..=60).contains(n)) => out.extend(["-qmesh".to_string(), join(m)]),
+        Some(m) => {
+            return Err(format!(
+                "the q-mesh has 1 to 60 points along every axis, got {}",
+                join(m)
+            ))
+        }
+    }
+    match p.max_temperature {
+        None => {}
+        Some(t) if (10.0..=5000.0).contains(&t) => out.extend(["-tmax".to_string(), t.to_string()]),
+        Some(t) => {
+            return Err(format!(
+                "the highest temperature must be between 10 and 5000 K, got {t}"
+            ))
+        }
+    }
+    Ok(Some(out))
 }
 
 /// Hubbard U: an orbital potential on correlated shells, made from their density matrices in every iteration.
@@ -810,6 +903,7 @@ pub fn request(
     let volume_options = volume_options(new.settings.as_ref())?;
     let position_options = position_options(new.settings.as_ref())?;
     let hubbard_options = hubbard_options(new.settings.as_ref())?;
+    let phonon_options = phonon_options(new.settings.as_ref())?;
     let symmetry_tolerance = match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
         None => None,
         Some(_) if !finds_symmetry(&new) => {
@@ -842,6 +936,7 @@ pub fn request(
         volume_options,
         position_options,
         hubbard_options,
+        phonon_options,
     })
 }
 
@@ -861,6 +956,8 @@ pub fn summary(job: &Job, progress: &Progress) -> Value {
         "cycle": progress.cycle,
         "iterations": progress.iterations.len(),
         "volumes": job.volume_options.as_ref().map(|_| progress.volumes.iter().filter(|v| v["state"] == "finished").count()),
+        "displacements": job.phonon_options.as_ref().map(|_| progress.displacements.iter().filter(|d| d["state"] == "finished").count()),
+        "displacements_of": progress.phonopy.as_ref().and_then(|p| p.get("displacements")).cloned().unwrap_or(Value::Null),
         "geometries": job.position_options.as_ref().map(|_| progress.geometries.iter().filter(|g| g["state"] == "finished").count()),
         "largest_force": field("largest_force"),
         "energy": field("energy"),
@@ -974,6 +1071,68 @@ mod tests {
         assert!(
             serde_json::from_value::<CalculationSettings>(json!({ "position_optimization": { "steps": 3 } })).is_err()
         );
+    }
+
+    #[test]
+    fn phonons_become_the_options_of_calculate() {
+        let of = |body: Value| phonon_options(Some(&settings(body)));
+        assert_eq!(of(json!({})).unwrap(), None);
+        assert_eq!(
+            of(json!({ "phonons": { "supercell": [2, 2, 2] } })).unwrap().unwrap(),
+            ["-phonons", "2,2,2"]
+        );
+        assert_eq!(
+            of(
+                json!({ "spin_polarized": true, "phonons": { "supercell": [2, 2, 1], "displacement_angstrom": 0.02,
+                "q_mesh": [8, 8, 4], "max_temperature": 600.0 } })
+            )
+            .unwrap()
+            .unwrap(),
+            [
+                "-phonons",
+                "2,2,1",
+                "-displacement",
+                "0.02",
+                "-qmesh",
+                "8,8,4",
+                "-tmax",
+                "600"
+            ]
+        );
+        for (body, word) in [
+            (json!({ "phonons": { "supercell": [0, 2, 2] } }), "1 to 6"),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2], "displacement_angstrom": 1.0 } }),
+                "0.001 and 0.2",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2], "q_mesh": [0, 1, 1] } }),
+                "1 to 60",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2], "max_temperature": 1.0 } }),
+                "10 and 5000",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2] }, "band_structure": true }),
+                "band structure",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2] }, "position_optimization": {} }),
+                "optimize first",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2] }, "volume_optimization": { "range_percent": 6, "points": 5 } }),
+                "volume",
+            ),
+            (
+                json!({ "spin_polarized": true, "moments": "ud", "phonons": { "supercell": [2, 2, 2] } }),
+                "starting moments",
+            ),
+        ] {
+            let message = of(body.clone()).unwrap_err();
+            assert!(message.contains(word), "{body}: {message}");
+        }
     }
 
     #[test]

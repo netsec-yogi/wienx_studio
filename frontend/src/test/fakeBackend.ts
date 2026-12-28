@@ -2,7 +2,7 @@
 // fixed, contract-shaped fixtures and records every request. Used by tests only.
 
 import { vi } from "vitest";
-import type { BandStructure, Checked, DensityOfStates, Feature, JobDetail, NewCalculation, PostProcessing, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
+import type { BandStructure, Checked, DensityOfStates, Feature, JobDetail, NewCalculation, PhononResult, PhonopyAvailability, PostProcessing, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
 
 export const STRUCTURE: Structure = {
   name: "rock salt",
@@ -146,6 +146,10 @@ export interface FakeBackendOptions {
   bands?: BandStructure;
   /** What GET /jobs/{id}/dos answers; without it there are no densities of states. */
   dos?: DensityOfStates;
+  /** What GET /jobs/{id}/phonons answers; without it there are no phonons. */
+  phonons?: PhononResult;
+  /** What GET /system/phonopy answers; without it Phonopy 4.16.0 is there. */
+  phonopy?: PhonopyAvailability;
   /** When true every request fails as if nothing were listening. */
   down?: boolean;
 }
@@ -177,6 +181,8 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
         return json(200, { status: "ok", version: "0.1.0-test", data_dir: "/data" });
       case "GET /system/resources":
         return json(200, RESOURCES);
+      case "GET /system/phonopy":
+        return json(200, options.phonopy ?? { available: true, version: "4.16.0", python: "python3" });
       case "GET /system/verification":
         return json(200, state.verification);
       case "POST /system/verification/run":
@@ -256,6 +262,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
           volume_options: request.settings?.volume_optimization === undefined ? null : ["-volumes"],
           position_options: request.settings?.position_optimization === undefined ? null : ["-positions", "bfgs"],
           hubbard_options: request.settings?.hubbard === undefined ? null : ["-hubbard", "Ni:d:8:0.95", "-dc", "fll"],
+          phonon_options: request.settings?.phonons === undefined ? null : ["-phonons", request.settings.phonons.supercell.join(",")],
           set_radii: request.struct_file === undefined || request.settings?.set_radii === true,
         },
         elapsed_seconds: 1,
@@ -285,6 +292,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       if (method === "GET" && rest === "") return json(200, found);
       if (method === "GET" && rest === "/log") return json(200, { text: "cycle 2: energy -1160.14339288 Ry\n\nconverged after 2 iterations\n" });
       if (method === "GET" && rest === "/dos") return options.dos === undefined ? notFound("The densities of states") : json(200, options.dos);
+      if (method === "GET" && rest === "/phonons") return options.phonons === undefined ? notFound("The phonons") : json(200, options.phonons);
       if (method === "GET" && rest === "/bands") return options.bands === undefined ? notFound("The band structure") : json(200, options.bands);
       if (method === "GET" && rest === "/files") return json(200, [{ name: "case.scf", size: 2048 }, { name: "case.struct", size: 900 }]);
       if (method === "GET" && rest === "/files/case.scf") return json(200, { name: "case.scf", size: 2048, truncated: false, text: ":ENE  : -1160.14339288\n" });
@@ -347,3 +355,44 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
     requests: (method: string, path: string) => state.requests.filter((request) => request.method === method && request.path === path),
   };
 }
+
+/** Phonons of a two-atom crystal as the engine writes them: two points of dispersion on each of two lines with a jump between. */
+export const PHONONS: PhononResult = {
+  phonopy: "4.16.0",
+  supercell: [2, 2, 2],
+  atoms: 64,
+  primitive_atoms: 2,
+  displacements: 1,
+  distance_angstrom: 0.01,
+  born_charges: false,
+  intensities: false,
+  lowest: 0,
+  highest: 15.45,
+  imaginary: false,
+  imaginary_below: -0.1,
+  drift_ev_angstrom: [3.6e-6],
+  dispersion: {
+    distances: [0, 0.1, 0.1, 0.2],
+    ticks: [
+      { distance: 0, label: "GAMMA" },
+      { distance: 0.1, label: "X|K" },
+      { distance: 0.2, label: "GAMMA" },
+    ],
+    branches: [
+      [0, 4.2, 4.0, 0],
+      [15.45, 13.8, 13.9, 15.45],
+    ],
+  },
+  dos: { frequencies: [0, 5, 10, 15], total: [0, 0.2, 0.1, 0.4] },
+  mesh: { divisions: [16, 16, 16], points: 145, lowest: 0, highest: 15.45 },
+  thermal: { temperatures: [0, 10, 20], free_energy: [11.9, 11.9, 11.8], entropy: [0, 0.01, 0.12], heat_capacity: [0, 0.04, 0.4] },
+  gamma: {
+    frequencies: [0, 0, 0, 15.45, 15.45, 15.45],
+    point_group: "m-3m",
+    sets: [
+      { modes: [0, 1, 2], frequency: 0, label: "T1u", acoustic: true, infrared: false, raman: false },
+      { modes: [3, 4, 5], frequency: 15.45, label: "T2g", acoustic: false, infrared: false, raman: true },
+    ],
+  },
+  units: { frequency: "THz", cm_per_thz: 33.3564095198152, free_energy: "kJ/mol", entropy: "J/(K mol)", heat_capacity: "J/(K mol)", per: "primitive cell" },
+};

@@ -991,6 +991,59 @@ without symmetry, 7 in which the original fails.
     gives eigenvalues 3.0e-10 Ry apart with 1 and with 4 threads on the same files (measured on
     2026-12-28). The cycle agrees as printed.
 
+- **Phonons (finite displacements, Phonopy)** (2026-12-28; DECISIONS D-063; stage F of docs/ENHANCEMENT_PLAN.md).
+  - *What runs.* `wienx calculate -phonons N1,N2,N3 [-displacement Å] [-qmesh M1,M2,M3] [-tmax K]`: the unit
+    cell is initialised, Phonopy (an external program, found by `wienx phonopy`) names the displaced supercells,
+    each is written as a struct file with its equivalent atoms, initialised with a k-mesh thinned by the number
+    of cells and converged with forces; the forces on all atoms go to Phonopy in its axes and units, and its
+    results come back as `case.phonons.json`: dispersion on the usual path of the lattice, density of states,
+    free energy, entropy and heat capacity, the modes at the zone centre with their representations and whether
+    symmetry allows them in an infrared or Raman spectrum. `FORCE_SETS`, `phonopy_disp.yaml` and
+    `phonopy_params.yaml` stay with the job for Phonopy itself. A calculation that is continued calculates only
+    the displaced cells that had not finished.
+  - *In the application.* Kind "Phonons" of a new calculation: whether Phonopy is there (asked of the engine,
+    with its version or how to install it), supercell with presets, displacement, q-mesh, highest temperature,
+    reduction of the sphere radii; refused with what it does not go with. The page of the job: the displaced
+    cells as they are calculated (atom moved, space group left, energy, largest force), then the tab "Phonons"
+    with dispersion, density of states, thermal properties, the table of modes at the zone centre, frequencies
+    in THz, cm⁻¹ or meV, three CSV files. Imaginary frequencies raise a warning that names the instability and
+    marks the thermal properties as no result.
+  - *Evidence* (`validation/compare_phonons.py`, run on 2026-12-28). Silicon, cubic cell of 8 atoms, one
+    displaced cell: `init_lapw` and `run_lapw -ec 0.00001 -fc 0.1` of WIEN2k 24.1 on WienX's displaced struct
+    file give the same 13 iterations, energies within one unit of the last digit printed (the original rounds
+    the displaced coordinate to 8 digits), the last energy as printed and the total forces of the 5
+    inequivalent atoms within 1e-6 mRy/bohr; the forces on all 8 atoms equal those that Phonopy's own WIEN2k
+    interface makes from the same `case.scf` within 1.3e-8 eV/Å (largest force 0.138); the optical mode at the
+    zone centre is 15.450 THz (measured 15.53), named T2g and Raman-allowed, the acoustic modes vanish to
+    2e-7 THz. Magnesium (hcp, lattice H, supercell 2,2,1 of 8 atoms, broadening 0.008 Ry): one displaced
+    cell without symmetry; the forces given to Phonopy are those of a separate cycle on the cell with every
+    atom on its own, read in its local Cartesian axes, to 1e-17 eV/Å (a test of axes and order, not of the
+    cycle); highest frequency 7.90 THz. GeTe (lattice R, a made-up polar structure that is not at its minimum,
+    supercell 2,2,2 of 16 atoms written as lattice R): 4 displaced cells of 12 inequivalent atoms each; the
+    forces carried to the equivalent atoms cancel across the polar axis to 1.2e-5 eV/Å (largest force 0.16;
+    along the axis 2.2e-3 remain in every cell, the error of the forces themselves); modes at the zone centre
+    E and A1, both allowed in infrared and Raman as the group 3m requires; the structure shows imaginary
+    frequencies (-0.47 THz), which the result marks. A cycle without symmetry could not be made for it (see
+    limits).
+    Tests: 3 CLI tests (one the silicon calculation against golden files of the original,
+    `validation/golden/phonons_si`, and its continuation), unit tests of the workflow, the job record, the
+    settings of the API, 4 tests of dialog and page, 4 of the helpers.
+  - *Gates* (2026-12-28): 458 Rust tests, 94 frontend tests, 24 end-to-end steps (one of them this
+    calculation of silicon through the dialog with the real engine and Phonopy), all passed.
+  - *Limits.* No Born effective charges: in a polar crystal the splitting of longitudinal and transverse
+    optical modes at the zone centre is missing. No infrared or Raman intensities and no spectra; "allowed" is
+    a selection rule. Harmonic approximation at one volume: no thermal expansion. Not with Hubbard U, an
+    operation between the spins, a fixed spin moment or starting moments atom by atom; ferromagnetic
+    spin-polarized calculations run but were not compared. Supercells are multiples of the cell of the struct
+    file along its three vectors, at most 6 each, and equal ones for a rhombohedral lattice; displaced cells run one after the other, each from superposed
+    atomic densities. The frequencies depend on the size of the supercell, the k-mesh and the convergence of the
+    forces; nothing of that is tested automatically. Compared with measured frequencies on silicon only. The forces
+    carried to equivalent atoms are compared with a calculation without symmetry only through the cubic
+    silicon cell (Phonopy's WIEN2k interface); for the rhombohedral case only their sum is tested, because that
+    cell with every atom on its own is a triclinic cell with three acute angles, where the symmetry step fails
+    (WIEN2k's resets such angles).
+    Phonopy has to be installed by the user (docs/EXTERNAL_DEPENDENCIES.md).
+
 ## Dependencies introduced in v0.1
 
 Rust: serde, serde_json, toml, thiserror, tracing, tracing-subscriber, rusqlite (bundled SQLite), sha2, time,

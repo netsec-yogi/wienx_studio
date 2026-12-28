@@ -326,6 +326,16 @@ impl App {
                 *self.last_verification()? = Some(result.clone());
                 ok(&result)
             }
+            ("GET", ["system", "phonopy"]) => {
+                // whether phonon calculations can run here: the engine looks, nothing is assumed
+                let answer = match self.jobs.phonopy() {
+                    Ok(text) => serde_json::from_str::<Value>(&text).unwrap_or_else(
+                        |_| json!({ "available": false, "message": format!("the engine answered '{text}'") }),
+                    ),
+                    Err(e) => json!({ "available": false, "message": e.to_string() }),
+                };
+                Ok((200, answer))
+            }
             ("GET", ["features"]) => ok(&FEATURES.as_slice()),
             ("GET", ["elements"]) => ok(&wienx_structure::elements::ELEMENTS.as_slice()),
             ("GET", ["settings"]) => ok(&self.store.settings()?),
@@ -532,6 +542,9 @@ impl App {
                 answer["eos"] = to_json(&progress.eos)?;
                 answer["geometry_records"] = to_json(&progress.geometries)?;
                 answer["relaxation"] = to_json(&progress.relaxation)?;
+                answer["phonopy"] = to_json(&progress.phonopy)?;
+                answer["displacement_records"] = to_json(&progress.displacements)?;
+                answer["phonons"] = to_json(&progress.phonons)?;
                 Ok((200, answer))
             }
             ("POST", ["jobs", id, "cancel"]) => {
@@ -594,6 +607,17 @@ impl App {
                 let dos: Value = serde_json::from_str(&text)
                     .map_err(|_| Failure::not_found("the densities of states of this calculation cannot be read"))?;
                 ok(&dos)
+            }
+            ("GET", ["jobs", id, "phonons"]) => {
+                let file = self
+                    .jobs
+                    .case_dir(id)?
+                    .join(format!("{}.phonons.json", wienx_jobs::CASE));
+                let text = std::fs::read_to_string(&file)
+                    .map_err(|_| Failure::not_found("this calculation has no phonons"))?;
+                let phonons: Value = serde_json::from_str(&text)
+                    .map_err(|_| Failure::not_found("the phonons of this calculation cannot be read"))?;
+                ok(&phonons)
             }
             ("GET", ["jobs", id, "log"]) => ok(&json!({ "text": self.jobs.log(id, jobs::TEXT_LIMIT)? })),
             ("GET", ["jobs", id, "files"]) => ok(&self.jobs.files(id)?),

@@ -19,6 +19,15 @@ Several packages carry private copies of LAPACK or similar code: `SRC_lapwso/zge
 
 tcsh, bc, sed, grep, Perl, ssh (parallel runs), gnuplot, Octave, Python with NumPy, Wannier90, DFT-D3, DFT-D4, XCrySDen.
 
+## Optional programs used by WienX at run time
+
+| Program | Used for | How | Licence | Part of the installation |
+|---|---|---|---|---|
+| Phonopy 2.20 or later (tested with 4.16.0; needs Python 3, numpy, spglib) | Phonon calculations (`wienx calculate -phonons`, D-063): displacements, force constants, dispersion, density of states, thermal properties, representations | Python API, called by the helper script `phonons.py` that the engine writes into the directory of the job; found by `wienx phonopy` | BSD-3-Clause (Phonopy, numpy, spglib) | No. Install it yourself, for example `python3 -m venv ~/.local/phonopy-venv && ~/.local/phonopy-venv/bin/pip install phonopy`; that place is looked at, any other Python is named by `WIENX_PHONOPY_PYTHON`. Without it everything else works and phonon calculations are refused with this advice |
+
+Results obtained with Phonopy should cite it (A. Togo, L. Chaput, T. Tadano, I. Tanaka, J. Phys.: Condens. Matter
+35, 353001 (2023); A. Togo, J. Phys. Soc. Jpn. 92, 012001 (2023)).
+
 ## Licences
 
 ### WIEN2k itself

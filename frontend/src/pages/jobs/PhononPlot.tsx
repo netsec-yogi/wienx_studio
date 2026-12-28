@@ -1,0 +1,409 @@
+import { Download } from "lucide-react";
+import { useCallback, useState } from "react";
+import { Button } from "../../components/ui/Button";
+import { SelectField } from "../../components/ui/Field";
+import { Facts } from "../../components/ui/Panel";
+import { ErrorState, LoadingState } from "../../components/ui/States";
+import { downloadText, fileStem } from "../../lib/download";
+import { columnsCsv, dispersionCsv, inUnit, type FrequencyUnit } from "../../lib/jobs";
+import { useAsyncData } from "../../lib/useAsyncData";
+import { api, ApiError } from "../../services/api";
+import type { JobDetail, PhononResult } from "../../types/api";
+import { energyTicks } from "./BandPlot";
+
+const WIDTH = 600;
+const HEIGHT = 320;
+const SMALL = 200;
+
+const UNITS = [
+  { value: "THz", label: "THz" },
+  { value: "cm-1", label: "cm⁻¹" },
+  { value: "meV", label: "meV" },
+] as const;
+
+const unitName = (unit: FrequencyUnit) => (unit === "cm-1" ? "cm⁻¹" : unit);
+
+/** The name of a corner as it is printed: Γ for GAMMA. */
+export function cornerName(label: string): string {
+  return label
+    .split("|")
+    .map((name) => (name.toUpperCase() === "GAMMA" ? "Γ" : name))
+    .join(" | ");
+}
+
+/** One SVG path for a branch: a new stroke begins where the path jumps (two points at the same distance). */
+export function branchLine(distances: readonly number[], values: readonly number[], x: (distance: number) => number, y: (value: number) => number): string {
+  return values
+    .map((value, index) => {
+      const here = distances[index] ?? 0;
+      const jump = index > 0 && here === distances[index - 1];
+      return `${index === 0 || jump ? "M" : "L"}${x(here).toFixed(1)},${y(value).toFixed(1)}`;
+    })
+    .join("");
+}
+
+function Dispersion({ result, unit }: { result: PhononResult; unit: FrequencyUnit }) {
+  const dispersion = result.dispersion;
+  if (dispersion === null || dispersion.distances.length < 2) return <p className="muted">The lattice has no usual path, so no dispersion was made; the density of states below covers the whole zone.</p>;
+  const end = dispersion.distances.at(-1) ?? 1;
+  const all = dispersion.branches.flat().map((value) => inUnit(value, unit));
+  const low = Math.min(0, ...all);
+  const high = Math.max(...all) * 1.05 || 1;
+  const bottom = low < 0 ? low * 1.1 : 0;
+  const x = (distance: number) => (distance / end) * WIDTH;
+  const y = (value: number) => ((high - value) / (high - bottom)) * HEIGHT;
+  const ticks = energyTicks(bottom, high);
+  return (
+    <figure className="chart">
+      <div className="bands">
+        <div className="bands__axis" style={{ height: HEIGHT }} aria-hidden>
+          {ticks.map((tick) => (
+            <span key={tick} className="bands__energy num" style={{ top: `${(((high - tick) / (high - bottom)) * 100).toFixed(2)}%` }}>
+              {tick}
+            </span>
+          ))}
+        </div>
+        <div className="chart__plot" style={{ height: HEIGHT }}>
+          <svg
+            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+            preserveAspectRatio="none"
+            role="img"
+            aria-label={`Phonon dispersion: ${dispersion.branches.length} branches along the path, frequencies in ${unitName(unit)}`}
+          >
+            {ticks.map((tick) => (
+              <line key={tick} className="chart__grid" x1={0} x2={WIDTH} y1={y(tick)} y2={y(tick)} />
+            ))}
+            {dispersion.ticks.map((tick, index) => (
+              <line key={index} className="chart__grid bands__corner" x1={x(tick.distance)} x2={x(tick.distance)} y1={0} y2={HEIGHT} />
+            ))}
+            {dispersion.branches.map((branch, index) => (
+              <path
+                key={index}
+                className="chart__line bands__band chart__line--primary"
+                d={branchLine(
+                  dispersion.distances,
+                  branch.map((value) => inUnit(value, unit)),
+                  x,
+                  y,
+                )}
+              />
+            ))}
+            {bottom < 0 && <line className="bands__fermi" x1={0} x2={WIDTH} y1={y(0)} y2={y(0)} />}
+          </svg>
+        </div>
+        <div className="bands__corners" aria-hidden>
+          {dispersion.ticks.map((tick, index) => (
+            <span key={index} className="bands__label" style={{ left: `${((tick.distance / end) * 100).toFixed(2)}%` }}>
+              {cornerName(tick.label)}
+            </span>
+          ))}
+        </div>
+      </div>
+      <figcaption className="chart__caption">
+        <span className="muted">
+          {dispersion.branches.length} branches at {dispersion.distances.length} points of the usual path of the lattice ({dispersion.ticks.map((tick) => cornerName(tick.label)).join(" – ")}
+          ), in {unitName(unit)}, in the order of their frequency at every point. Interpolated by Phonopy from the force constants of the {result.supercell.join(" × ")} supercell:
+          exact only at wave vectors that fit into it.{bottom < 0 ? " Frequencies below the thin line are imaginary (drawn as negative)." : ""}
+        </span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** A curve over an axis, both with ticks: density of states and thermal properties. */
+function Curve({ xs, ys, label, xName, yName }: { xs: readonly number[]; ys: readonly number[]; label: string; xName: string; yName: string }) {
+  if (xs.length < 2) return null;
+  const [low, high] = [xs[0] ?? 0, xs.at(-1) ?? 1];
+  const top = Math.max(...ys, 0) * 1.05 || 1;
+  const bottom = Math.min(...ys, 0) * 1.05;
+  const x = (value: number) => ((value - low) / (high - low)) * WIDTH;
+  const y = (value: number) => ((top - value) / (top - bottom)) * SMALL;
+  const vertical = energyTicks(bottom, top);
+  const horizontal = energyTicks(low, high);
+  return (
+    <figure className="chart">
+      <div className="bands">
+        <div className="bands__axis" style={{ height: SMALL }} aria-hidden>
+          {vertical.map((tick) => (
+            <span key={tick} className="bands__energy num" style={{ top: `${(((top - tick) / (top - bottom)) * 100).toFixed(2)}%` }}>
+              {tick}
+            </span>
+          ))}
+        </div>
+        <div className="chart__plot" style={{ height: SMALL }}>
+          <svg viewBox={`0 0 ${WIDTH} ${SMALL}`} preserveAspectRatio="none" role="img" aria-label={label}>
+            {vertical.map((tick) => (
+              <line key={tick} className="chart__grid" x1={0} x2={WIDTH} y1={y(tick)} y2={y(tick)} />
+            ))}
+            {horizontal.map((tick) => (
+              <line key={tick} className="chart__grid" x1={x(tick)} x2={x(tick)} y1={0} y2={SMALL} />
+            ))}
+            <path className="chart__line bands__band chart__line--primary" d={xs.map((value, index) => `${index === 0 ? "M" : "L"}${x(value).toFixed(1)},${y(ys[index] ?? 0).toFixed(1)}`).join("")} />
+          </svg>
+        </div>
+        <div className="bands__corners" aria-hidden>
+          {horizontal.map((tick) => (
+            <span key={tick} className="bands__label num" style={{ left: `${(((tick - low) / (high - low)) * 100).toFixed(2)}%` }}>
+              {tick}
+            </span>
+          ))}
+        </div>
+      </div>
+      <figcaption className="chart__caption">
+        <span className="muted">
+          {yName} against {xName}.
+        </span>
+      </figcaption>
+    </figure>
+  );
+}
+
+const THERMAL = [
+  { value: "heat_capacity", label: "Heat capacity at constant volume" },
+  { value: "entropy", label: "Entropy" },
+  { value: "free_energy", label: "Helmholtz free energy" },
+] as const;
+
+function allowed(value: boolean | null): string {
+  return value === null ? "not determined" : value ? "allowed" : "–";
+}
+
+function Result({ result, name }: { result: PhononResult; name: string }) {
+  const [unit, setUnit] = useState<FrequencyUnit>("THz");
+  const [quantity, setQuantity] = useState<(typeof THERMAL)[number]["value"]>("heat_capacity");
+  const stem = fileStem(name, "calculation");
+  const digits = unit === "THz" ? 3 : unit === "cm-1" ? 1 : 2;
+  const shown = (thz: number) => inUnit(thz, unit).toFixed(digits);
+  const drift = Math.max(0, ...result.drift_ev_angstrom);
+  const quantityUnit = result.units[quantity];
+  const quantityLabel = THERMAL.find((entry) => entry.value === quantity)?.label ?? "";
+  const gamma = result.gamma;
+  return (
+    <div className="stack">
+      {result.imaginary && (
+        <div className="notice notice--warning" role="alert">
+          <div>
+            <strong>Imaginary frequencies.</strong> The lowest frequency is {shown(result.lowest)} {unitName(unit)} (imaginary frequencies are given as negative numbers). The structure
+            is not at a minimum of the energy for such a vibration (a dynamical instability), or the calculation is not converged: forces, k-mesh, size of the supercell, positions that
+            were not optimized. Free energy, entropy and heat capacity leave these modes out and are not results for this structure.
+          </div>
+        </div>
+      )}
+      <Facts
+        items={[
+          { label: "Supercell", value: `${result.supercell.join(" × ")} cells, ${result.atoms} atoms (${result.primitive_atoms} in the primitive cell)` },
+          { label: "Displacements", value: `${result.displacements} of ${result.distance_angstrom} Å, chosen by Phonopy ${result.phonopy} from the symmetry` },
+          { label: "Lowest and highest frequency", value: <span className="num">{`${shown(result.lowest)} and ${shown(result.highest)} ${unitName(unit)}`}</span> },
+          { label: "Mean force taken off", value: <span className="num">{`at most ${drift.toExponential(1)} eV/Å per atom`}</span> },
+        ]}
+      />
+      <div className="row">
+        <SelectField label="Unit of the frequencies" value={unit} options={UNITS} onChange={setUnit} />
+      </div>
+      <h3>Dispersion</h3>
+      <Dispersion result={result} unit={unit} />
+      <h3>Density of states</h3>
+      <Curve
+        xs={result.dos.frequencies.map((value) => inUnit(value, unit))}
+        ys={result.dos.total.map((value) => value / inUnit(1, unit))}
+        label={`Phonon density of states: ${result.dos.frequencies.length} frequencies`}
+        xName={`the frequency in ${unitName(unit)}`}
+        yName={`Density of states in states per ${unitName(unit)} and primitive cell (tetrahedron method of Phonopy on a ${result.mesh.divisions.join(" × ")} q-mesh, ${result.mesh.points} inequivalent points)`}
+      />
+      <h3>Thermal properties</h3>
+      <div className="row">
+        <SelectField label="Quantity" value={quantity} options={THERMAL} onChange={setQuantity} />
+      </div>
+      <Curve
+        xs={result.thermal.temperatures}
+        ys={result.thermal[quantity]}
+        label={`${quantityLabel} from ${result.thermal.temperatures[0] ?? 0} to ${result.thermal.temperatures.at(-1) ?? 0} K`}
+        xName="the temperature in K"
+        yName={`${quantityLabel} in ${quantityUnit} of ${result.units.per}s, harmonic approximation at the volume calculated`}
+      />
+      <p className="muted">
+        From the frequencies of the q-mesh alone: no thermal expansion (that needs phonons at several volumes, the quasi-harmonic approximation, which is not available), no
+        contribution of the electrons. The free energy contains the zero-point energy and not the total energy of the crystal.
+      </p>
+      <h3>Modes at the zone centre</h3>
+      {gamma === null ? (
+        <p className="muted">Phonopy gave no modes at the zone centre.</p>
+      ) : (
+        <div className="stack">
+          <div className="table-wrap">
+            <table className="table table--dense">
+              <caption className="sr-only">Modes at the zone centre</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Modes</th>
+                  <th scope="col" className="table__num">
+                    Frequency ({unitName(unit)})
+                  </th>
+                  <th scope="col">Representation</th>
+                  <th scope="col">Infrared, by symmetry</th>
+                  <th scope="col">Raman, by symmetry</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gamma.sets.map((set) => (
+                  <tr key={set.modes.join("-")}>
+                    <th scope="row" className="num">
+                      {set.modes.length === 1 ? (set.modes[0] ?? 0) + 1 : `${(set.modes[0] ?? 0) + 1}–${(set.modes.at(-1) ?? 0) + 1}`}
+                    </th>
+                    <td className="table__num num">{set.frequency < result.imaginary_below ? `${shown(set.frequency)} (imaginary)` : shown(set.frequency)}</td>
+                    <td>{set.label ?? "not named"}</td>
+                    <td>{set.acoustic ? "acoustic" : allowed(set.infrared)}</td>
+                    <td>{set.acoustic ? "acoustic" : allowed(set.raman)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted">
+            {gamma.point_group === null ? "" : `Point group ${gamma.point_group}. `}“Allowed” says only that the symmetry of the mode permits it in such a spectrum. This is not an
+            infrared or Raman spectrum: no intensities are calculated (they need Born effective charges and the change of the polarizability, which are not available), so an allowed
+            mode can be too weak to see. For the same reason the frequencies of a polar crystal are those without the electric field of the vibration: the splitting of longitudinal
+            and transverse optical modes (LO–TO) at the zone centre is missing.
+          </p>
+        </div>
+      )}
+      <div className="row">
+        {result.dispersion !== null && (
+          <Button
+            variant="secondary"
+            icon={<Download size={15} aria-hidden />}
+            onClick={() => {
+              if (result.dispersion !== null) downloadText(`${stem}-phonon-dispersion.csv`, dispersionCsv(result.dispersion), "text/csv");
+            }}
+          >
+            Dispersion (CSV)
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          icon={<Download size={15} aria-hidden />}
+          onClick={() => {
+            downloadText(
+              `${stem}-phonon-dos.csv`,
+              columnsCsv([
+                { name: "frequency_THz", values: result.dos.frequencies },
+                { name: "states_per_THz", values: result.dos.total },
+              ]),
+              "text/csv",
+            );
+          }}
+        >
+          Density of states (CSV)
+        </Button>
+        <Button
+          variant="secondary"
+          icon={<Download size={15} aria-hidden />}
+          onClick={() => {
+            downloadText(
+              `${stem}-thermal.csv`,
+              columnsCsv([
+                { name: "temperature_K", values: result.thermal.temperatures },
+                { name: "free_energy_kJ_per_mol", values: result.thermal.free_energy },
+                { name: "entropy_J_per_K_mol", values: result.thermal.entropy },
+                { name: "heat_capacity_J_per_K_mol", values: result.thermal.heat_capacity },
+              ]),
+              "text/csv",
+            );
+          }}
+        >
+          Thermal properties (CSV)
+        </Button>
+      </div>
+      <p className="muted">
+        The files of Phonopy are among the files of the calculation: FORCE_SETS, phonopy_disp.yaml and phonopy_params.yaml (with the force constants), from which Phonopy itself
+        makes whatever is missing here.
+      </p>
+    </div>
+  );
+}
+
+/** The displaced supercells of a phonon calculation as they are calculated. */
+function Displacements({ detail }: { detail: JobDetail }) {
+  const records = detail.displacement_records ?? [];
+  const phonopy = detail.phonopy ?? null;
+  if (phonopy === null) return <p className="muted">Phonopy has not named the displacements yet: the unit cell is initialised first.</p>;
+  return (
+    <div className="stack">
+      <p>
+        Phonopy {phonopy.version}: a supercell of {phonopy.supercell.join(" × ")} cells with {phonopy.atoms} atoms (space group {phonopy.space_group}), {phonopy.displacements}{" "}
+        displaced cell{phonopy.displacements === 1 ? "" : "s"} with one atom moved by {phonopy.distance_angstrom} Å each. Every one is a whole calculation with forces.
+      </p>
+      {records.length > 0 && (
+        <div className="table-wrap table-wrap--scroll">
+          <table className="table table--dense">
+            <caption className="sr-only">Displaced supercells</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="table__num">
+                  Cell
+                </th>
+                <th scope="col" className="table__num">
+                  Atom moved
+                </th>
+                <th scope="col">Along (Å)</th>
+                <th scope="col">Space group left</th>
+                <th scope="col" className="table__num">
+                  Inequivalent atoms
+                </th>
+                <th scope="col" className="table__num">
+                  Total energy (Ry)
+                </th>
+                <th scope="col" className="table__num">
+                  Largest force (eV/Å)
+                </th>
+                <th scope="col">State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {records.map((record) => (
+                <tr key={record.number}>
+                  <th scope="row" className="table__num num">
+                    {record.number}
+                  </th>
+                  <td className="table__num num">{record.atom ?? "–"}</td>
+                  <td className="num">{record.vector_angstrom === undefined ? "–" : record.vector_angstrom.map((value) => value.toFixed(4)).join(", ")}</td>
+                  <td>{record.space_group ?? "–"}</td>
+                  <td className="table__num num">{record.inequivalent_atoms ?? "–"}</td>
+                  <td className="table__num num">{record.energy ?? "–"}</td>
+                  <td className="table__num num">{record.largest_force_ev_angstrom === undefined ? "–" : record.largest_force_ev_angstrom.toFixed(5)}</td>
+                  <td>{record.state === "finished" ? "finished" : "being calculated"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Phonons of a calculation: the displaced cells while they run, then what Phonopy made of the forces (case.phonons.json). */
+export function PhononPanel({ detail, live }: { detail: JobDetail; live: boolean }) {
+  const jobId = detail.job.id;
+  const load = useCallback(() => api.jobPhonons(jobId), [jobId]);
+  const result = useAsyncData(load);
+  const missing = result.error instanceof ApiError && result.error.status === 404;
+  return (
+    <div className="stack">
+      <Displacements detail={detail} />
+      {result.data !== null ? (
+        <Result result={result.data} name={detail.job.name} />
+      ) : result.loading ? (
+        <LoadingState label="Reading the phonons…" />
+      ) : missing ? (
+        <p className="muted">
+          {live
+            ? "Dispersion, density of states and thermal properties are made when the forces of all displaced cells are there."
+            : "This calculation left no phonons: they are made only when every displaced cell has converged with its forces. A calculation that ended early can be continued; finished cells are not calculated again."}
+        </p>
+      ) : (
+        <ErrorState title="The phonons could not be read" error={result.error} onRetry={result.reload} />
+      )}
+    </div>
+  );
+}

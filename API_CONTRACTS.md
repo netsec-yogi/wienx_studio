@@ -90,6 +90,7 @@ Feature        { id, area, name: string,
 |---|---|---|---|
 | GET | `/system/health` | – | `{ status: "ok", version: string, data_dir: string }` |
 | GET | `/system/resources` | – | `Resources` |
+| GET | `/system/phonopy` | – | `{ available: true, version: string, python: string }` or `{ available: false, message: string }`: whether the engine finds Phonopy on its machine (it runs `wienx phonopy`); the message says where it looked and how to install it |
 | GET | `/system/verification` | – | `Verification` or `null` when not yet run in this session |
 | POST | `/system/verification/run` | – | `Verification` |
 | GET | `/features` | – | `[Feature]` |
@@ -169,6 +170,7 @@ and queued jobs become `interrupted`.
 | DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
 | GET | `/jobs/{id}/bands` | – | `BandStructure`: what the engine wrote into `case.bands.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet). While a band structure asked for afterwards is made, the one of before is answered |
 | GET | `/jobs/{id}/dos` | – | `DensityOfStates`: what the engine wrote into `case.dos.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet) |
+| GET | `/jobs/{id}/phonons` | – | `PhononResult`: what the engine wrote into `case.phonons.json` (see "Phonons"); 404 if the calculation has none (not a phonon calculation, or not all displaced cells converged yet) |
 | GET | `/jobs/{id}/log` | – | `{ text: string }`: the end of the engine's output, at most 256 KiB |
 | GET | `/jobs/{id}/files` | – | `[{ name: string, size: int }]`: the files of the calculation |
 | GET | `/jobs/{id}/files/{name}` | – | `{ name, size, truncated: bool, text: string }`: the end of one file, at most 256 KiB |
@@ -200,6 +202,10 @@ CalculationSettings   all optional; unknown entries are refused
   hubbard: Hubbard                 with it the shells named get an orbital potential (see "Hubbard U"); needs
                                    spin_polarized; not with spin_operation, fixed_moment or
                                    position_optimization
+  phonons: Phonons                 with it the calculation is one of phonons by finite displacements (see
+                                   "Phonons"); needs Phonopy on the machine of the engine; not with
+                                   volume_optimization, position_optimization, hubbard, spin_operation,
+                                   fixed_moment, moments, band_structure or density_of_states
   functional: "PBE" | "LDA" | "PBESOL"   (default PBE)
   rkmax: string                    decimal number between 2 and 12 (default: chosen by the initialisation)
   broadening: string               decimal number in Ry above 0 and at most 0.02: the states are occupied by a
@@ -400,6 +406,63 @@ afterwards use the orbital potential). The engine resolves the shells after the 
 `{ event: "hubbard", double_counting, method, shells: [{ atom, name, l, shell, u_ev, j_ev, u_ry, j_ry }] }`.
 An element that is not in the structure, a d shell below Sc or an f shell below La end the job with that
 message. The iterations are those of `runsp_lapw -orb`: the first has no orbital potential yet.
+
+### Phonons
+
+```
+Phonons {
+  supercell: [n1, n2, n3]          cells along the three vectors the positions of the struct file refer to
+                                   (the conventional cell; the rhombohedral cell for lattice R, where the
+                                   three numbers must be equal): each 1 to 6
+  displacement_angstrom: number    0.001 to 0.2 (default 0.01)
+  q_mesh: [m1, m2, m3]             mesh of density of states and thermal properties: each 1 to 60 (default 16)
+  max_temperature: number          10 to 5000 K (default 1000); thermal properties from 0 K in steps of 10 K
+}
+```
+
+The job runs `wienx calculate … -phonons N1,N2,N3 [-displacement Å] [-qmesh M1,M2,M3] [-tmax K] -init … -scf …`
+(`job.phonon_options`). The engine refuses before anything runs if Phonopy is not found. The unit cell is
+initialised with the options given; Phonopy then names the displaced supercells
+(`{ event: "phonopy", version, python, space_group, supercell, atoms, primitive_atoms, displacements, distance_angstrom }`),
+and each is initialised (k-mesh thinned by the number of cells) and converged with forces (default energy
+convergence 0.00001 Ry and `-fc 0.1` unless given):
+`{ event: "displacement", number, of, state: "started", atom, vector_angstrom, space_group, operations, inequivalent_atoms, atoms }`,
+then `state: "finished"` with `energy` (Ry, as printed), `forces` (eV/Å on every atom of the supercell, in
+Phonopy's axes and order), `largest_force_ev_angstrom` and `drift_ev_angstrom` (the mean force taken off).
+Iterations carry `displacement: number`. At the end stage `phonons` and
+`{ event: "phonons", displacements, atoms, lowest_thz, highest_thz, imaginary, dispersion }`.
+
+`JobSummary` of such a job has `displacements` (finished displaced cells) and `displacements_of` (how many
+Phonopy asked for; null before); `JobDetail` has `phonopy` (the event above), `displacement_records` (the last
+event of every displaced cell, without `forces`) and `phonons` (the last event). `can_post_process` is false:
+the job ends in a displaced supercell. Continuing keeps the displaced cells that had finished.
+
+```
+PhononResult {                      case.phonons.json; frequencies in THz, imaginary ones negative
+  phonopy: string                   version
+  supercell: [n1, n2, n3], atoms, primitive_atoms, displacements, distance_angstrom
+  born_charges: false               no Born effective charges: no LO-TO splitting
+  intensities: false                no infrared or Raman intensities
+  lowest, highest: number           over path and mesh
+  imaginary: boolean                a frequency below imaginary_below (-0.1)
+  drift_ev_angstrom: [number]       per displaced cell
+  dispersion: { distances: [number], ticks: [{ distance, label }], branches: [[number]] } | null
+                                    one axis for the whole usual path; a label "A|B" and two points at one
+                                    distance where the path jumps; null for a lattice without a usual path
+  dos: { frequencies: [number], total: [number] }      states per THz and primitive cell
+  mesh: { divisions, points, lowest, highest }
+  thermal: { temperatures: [K], free_energy: [kJ/mol], entropy: [J/(K mol)], heat_capacity: [J/(K mol)] }
+                                    per mole of primitive cells
+  gamma: { frequencies: [number], point_group: string | null,
+           sets: [{ modes: [index], frequency, label: string | null, acoustic: boolean,
+                    infrared: boolean | null, raman: boolean | null }] } | null
+                                    infrared, raman: allowed by symmetry or not; null without a label
+  units: { frequency, cm_per_thz, free_energy, entropy, heat_capacity, per }
+}
+```
+
+The files `FORCE_SETS`, `phonopy_disp.yaml`, `phonopy_params.yaml` (with the force constants), `case_unit.struct`
+and, for every displaced cell, `case_displacement_NNN.struct` and `.scf` are among the files of the job.
 
 ### Position optimization
 

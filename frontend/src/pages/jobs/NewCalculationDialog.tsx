@@ -1,13 +1,13 @@
 import { FileUp, Plus, Trash2 } from "lucide-react";
-import { useRef, useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { formatBytes } from "../../lib/format";
-import { PARTS, bandPathError, decimalError, hubbardError, integerError, spinOperationError, type HubbardRow } from "../../lib/jobs";
+import { PARTS, bandPathError, decimalError, hubbardError, integerError, spinOperationError, tripleError, type HubbardRow } from "../../lib/jobs";
 import { ApiError, api } from "../../services/api";
 import { useApp } from "../../state/contexts";
-import type { CalculationSettings, JobSummary, KMeshPreview, NewCalculation, Project } from "../../types/api";
+import type { CalculationSettings, JobSummary, KMeshPreview, NewCalculation, PhonopyAvailability, Project } from "../../types/api";
 
 const HUBBARD = [
   { value: "no", label: "No" },
@@ -75,6 +75,7 @@ const KINDS = [
   { value: "positions", label: "Atomic position optimization: forces below a threshold" },
   { value: "volume", label: "Volume optimization: equation of state" },
   { value: "volume_positions", label: "Volume optimization with the positions optimized at every volume" },
+  { value: "phonons", label: "Phonons: finite displacements in a supercell (needs Phonopy)" },
 ] as const;
 
 type Kind = (typeof KINDS)[number]["value"];
@@ -90,6 +91,13 @@ function fixedAtomsError(text: string): string | null {
   if (text.trim() === "") return null;
   return text.split(",").every((word) => /^\d+$/.test(word.trim()) && Number(word) >= 1 && Number(word) <= 9999) ? null : "The atoms held in place are whole numbers from 1 with commas, such as 1,3.";
 }
+
+const SUPERCELL_PRESETS: readonly { label: string; title: string; cells: [string, string, string] }[] = [
+  { label: "1 × 1 × 1", title: "The cell itself: a quick test, and the modes at the zone centre of a cell that is not small", cells: ["1", "1", "1"] },
+  { label: "2 × 2 × 2", title: "The usual start for a small cell of a bulk crystal", cells: ["2", "2", "2"] },
+  { label: "3 × 3 × 3", title: "For a check of the convergence with the size of the supercell; 27 times the atoms", cells: ["3", "3", "3"] },
+  { label: "2 × 2 × 1", title: "A layer or slab with the vacuum along c", cells: ["2", "2", "1"] },
+];
 
 const EOS_ORDERS = [
   { value: "3", label: "Third order: V0, E0, B0 and B0′ fitted" },
@@ -179,6 +187,11 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [refinements, setRefinements] = useState("1");
   const [volumeTolerance, setVolumeTolerance] = useState("0.1");
   const [reduction, setReduction] = useState("");
+  const [supercell, setSupercell] = useState<[string, string, string]>(["2", "2", "2"]);
+  const [displacement, setDisplacement] = useState("0.01");
+  const [qMesh, setQMesh] = useState<[string, string, string]>(["16", "16", "16"]);
+  const [highestTemperature, setHighestTemperature] = useState("1000");
+  const [phonopy, setPhonopy] = useState<PhonopyAvailability | null>(null);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -191,6 +204,23 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const series = kind === "volume" || kind === "volume_positions";
   const relaxing = kind === "positions" || kind === "volume_positions";
   const layerGiven = layerLow.trim() !== "" || layerHigh.trim() !== "";
+  const vibrating = kind === "phonons";
+  // whether phonons can run on this machine is asked of the engine when the kind is chosen, not assumed
+  useEffect(() => {
+    if (!vibrating || phonopy !== null) return;
+    let current = true;
+    api
+      .phonopy()
+      .then((answer) => {
+        if (current) setPhonopy(answer);
+      })
+      .catch((error: unknown) => {
+        if (current) setPhonopy({ available: false, message: error instanceof ApiError ? error.message : "The backend could not be asked." });
+      });
+    return () => {
+      current = false;
+    };
+  }, [vibrating, phonopy]);
   const errors = {
     name: name.trim() === "" ? "A calculation needs a name." : null,
     volumeRange: series ? (required(volumeRange, "The range") ?? decimalError(volumeRange, "The range") ?? within(volumeRange, 0.5, 30, "The range must be between 0.5 and 30 per cent.")) : null,
@@ -221,6 +251,27 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       relaxing && spin === "yes" && (spinOperation.trim() !== "" || fixedMoment.trim() !== "")
         ? "The positions are not optimized yet with a fixed spin moment or an operation between the spins: the forces are not validated for them."
         : null,
+    supercell: vibrating ? tripleError(supercell, "The supercell", 1, 6) : null,
+    displacement: vibrating
+      ? (required(displacement, "The displacement") ?? decimalError(displacement, "The displacement") ?? within(displacement, 0.001, 0.2, "The displacement must be between 0.001 and 0.2 Å."))
+      : null,
+    qMesh: vibrating ? tripleError(qMesh, "The q-mesh", 1, 60) : null,
+    highestTemperature: vibrating
+      ? (required(highestTemperature, "The highest temperature") ??
+        decimalError(highestTemperature, "The highest temperature") ??
+        within(highestTemperature, 10, 5000, "The highest temperature must be between 10 and 5000 K."))
+      : null,
+    phonons: !vibrating
+      ? null
+      : phonopy?.available === false
+        ? "Phonopy was not found on this machine, so a phonon calculation cannot run."
+        : hubbard === "yes"
+          ? "Phonons are not available with Hubbard U: there are no forces with an orbital potential yet."
+          : spin === "yes" && (spinOperation.trim() !== "" || fixedMoment.trim() !== "" || moments.trim() !== "")
+            ? "Phonons are not available yet with starting moments atom by atom, a fixed spin moment or an operation between the spins."
+            : bands === "yes" || dos === "yes"
+              ? "A phonon calculation ends in a displaced supercell: ask for band structure and densities of states in a calculation of their own."
+              : null,
     hubbard:
       hubbard !== "yes"
         ? null
@@ -345,6 +396,14 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         tolerance_percent: Number(volumeTolerance),
       };
     }
+    if (vibrating) {
+      settings.phonons = {
+        supercell: [Number(supercell[0]), Number(supercell[1]), Number(supercell[2])],
+        displacement_angstrom: Number(displacement),
+        q_mesh: [Number(qMesh[0]), Number(qMesh[1]), Number(qMesh[2])],
+        max_temperature: Number(highestTemperature),
+      };
+    }
     if (relaxing) {
       settings.position_optimization = { method, force_threshold_ev_angstrom: Number(forceLimit), max_steps: Number(geometries), max_displacement_bohr: Number(largestStep) };
       if (fixedAtoms.trim() !== "") settings.position_optimization.fixed_atoms = fixedAtoms.split(",").map((word) => Number(word.trim()));
@@ -426,8 +485,127 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
           value={kind}
           options={KINDS}
           onChange={setKind}
-          hint="A position optimization moves the atoms along the forces, at fixed cell, until the largest force is below a threshold. A volume optimization runs the cycle at several volumes around the one given, at constant ratios a:b:c, and fits the Birch–Murnaghan equation of state to the total energies (x optimize, run_lapw and eosfit of WIEN2k); the positions stay as given unless the kind with positions is chosen, which optimizes them at every volume before its energy is used."
+          hint="A position optimization moves the atoms along the forces, at fixed cell, until the largest force is below a threshold. A volume optimization runs the cycle at several volumes around the one given, at constant ratios a:b:c, and fits the Birch–Murnaghan equation of state to the total energies (x optimize, run_lapw and eosfit of WIEN2k); the positions stay as given unless the kind with positions is chosen, which optimizes them at every volume before its energy is used. Phonons: one atom at a time is moved a little in a supercell, the forces on all atoms are calculated, and Phonopy makes the vibrations of the crystal from them."
         />
+        {vibrating && (
+          <fieldset className="stack">
+            <legend>Phonons</legend>
+            <p role="status" className={phonopy?.available === false ? "field__error" : "muted"}>
+              {phonopy === null
+                ? "Looking for Phonopy…"
+                : phonopy.available
+                  ? `Phonopy ${phonopy.version ?? ""} found (${phonopy.python ?? "python"}). It is a program of its own, not part of WienX: it chooses the displacements and makes the phonons from the forces that WienX calculates.`
+                  : (phonopy.message ?? "Phonopy was not found.")}
+            </p>
+            <div className="grid grid--2">
+              <fieldset className="stack">
+                <legend>Supercell</legend>
+                <div className="triple">
+                  {(["Cells along a", "Cells along b", "Cells along c"] as const).map((label, index) => (
+                    <TextField
+                      key={label}
+                      label={label}
+                      value={supercell[index] ?? ""}
+                      onChange={(value) => {
+                        const next: [string, string, string] = [...supercell];
+                        next[index] = value;
+                        setSupercell(next);
+                      }}
+                      numeric
+                    />
+                  ))}
+                </div>
+                {shown(errors.supercell) !== null && (
+                  <p className="field__error" role="alert">
+                    {errors.supercell}
+                  </p>
+                )}
+                <div className="chips">
+                  {SUPERCELL_PRESETS.map((preset) => (
+                    <Button
+                      key={preset.label}
+                      title={preset.title}
+                      onClick={() => {
+                        setSupercell(preset.cells);
+                      }}
+                    >
+                      {preset.label}
+                    </Button>
+                  ))}
+                </div>
+                <p className="muted">
+                  Multiples of the cell the positions of the struct file refer to: the conventional cell (4 primitive cells for a face-centred lattice, 2 for body- and base-centred
+                  ones; the rhombohedral cell for lattice R, which needs three equal numbers). Forces between atoms farther apart than the supercell reaches are cut off, so the frequencies have to be tested against a
+                  larger one; the time grows roughly with the third power of the number of atoms.
+                </p>
+              </fieldset>
+              <TextField
+                label="Displacement"
+                value={displacement}
+                onChange={setDisplacement}
+                error={shown(errors.displacement)}
+                unit="Å"
+                hint="How far an atom is moved. 0.01 Å is the default of Phonopy: small enough for the harmonic approximation, large enough for forces well above their noise. Which atoms and directions are needed follows from the symmetry."
+                numeric
+                required
+              />
+              <fieldset className="stack">
+                <legend>q-mesh for density of states and thermal properties</legend>
+                <div className="triple">
+                  {(["Qx", "Qy", "Qz"] as const).map((label, index) => (
+                    <TextField
+                      key={label}
+                      label={label}
+                      value={qMesh[index] ?? ""}
+                      onChange={(value) => {
+                        const next: [string, string, string] = [...qMesh];
+                        next[index] = value;
+                        setQMesh(next);
+                      }}
+                      numeric
+                    />
+                  ))}
+                </div>
+                {shown(errors.qMesh) !== null && (
+                  <p className="field__error" role="alert">
+                    {errors.qMesh}
+                  </p>
+                )}
+                <p className="muted">Wave vectors of the primitive cell at which Phonopy interpolates the frequencies; this costs seconds, not calculations.</p>
+              </fieldset>
+              <TextField
+                label="Highest temperature"
+                value={highestTemperature}
+                onChange={setHighestTemperature}
+                error={shown(errors.highestTemperature)}
+                unit="K"
+                hint="Free energy, entropy and heat capacity are given from 0 K to this temperature in steps of 10 K, in the harmonic approximation."
+                numeric
+                required
+              />
+              <TextField
+                label="Reduction of the sphere radii"
+                value={reduction}
+                onChange={setReduction}
+                error={shown(errors.reduction)}
+                unit="%"
+                hint="Empty: the radii as they are. The spheres stay the same in all displaced cells, and a displaced atom must not push its sphere into a neighbour's: with touching spheres the engine refuses the displaced cell. The radii are then set as setrmt does, this much below touching spheres (init_lapw -red); 1 to 3 % is enough for displacements of 0.01 Å."
+                numeric
+              />
+            </div>
+            {shown(errors.phonons) !== null && (
+              <p className="field__error" role="alert">
+                {errors.phonons}
+              </p>
+            )}
+            <p className="muted">
+              Start from optimized positions (and volume): forces that are left in the structure show up as wrong or imaginary frequencies. Every displaced cell is initialised with
+              the choices below (its k-mesh thinned by the number of cells, so give the mesh of the unit cell) and converged with forces; with an energy convergence looser than
+              0.00001 Ry the forces are too noisy. Calculated are frequencies and what follows from them. Not calculated: Born effective charges (so no LO–TO splitting in polar
+              crystals) and infrared or Raman intensities; the modes at the zone centre are only marked as allowed by symmetry or not.
+            </p>
+          </fieldset>
+        )}
         {relaxing && (
           <fieldset className="stack">
             <legend>Position optimization</legend>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { cornerName } from "./pages/jobs/BandPlot";
-import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
+import { JOB, PHONONS, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
 import type { BandStructure, DensityOfStates, EquationOfState, GeometryRecord, JobDetail } from "./types/api";
 
 beforeEach(() => {
@@ -737,6 +737,108 @@ describe("calculations", () => {
         { atom: 3, shell: "f", u_ev: 6.5, j_ev: 0 },
       ],
     });
+  });
+
+  it("sends a phonon calculation with its supercell, and not without Phonopy or with what it cannot go with", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "si phonons" } });
+    expect(dialog.queryByLabelText("Cells along a")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "phonons" } });
+    // the engine is asked whether Phonopy is there
+    expect(await dialog.findByText(/Phonopy 4\.16\.0 found/)).toBeTruthy();
+    expect(dialog.getByLabelText<HTMLInputElement>("Cells along a").value).toBe("2");
+    expect(dialog.getByLabelText<HTMLInputElement>("Displacement (Å)").value).toBe("0.01");
+    fireEvent.click(dialog.getByRole("button", { name: "2 × 2 × 1" }));
+    expect(dialog.getByLabelText<HTMLInputElement>("Cells along c").value).toBe("1");
+    fireEvent.change(dialog.getByLabelText("Cells along a"), { target: { value: "9" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("The supercell is three whole numbers from 1 to 6.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("Cells along a"), { target: { value: "3" } });
+    fireEvent.change(dialog.getByLabelText("Band structure"), { target: { value: "yes" } });
+    expect(dialog.getByText(/A phonon calculation ends in a displaced supercell/)).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Band structure"), { target: { value: "no" } });
+    fireEvent.change(dialog.getByLabelText("Qz"), { target: { value: "8" } });
+    fireEvent.change(dialog.getByLabelText("Highest temperature (K)"), { target: { value: "600" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings.phonons).toEqual({ supercell: [3, 2, 1], displacement_angstrom: 0.01, q_mesh: [16, 16, 8], max_temperature: 600 });
+  });
+
+  it("does not start a phonon calculation where Phonopy is not found, and says how to get it", async () => {
+    const backend = installFakeBackend({ phonopy: { available: false, message: "Phonopy was not found (tried: python3). It is not part of WienX: install it." } });
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "si phonons" } });
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "phonons" } });
+    expect(await dialog.findByText(/It is not part of WienX: install it\./)).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("Phonopy was not found on this machine, so a phonon calculation cannot run.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+  });
+
+  it("shows the phonons of a calculation: dispersion, modes at the zone centre by symmetry only, and no spectrum", async () => {
+    installFakeBackend({
+      jobs: [
+        {
+          ...JOB,
+          job: { ...JOB.job, id: "j-ph", name: "si phonons", phonon_options: ["-phonons", "2,2,2"] },
+          can_post_process: false,
+          displacements: 1,
+          displacements_of: 1,
+          phonopy: { version: "4.16.0", space_group: "Fd-3m", supercell: [2, 2, 2], atoms: 64, primitive_atoms: 2, displacements: 1, distance_angstrom: 0.01 },
+          displacement_records: [
+            { number: 1, of: 1, state: "finished", atom: 1, vector_angstrom: [0.01, 0, 0], space_group: "Cmm2", inequivalent_atoms: 5, energy: "-4640.56696813", largest_force_ev_angstrom: 0.13818, drift_ev_angstrom: 3.6e-6 },
+          ],
+        },
+      ],
+      phonons: PHONONS,
+    });
+    window.location.hash = "#/jobs/j-ph";
+    render(<App />);
+    // the page opens on the phonons
+    expect(await screen.findByRole("img", { name: "Phonon dispersion: 2 branches along the path, frequencies in THz" })).toBeTruthy();
+    expect(screen.getByText(/Phonopy 4\.16\.0: a supercell of 2 × 2 × 2 cells with 64 atoms/)).toBeTruthy();
+    expect(screen.getByText("Cmm2")).toBeTruthy();
+    const modes = within(screen.getByRole("table", { name: "Modes at the zone centre" }));
+    expect(modes.getByText("T2g")).toBeTruthy();
+    expect(modes.getByText("15.450")).toBeTruthy();
+    expect(modes.getAllByText("allowed")).toHaveLength(1);
+    expect(screen.getByText(/This is not an\s+infrared or Raman spectrum: no intensities are calculated/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // other units are a conversion of the same numbers
+    fireEvent.change(screen.getByLabelText("Unit of the frequencies"), { target: { value: "cm-1" } });
+    expect(modes.getByText("515.4")).toBeTruthy();
+    // no bands or densities of states are offered for a displaced supercell
+    expect(screen.queryByRole("button", { name: "Bands and densities of states" })).toBeNull();
+  });
+
+  it("marks imaginary phonon frequencies as an instability", async () => {
+    installFakeBackend({
+      jobs: [{ ...JOB, job: { ...JOB.job, id: "j-ph", name: "unstable", phonon_options: ["-phonons", "2,2,2"] }, can_post_process: false }],
+      phonons: { ...PHONONS, imaginary: true, lowest: -2.5 },
+    });
+    window.location.hash = "#/jobs/j-ph";
+    render(<App />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Imaginary frequencies.");
+    expect(alert.textContent).toContain("-2.500 THz");
+    expect(alert.textContent).toContain("dynamical instability");
   });
 
   it("tells the Hubbard U of a calculation on its page in words", async () => {

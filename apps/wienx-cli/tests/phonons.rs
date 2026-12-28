@@ -1,0 +1,224 @@
+//! Phonons by finite displacements: `wienx calculate -phonons` on silicon, with the displaced cell against
+//! `run_lapw -fc` of WIEN2k 24.1 on the same cell (`validation/golden/phonons_si`, made by
+//! `validation/compare_phonons.py`).
+//!
+//! Phonopy is not part of WienX. Where it is not installed, the test of the calculation says so and tests
+//! nothing: it does not count as a check of the phonons then.
+
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn golden() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/golden/phonons_si")
+}
+
+fn work(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("wienx-phonons-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("case")).unwrap();
+    std::fs::copy(golden().join("si.struct"), dir.join("case/case.struct")).unwrap();
+    dir
+}
+
+fn wienx(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_wienx"))
+        .args(args)
+        .current_dir(dir.join("case"))
+        .env("OMP_NUM_THREADS", "4")
+        .env("RAYON_NUM_THREADS", "4")
+        .output()
+        .unwrap()
+}
+
+fn phonopy() -> Value {
+    let dir = work("look");
+    let out = wienx(&dir, &["phonopy"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success());
+    serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim()).expect("one line of JSON")
+}
+
+fn events(dir: &Path) -> Vec<Value> {
+    std::fs::read_to_string(dir.join("events.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+/// The lines of the last iteration that begin with the label, as numbers.
+fn last(scf: &str, label: &str) -> Vec<f64> {
+    let line = scf.lines().rev().find(|l| l.starts_with(label)).unwrap_or("");
+    line.split_whitespace().filter_map(|w| w.parse().ok()).collect()
+}
+
+const OPTIONS: [&str; 15] = [
+    "calculate",
+    "case",
+    "-events",
+    "../events.jsonl",
+    "-phonons",
+    "1,1,1",
+    "-init",
+    "-numk",
+    "200",
+    "-red",
+    "3",
+    "-scf",
+    "-ec",
+    "0.00001",
+    "-fc",
+];
+
+#[test]
+fn the_engine_says_whether_phonopy_is_there() {
+    let answer = phonopy();
+    match answer["available"].as_bool() {
+        Some(true) => assert!(
+            answer["version"].is_string() && answer["python"].is_string(),
+            "{answer}"
+        ),
+        Some(false) => assert!(
+            answer["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("not part of WienX")),
+            "{answer}"
+        ),
+        None => panic!("no word on availability: {answer}"),
+    }
+}
+
+#[test]
+fn phonons_are_refused_with_what_they_do_not_go_with() {
+    let dir = work("refused");
+    for (extra, word) in [
+        (vec!["-volumes", "-3,-1,1,3"], "-volumes"),
+        (vec!["-positions", "bfgs"], "-positions"),
+        (vec!["-hubbard", "Si:d:1", "-init", "-sp"], "-hubbard"),
+        (vec!["-bands"], "-bands"),
+    ] {
+        let mut args = vec!["calculate", "case", "-phonons", "1,1,1"];
+        args.extend(extra);
+        let out = wienx(&dir, &args);
+        let message = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success() && message.contains(word), "{word}: {message}");
+    }
+    let out = wienx(&dir, &["calculate", "case", "-phonons", "7,1,1"]);
+    assert!(!out.status.success(), "a supercell of 7 cells was accepted");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn silicon_gives_the_forces_of_the_original_and_its_optical_mode() {
+    if phonopy()["available"] != true {
+        eprintln!("NOT TESTED: Phonopy is not installed here, so no phonon calculation ran");
+        return;
+    }
+    let dir = work("si");
+    let mut args = OPTIONS.to_vec();
+    args.push("0.1");
+    let run = wienx(&dir, &args);
+    assert!(
+        run.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let case = dir.join("case");
+
+    // one displacement in the cell of 8 atoms, which leaves 5 inequivalent atoms
+    let record = events(&dir);
+    let of = |kind: &str| {
+        record
+            .iter()
+            .filter(|e| e["event"] == kind)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of("phonopy")[0]["displacements"], 1);
+    let finished: Vec<Value> = of("displacement")
+        .into_iter()
+        .filter(|e| e["state"] == "finished")
+        .collect();
+    assert_eq!(finished.len(), 1);
+    assert_eq!(finished[0]["forces"].as_array().map(Vec::len), Some(8));
+
+    // the displaced cell: energy and total forces of run_lapw -ec 0.00001 -fc 0.1 on the same struct file
+    let ours = std::fs::read_to_string(case.join("case_displacement_001.scf")).unwrap();
+    let theirs = std::fs::read_to_string(golden().join("run_lapw_displacement_001.txt")).unwrap();
+    assert_eq!(last(&ours, ":ENE"), last(&theirs, ":ENE"), "total energy");
+    for atom in 1..=5 {
+        let label = format!(":FGL{atom:03}:");
+        let (a, b) = (last(&ours, &label), last(&theirs, &label));
+        assert_eq!((a.len(), b.len()), (3, 3), "{label} {a:?} {b:?}");
+        for (x, y) in a.iter().zip(&b) {
+            assert!((x - y).abs() < 2e-5, "{label} {x} against {y} mRy/bohr");
+        }
+    }
+
+    // what Phonopy makes of the forces
+    let result: Value =
+        serde_json::from_str(&std::fs::read_to_string(case.join("case.phonons.json")).unwrap()).unwrap();
+    assert_eq!(result["born_charges"], false);
+    assert_eq!(result["intensities"], false);
+    assert_eq!(result["imaginary"], false);
+    let frequencies: Vec<f64> = result["gamma"]["frequencies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_f64)
+        .collect();
+    assert_eq!(frequencies.len(), 6);
+    assert!(
+        frequencies[..3].iter().all(|f| f.abs() < 1e-3),
+        "acoustic modes {frequencies:?}"
+    );
+    // measured: 15.53 THz
+    assert!(
+        frequencies[3..].iter().all(|f| (f - 15.45).abs() < 0.02),
+        "optical mode {frequencies:?}"
+    );
+    let sets = result["gamma"]["sets"].as_array().unwrap();
+    assert_eq!(sets.len(), 2);
+    assert_eq!(
+        (&sets[0]["label"], &sets[0]["acoustic"]),
+        (&Value::from("T1u"), &Value::from(true))
+    );
+    assert_eq!(
+        (&sets[1]["label"], &sets[1]["infrared"], &sets[1]["raman"]),
+        (&Value::from("T2g"), &Value::from(false), &Value::from(true))
+    );
+    assert_eq!(result["dispersion"]["branches"].as_array().map(Vec::len), Some(6));
+    assert_eq!(result["thermal"]["temperatures"].as_array().map(Vec::len), Some(101));
+    for file in [
+        "FORCE_SETS",
+        "phonopy_disp.yaml",
+        "phonopy_params.yaml",
+        "case_unit.struct",
+    ] {
+        assert!(case.join(file).exists(), "{file} is missing");
+    }
+
+    // going on with a finished calculation: no cell is calculated again, the phonons are made from the record
+    let before = events(&dir).iter().filter(|e| e["event"] == "iteration").count();
+    let mut again = OPTIONS.to_vec();
+    again.insert(4, "-continue");
+    again.push("0.1");
+    let run = wienx(&dir, &again);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let record = events(&dir);
+    assert_eq!(record.iter().filter(|e| e["event"] == "iteration").count(), before);
+    assert_eq!(
+        record.last().map(|e| e["result"].clone()),
+        Some(Value::from("converged"))
+    );
+    let again: Value = serde_json::from_str(&std::fs::read_to_string(case.join("case.phonons.json")).unwrap()).unwrap();
+    let optical = again["gamma"]["frequencies"][5].as_f64().unwrap();
+    assert!(
+        (optical - frequencies[5]).abs() < 1e-9,
+        "{optical} after going on, {} before",
+        frequencies[5]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

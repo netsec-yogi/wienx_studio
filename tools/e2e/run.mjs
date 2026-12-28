@@ -874,6 +874,72 @@ try {
     await page.getByRole("button", { name: "case.dmatup", exact: true }).waitFor();
   });
 
+  await step("phonons: silicon with one displaced cell runs in the real engine with Phonopy, and the page shows what Phonopy made of the forces", async () => {
+    const found = (await api("GET", "/system/phonopy")).body;
+    if (found.available !== true) {
+      // Phonopy is not part of WienX: without it the dialog must refuse, and nothing else can be checked here
+      console.log(`     NOT TESTED: no phonon calculation ran (${found.message})`);
+      await page.goto(`${base}/#/jobs`);
+      await page.reload();
+      await page.getByRole("button", { name: "New calculation" }).first().click();
+      await dialog.getByLabel("Kind of calculation").selectOption("phonons");
+      await dialog.getByText(/Phonopy was not found/).first().waitFor();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      return;
+    }
+    await api("POST", "/projects", { name: "Silicon phonons" });
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Silicon phonons" });
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/reference/si/si.struct"));
+    await dialog.getByText(/si\.struct \(/).waitFor();
+    await dialog.getByLabel("Name").fill("silicon phonons");
+    await dialog.getByLabel("Kind of calculation").selectOption("phonons");
+    await dialog.getByText(new RegExp(`Phonopy ${found.version.replaceAll(".", "\\.")} found`)).waitFor();
+    // the cubic cell of 8 atoms itself: the smallest calculation that has the modes at the zone centre
+    await dialog.getByRole("button", { name: "1 × 1 × 1" }).click();
+    await dialog.getByLabel("Reduction of the sphere radii").fill("3");
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("200");
+    await dialog.getByLabel("Energy convergence").fill("0.00001");
+    // a band structure does not go with it
+    await dialog.getByLabel("Band structure").selectOption({ label: "After the cycle has converged" });
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await dialog.getByText(/A phonon calculation ends in a displaced supercell/).waitFor();
+    await dialog.getByLabel("Band structure").selectOption({ label: "No" });
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "silicon phonons" }).waitFor();
+    await page.getByText("Phonons from 1 displaced cell").waitFor({ timeout: 600000 });
+    const job = (await api("GET", "/jobs")).body.find((j) => j.job.name === "silicon phonons");
+    assert.deepEqual(job.job.phonon_options, ["-phonons", "1,1,1", "-displacement", "0.01", "-qmesh", "16,16,16", "-tmax", "1000"]);
+    assert.equal(job.can_post_process, false);
+    const detail = (await api("GET", `/jobs/${job.job.id}`)).body;
+    assert.equal(detail.phonopy.displacements, 1);
+    assert.equal(detail.displacement_records.length, 1);
+    assert.equal(detail.displacement_records[0].state, "finished");
+    assert.equal(detail.displacement_records[0].forces, undefined);
+    // what the engine wrote: the optical mode of silicon (measured 15.53 THz), named and Raman-allowed
+    const result = (await api("GET", `/jobs/${job.job.id}/phonons`)).body;
+    assert.equal(result.born_charges, false);
+    assert.equal(result.intensities, false);
+    assert.equal(result.imaginary, false);
+    assert.ok(Math.abs(result.gamma.frequencies[5] - 15.45) < 0.05, `optical mode ${result.gamma.frequencies[5]} THz`);
+    assert.ok(Math.abs(result.gamma.frequencies[0]) < 1e-3);
+    await page.getByRole("img", { name: "Phonon dispersion: 6 branches along the path, frequencies in THz" }).waitFor();
+    const modes = page.getByRole("table", { name: "Modes at the zone centre" });
+    await modes.getByText("T2g").waitFor();
+    await modes.getByText(result.gamma.sets[1].frequency.toFixed(3)).waitFor();
+    assert.equal(await modes.getByText("allowed", { exact: true }).count(), 1);
+    await page.getByText(/This is not an\s+infrared or Raman spectrum/).waitFor();
+    await page.getByLabel("Unit of the frequencies").selectOption("cm-1");
+    await modes.getByText((result.gamma.sets[1].frequency * 33.3564095198152).toFixed(1)).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Bands and densities of states" }).count(), 0);
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "FORCE_SETS", exact: true }).waitFor();
+    await page.getByRole("button", { name: "case_displacement_001.struct", exact: true }).waitFor();
+  });
+
   assert.deepEqual(errors, [], "uncaught errors in the page");
   console.log(`\n${steps.length} steps passed`);
 } catch (e) {

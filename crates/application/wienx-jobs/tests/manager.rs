@@ -150,6 +150,7 @@ fn request(name: &str, what: &str) -> Request {
         volume_options: None,
         position_options: None,
         hubbard_options: None,
+        phonon_options: None,
     }
 }
 

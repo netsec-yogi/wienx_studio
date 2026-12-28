@@ -362,6 +362,38 @@ mRy/bohr; per inequivalent atom in its local coordinates until the mixer turns t
   while there is no density matrix); `lapw1 -orb`; `lapw2 -orb`; `lcore`; `mixer -orb`. The potential itself
   is never mixed.
 
+## Phonons by finite displacements (`wienx calculate -phonons`, Phonopy)
+
+Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. What WienX computes and what Phonopy:
+
+- **Phonopy** (helper `phonons.py`, Python API): the supercell `diag(n1, n2, n3)` of the unit cell, the
+  displacements that the symmetry requires (one atom moved by a length, default 0.01 Å, each), the force constants
+  from the forces by its least-squares fit, the dynamical matrix at any q by Fourier interpolation (exact at wave
+  vectors commensurate with the supercell), frequencies along the path and on a Γ-centred mesh, the density of states
+  by the tetrahedron method, free energy, entropy and heat capacity from the frequencies of the mesh in the harmonic
+  approximation (per primitive cell), and the irreducible representations of the modes at the zone centre.
+- **WienX**: the unit cell is the cell the fractional positions of the struct file refer to (all atoms of the
+  conventional cell for F, B and C lattices; the rhombohedral cell for R), with its vectors in the Cartesian axes
+  of WIEN2k (`latgen`). The primitive cell is given to Phonopy as the matrix of the primitive translations in that
+  cell. A displaced supercell becomes a struct file: atoms are grouped by the equivalence spglib finds for the
+  displaced cell, each atom keeps sphere radius and radial mesh of its site in the unit cell, and the initialisation
+  (`nn`, `symmetry`, …) finds the operations again. The k-mesh is that of the unit cell divided by the number of
+  cells along each axis (rounded up), or the number of k-points divided by the number of primitive cells.
+- **Forces.** A cycle with `-fc` ends with total forces on the first atom of every inequivalent set, in mRy/bohr in
+  the local coordinates of the atom (`case.scfm`). They are turned to the Cartesian axes and carried to the
+  equivalent atoms by the rotations that generate them (as in the optimization of positions, stage D), then
+  expressed in Phonopy's axes through their covariant components on the lattice vectors (`f·a_i` is the same in
+  both frames, which differ by a rotation at most) and multiplied by 13.605693122994 / 0.529177210903 / 1000 to
+  eV/Å. The mean force over all atoms, which vanishes for an exact calculation, is taken off before the fit and
+  reported as drift.
+- **Activity at the zone centre.** For each set of degenerate modes with a named representation: infrared-allowed
+  if the representation is contained in that of a vector (x, y, z), Raman-allowed if in that of a symmetric tensor
+  of rank two, both by the characters Phonopy gives for the point group. The three acoustic modes are left out. This
+  is a selection rule, not an intensity.
+- **Not computed.** The non-analytical term of the dynamical matrix (Born effective charges, dielectric tensor):
+  in a polar crystal the frequencies near Γ are those without the macroscopic field, with no LO-TO splitting.
+  Intensities. Anharmonic effects. Thermal expansion.
+
 ## Total energy
 
 Assembled in `SRC_mixer/scfana.f` from labels in `case.scf`: the `:SUM` eigenvalue sum, the `:DEN` density integral, core eigenvalues times occupations, and optional orbital, van der Waals and dispersion terms. Hybrids and meta-GGAs add further terms.
@@ -426,7 +458,7 @@ Found while migrating programs. These were **reproduced by running the original*
 | `SRC_lstart/vxclm2.f` | No exchange-correlation where one spin density is below 1e-10 | None at all for the hydrogen atom with a gradient functional. Copied as is |
 | `SRC_lcore/readstruct_stress.f:113` | Stops without a message if the structure has no symmetry operations | `lcore` needs the output of `symmetry` |
 | D-17 `SRC_dstart/sumfac.f:36` | The third term of the cubic harmonics with `L` = 8 and 10 takes `yy(ind,i+1)` where `yy(ind,i+2)` is meant | Wrong `L` = 8, 10 projection of the starting density at cubic sites whose LM list goes that far (not the default lists, which end at 6). Copied as is |
-| D-18 `SRC_dstart/init.F`, `tau_mode` | Set to true for `-tau` but never to false | Undefined behaviour. In the gfortran build of this project it is true: `dstart` then takes the potential branch (`pot_start`) and skips the normalisation. Silicon: interstitial charge 4.019 instead of 3.986 and plane waves that differ by tens of percent, with no message. Builds where the stack happens to hold zero are not affected. The value is not even stable from run to run: repeated runs of the reference `dstart` on the same silicon input give one of two densities (plane wave 000: 0.03619 or 0.02161), so two initialisations with the original cannot be compared with each other. The Rust code has no such branch; the reference for validation is built with the variable set to false. **With the file `.lcore` the defect acts in every iteration:** `run_lapw` then calls `dstart -lcore` after `lcore`. Fe4N (example of WIEN2k, 200 k-points): of twelve calls of the unchanged `dstart -lcore` on the same files, seven took the potential branch (plane wave 000 of the superposed core density 7.965e-4 instead of 1.995e-3, no normalisation, `:NEC01` of the mixer 111.0019 instead of 110.9990), whatever the number of threads and the stack limit. A cycle of the unchanged `run_lapw` (`-ec 0.000001 -cc 0.00001`) needed 106 iterations and ended at −10291.76841081 Ry; with `tau_mode` defined, 19 iterations and −10291.76841437 Ry (the two also started from different densities, since the `dstart` of the initialisation is the same program) |
+| D-18 `SRC_dstart/init.F`, `tau_mode` | Set to true for `-tau` but never to false | Undefined behaviour. Its value is whatever the memory holds: in the comparison build it was true in every run when the defect was found, and on 2026-12-28 in one of six runs of `x dstart` on the same files (the other five normalised). Where it is true: `dstart` then takes the potential branch (`pot_start`) and skips the normalisation. Silicon: interstitial charge 4.019 instead of 3.986 and plane waves that differ by tens of percent, with no message. Builds where the stack happens to hold zero are not affected. The value is not even stable from run to run: repeated runs of the reference `dstart` on the same silicon input give one of two densities (plane wave 000: 0.03619 or 0.02161), so two initialisations with the original cannot be compared with each other. The Rust code has no such branch; the reference for validation is built with the variable set to false. **With the file `.lcore` the defect acts in every iteration:** `run_lapw` then calls `dstart -lcore` after `lcore`. Fe4N (example of WIEN2k, 200 k-points): of twelve calls of the unchanged `dstart -lcore` on the same files, seven took the potential branch (plane wave 000 of the superposed core density 7.965e-4 instead of 1.995e-3, no normalisation, `:NEC01` of the mixer 111.0019 instead of 110.9990), whatever the number of threads and the stack limit. A cycle of the unchanged `run_lapw` (`-ec 0.000001 -cc 0.00001`) needed 106 iterations and ended at −10291.76841081 Ry; with `tau_mode` defined, 19 iterations and −10291.76841437 Ry (the two also started from different densities, since the `dstart` of the initialisation is the same program) |
 | D-19 `SRC_dstart/make_spheres.F:55` | `c_kub(7,6)=.5d0*SQRT(11.d0/16.d0)`; all 16 other programs have `11.d0/6.d0` | The `L` = 7 cubic harmonic of `dstart` is not normalised (norm² 0.714) and not invariant. Affects only LM lists of cubic sites that contain `-7 2 -7 6`. Copied as is |
 | `SRC_dstart/old_dstart.F`, `rhoatthesame` | Atoms count as the same if their tabulated densities agree; the meshes are not compared | None found: equal tables on different meshes would need different radii with the same step. Copied as is |
 | D-20 `SRC_lapw0/sphbes.f`, called from `lapw0.F` with `ib_max+1` | For order 1 and an argument above 0.1 the downward recurrence runs one step too far: it writes one element in front of the array and counts `-j₋₁²` in the normalisation | `lapw0` needs order `L_max+1`, so this happens for a sphere whose LM list holds only `0 0`. Measured: `j₀(1.3)` = 0.7574 instead of 0.7412, and the gfortran build aborts with `free(): invalid size`. The Rust code refuses such a list |

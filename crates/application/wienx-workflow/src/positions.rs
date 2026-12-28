@@ -254,6 +254,30 @@ impl Frame {
         self.sets.iter().map(|(first, _)| self.start[*first]).collect()
     }
 
+    /// The positions of all atoms as the structure has them, set after set.
+    pub(crate) fn start_positions(&self) -> &[[f64; 3]] {
+        &self.start
+    }
+
+    /// Cartesian coordinates in bohr of a point or a difference given in the coordinates of the struct file.
+    pub(crate) fn cartesian(&self, fraction: [f64; 3]) -> [f64; 3] {
+        apply(&self.to_cartesian, fraction)
+    }
+
+    /// The Cartesian forces on all atoms of the cell from those on the first atoms of the sets: the force on
+    /// an equivalent atom is the force on the first one turned by the operation that makes the atom from it.
+    pub(crate) fn all_forces(&self, first: &[[f64; 3]]) -> Vec<[f64; 3]> {
+        let mut all = vec![[0.0; 3]; self.start.len()];
+        for ((at, mult), force) in self.sets.iter().zip(first) {
+            // a rotation acts on a force as on a displacement: through the coordinates of the struct file
+            let fraction = apply(&self.to_fraction, *force);
+            for index in *at..*at + *mult {
+                all[index] = apply(&self.to_cartesian, apply(&self.rotations[index], fraction));
+            }
+        }
+        all
+    }
+
     /// Cartesian forces from the components in the local coordinates of the atoms.
     pub(crate) fn global(&self, local: &[[f64; 3]]) -> Vec<[f64; 3]> {
         local.iter().zip(&self.to_global).map(|(f, m)| apply(m, *f)).collect()

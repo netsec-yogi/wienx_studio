@@ -18,6 +18,8 @@ import type {
   Layers,
   NewCalculation,
   Operation,
+  PhononResult,
+  PhonopyAvailability,
   PostProcessing,
   Project,
   ProjectCreate,
@@ -267,6 +269,8 @@ export const api = {
   deleteJob: (jobId: string) => request<{ deleted: boolean }>("DELETE", `/jobs/${id(jobId)}`, undefined, "Delete the calculation"),
   jobLog: (jobId: string) => request<{ text: string }>("GET", `/jobs/${id(jobId)}/log`, undefined, "Read the output of the calculation"),
   jobDos: (jobId: string) => request<DensityOfStates>("GET", `/jobs/${id(jobId)}/dos`, undefined, "Read the densities of states"),
+  jobPhonons: (jobId: string) => request<PhononResult>("GET", `/jobs/${id(jobId)}/phonons`, undefined, "Read the phonons"),
+  phonopy: () => request<PhonopyAvailability>("GET", "/system/phonopy", undefined, "Look for Phonopy"),
   jobBands: (jobId: string) => request<BandStructure>("GET", `/jobs/${id(jobId)}/bands`, undefined, "Read the band structure"),
   jobFiles: (jobId: string) => request<JobFile[]>("GET", `/jobs/${id(jobId)}/files`, undefined, "List the files of the calculation"),
   jobFile: (jobId: string, name: string) =>

@@ -10,6 +10,7 @@ mod dos;
 mod estimate;
 mod hubbard;
 mod init;
+mod phonons;
 mod positions;
 mod programs;
 mod volume;
@@ -295,6 +296,9 @@ const USAGE: &str = "usage:
                                     writes CASE.vorbup and CASE.scforbup (or dn) with the energy :EORB
                                     not available: nmod 2 and 3 (orbital polarization, external field),
                                     -ud (the part between the spins, for spin-orbit coupling)
+  wienx phonopy                     whether Phonopy is found on this machine and which: one line of JSON
+                                    (the Python named by WIENX_PHONOPY_PYTHON, that of the command
+                                    phonopy, python3, ~/.local/phonopy-venv/bin/python, in this order)
   wienx afminput CASE [-find | -shift X,Y,Z | -op \"R R R T; R R R T; R R R T\"]
                                     the rules CASE.inclmcopy_st for an antiferromagnet (afminput): the atoms
                                     that change places between the spins and the lattice harmonics that
@@ -389,6 +393,7 @@ const USAGE: &str = "usage:
                   [-positions bfgs|lbfgs|cg [-fmax MRY] [-steps N] [-maxstep BOHR] [-fix A1,A2,...]
                    [-fixz Z1,Z2]]
                   [-hubbard ATOM:L:U:J;... [-dc fll|amf|hmf]]
+                  [-phonons N1,N2,N3 [-displacement ANGSTROM] [-qmesh M1,M2,M3] [-tmax KELVIN]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
   wienx calculate CASE [-events FILE] -post [-hubbard ...] [-bands OPTIONS...] [-dos OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
@@ -453,6 +458,24 @@ const USAGE: &str = "usage:
                                     (U and J in Ry) after the initialisation; the cycle runs as wienx scf
                                     -orb, bands and dos with the orbital potential. Needs -init -sp; not
                                     with -positions, -fc, -afm or -fsm. No value of U is assumed
+                                    -phonons: phonons by finite displacements with Phonopy (not part of
+                                    WienX, see wienx phonopy): a supercell of N1 x N2 x N3 cells of
+                                    CASE.struct (the cell its positions refer to; for lattice R the
+                                    three numbers must be equal), in which Phonopy
+                                    names the displacements (-displacement: their length, default 0.01
+                                    Angstrom); every displaced cell is initialised with the options of
+                                    -init (its k-mesh thinned by the number of cells) and converged
+                                    with those of -scf and forces (default -ec 0.00001 -fc 0.1); from
+                                    the forces Phonopy makes dispersion along the usual path, density
+                                    of states and thermal properties (-qmesh, default 16,16,16; -tmax,
+                                    default 1000 K) and the modes at the zone centre with their
+                                    representations. Writes CASE.phonons.json, FORCE_SETS,
+                                    phonopy_disp.yaml, phonopy_params.yaml, CASE_unit.struct and
+                                    CASE_displacement_NNN.struct/.scf; -continue skips displacements
+                                    that had finished. Infrared and Raman activity are those allowed by
+                                    symmetry: no intensities, no Born charges, no LO-TO splitting.
+                                    Not with -volumes, -positions, -hubbard, -afm, -fsm, -moments,
+                                    -bands, -dos or -post
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
                                     initialisation: the Fourier mesh of lapw0, the matrix size and the
                                     eigenvectors of lapw1 (an estimate; see validation/validate_memory.py).
@@ -552,6 +575,17 @@ pub fn run(args: &[String]) -> ExitCode {
         ["testconv", case, ref options @ ..] => programs::testconv(case, options),
         ["calculate", case, ref options @ ..] => calculate::calculate(case, options),
         ["estimate", case, ref options @ ..] => estimate::estimate(case, options),
+        ["phonopy"] => {
+            // one line of JSON, for the application
+            match phonons::find() {
+                Ok(found) => println!(
+                    "{}",
+                    serde_json::json!({ "available": true, "version": found.version, "python": found.python })
+                ),
+                Err(message) => println!("{}", serde_json::json!({ "available": false, "message": message })),
+            }
+            Ok(true)
+        }
         _ => Err(Error::Invalid(format!("unknown command\n{USAGE}"))),
     };
     match done {
