@@ -42,6 +42,7 @@ fn valence_density_of_silicon_agrees_with_the_original() {
         nohns: false,
         above: None,
         at_once: wienx_electronic_structure::lapw::run::AtOnce::ONE,
+        vorb: None,
     };
     let bands = run(&request, false).expect("lapw1");
     let input = input::read(&reference("reference/si/si.in2"), 1).expect("in2");
@@ -56,6 +57,7 @@ fn valence_density_of_silicon_agrees_with_the_original() {
         threads: 1,
         forces: None,
         spin_orbit: None,
+        density_matrix: None,
     };
     let out = valence::total(&structure, &input, &files).expect("lapw2");
 
@@ -143,6 +145,7 @@ fn other_modes_are_refused() {
         threads: 1,
         forces: None,
         spin_orbit: None,
+        density_matrix: None,
     };
     let error = valence::total(&structure, &input, &files).expect_err("refused");
     assert!(error.to_string().contains("QTL"), "{error}");

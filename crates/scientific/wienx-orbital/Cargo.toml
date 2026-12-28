@@ -1,0 +1,13 @@
+[package]
+name = "wienx-orbital"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Orbital potentials: the LDA+U potential from the density matrices of a shell (orb of WIEN2k)"
+
+[lints]
+workspace = true
+
+[dependencies]
+wienx-core.workspace = true
+num-complex.workspace = true

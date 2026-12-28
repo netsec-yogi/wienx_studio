@@ -136,6 +136,10 @@ pub struct Request {
     /// given.
     #[serde(default)]
     pub position_options: Option<Vec<String>>,
+    /// With it the calculation has an orbital potential (Hubbard U): the options `-hubbard …` and `-dc …` of
+    /// `wienx calculate`.
+    #[serde(default)]
+    pub hubbard_options: Option<Vec<String>>,
 }
 
 /// What a calculation that has converged is asked to do afterwards.
@@ -213,6 +217,10 @@ pub struct Job {
     /// (`wienx calculate -positions …`).
     #[serde(default)]
     pub position_options: Option<Vec<String>>,
+    /// The options of the orbital potential, if the calculation has one (`wienx calculate -hubbard …`); what
+    /// follows a converged calculation gets them too.
+    #[serde(default)]
+    pub hubbard_options: Option<Vec<String>>,
     /// While the job is queued or running only for what follows a converged calculation: what was asked for.
     #[serde(default)]
     pub post: Option<Post>,
@@ -748,7 +756,7 @@ impl Inner {
                 );
         };
         if let Some(post) = &job.post {
-            command.arg("-post");
+            command.arg("-post").args(job.hubbard_options.iter().flatten());
             after(&mut command, &post.bands_options, &post.dos_options);
         } else {
             whole(&mut command, job);
@@ -920,6 +928,7 @@ fn whole(command: &mut Command, job: &Job) {
         )
         .args(job.volume_options.iter().flatten())
         .args(job.position_options.iter().flatten())
+        .args(job.hubbard_options.iter().flatten())
         .arg("-init")
         .args(&job.init_options)
         .arg("-scf")
@@ -1179,6 +1188,7 @@ impl Manager {
             dos_options: request.dos_options.clone(),
             volume_options: request.volume_options.clone(),
             position_options: request.position_options.clone(),
+            hubbard_options: request.hubbard_options.clone(),
             post: None,
             post_runs: 0,
             pid: None,

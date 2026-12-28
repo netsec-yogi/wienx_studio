@@ -9,7 +9,7 @@
 
 use super::blas::{add_columns, add_products, axpy, dotk, nrm2, nrm2k, scal};
 use super::dense::{eigenvalues, singular_values, svd, Matrix};
-use super::first::{header, residual_lines, Setting, LOWEST_GREED, REGULARIZATION};
+use super::first::{header, matrix_line, residual_lines, version, Setting, LOWEST_GREED, REGULARIZATION};
 use super::pack::Layout;
 use super::potential::Potentials;
 use super::state::{read_step, write_step, Histories, Main, Scalars};
@@ -277,8 +277,8 @@ fn logical(v: bool) -> &'static str {
     }
 }
 
-fn trust_line(w: &mut String, length: f64, sphere: f64, total: f64, plane: f64) {
-    let _ = writeln!(
+fn trust_line(w: &mut String, length: f64, sphere: f64, total: f64, plane: f64, matrices: Option<f64>) {
+    let _ = write!(
         w,
         ":TRUST:  Step{} Charge{} (e) CTO{} (e) PW{} (e)",
         scientific(length, 9, 1),
@@ -286,6 +286,10 @@ fn trust_line(w: &mut String, length: f64, sphere: f64, total: f64, plane: f64) 
         scientific(total, 9, 1),
         scientific(plane, 9, 1)
     );
+    if let Some(matrices) = matrices {
+        let _ = write!(w, " DM{}", scientific(matrices, 9, 1));
+    }
+    w.push('\n');
 }
 
 /// The first line of `case.in1` as `UnPackValues9` rewrites it.
@@ -335,7 +339,7 @@ pub fn step(
         ));
     }
     let stored = &past.main.scalars;
-    if &stored.version != b"MUL9" {
+    if stored.version != version(layout) {
         return Err(invalid(
             "case.broyd1 was written for another kind of calculation; remove the case.broyd* files",
         ));
@@ -361,8 +365,10 @@ pub fn step(
     let mut trust_factor;
     let reduction_before = stored.predicted;
     let [_, was_rejected, mut back, compensated] = stored.flags;
-    let [mut sphere, mut total, mut plane, mut total_mean, matrices, mut plane_mean, mut sphere_mean, scale1, scale2] =
+    let [mut sphere, mut total, mut plane, mut total_mean, mut matrices, mut plane_mean, mut sphere_mean, scale1, scale2] =
         stored.bounds;
+    // the bound on the change of the density matrices, shown and followed only if there are any
+    let with_matrices = layout.matrices > 0;
     let [mut greed_predicted, mut beta_predicted, mut length_predicted, atoms_predicted, mut total_predicted, mut sphere_predicted, mut plane_predicted] =
         stored.predictions;
     let mut lowest_greed = LOWEST_GREED;
@@ -381,6 +387,7 @@ pub fn step(
     if let Some(message) = message {
         let _ = writeln!(w, "{message}");
     }
+    w.push_str(&matrix_line(layout, &p, &f));
     let mut raw = nrm2k(&f);
     if stored.iteration > 1 && !setting.restart {
         if let Some(factor) = potentials.control(POTENTIAL, &mut w) {
@@ -602,9 +609,19 @@ pub fn step(
         }
         length_predicted = step_limit;
         total *= change_factor;
+        if with_matrices {
+            matrices *= change_factor;
+        }
         plane *= change_factor;
         sphere *= change_factor;
-        trust_line(&mut w, step_limit, sphere, total, plane);
+        trust_line(
+            &mut w,
+            step_limit,
+            sphere,
+            total,
+            plane,
+            with_matrices.then_some(matrices),
+        );
         limits[now] = step_limit.min(limits[before]);
         limits[before] = limits[now];
         magnitudes[before] = limits[before] * full;
@@ -688,6 +705,27 @@ pub fn step(
         let (yy, ss, sy) = products(&y, &s);
         let weighted = Matrix::from_fn(count, |i, j| yy[(i, j)] + sy[(i, j)] * lambda);
         regularization = REGULARIZATION * singular_values(&weighted).into_iter().fold(f64::NEG_INFINITY, f64::max);
+        if with_matrices {
+            // how much of every memory is density and how much density matrix
+            w.push_str("\nDecomposed Diagonal  YY                            SS\n");
+            w.push_str("MEM:        DENS       ORB              ALL        DENS        ORB\n");
+            let part = layout.length..layout.length + layout.matrices;
+            for j in 0..count {
+                let of_s = nrm2(&s[j][part.clone()]).powi(2);
+                let of_y = nrm2(&y[j][part.clone()]).powi(2);
+                let (all_y, all_s) = (yy[(j, j)], ss[(j, j)]);
+                let _ = writeln!(
+                    w,
+                    "{:3}  {}{}   {}{}{}",
+                    j + 1,
+                    fixed_or_stars(all_y - of_y, 12, 6),
+                    fixed_or_stars(of_y, 12, 6),
+                    fixed_or_stars(all_s, 12, 6),
+                    fixed_or_stars((all_s - of_s) / all_s, 12, 6),
+                    fixed_or_stars(of_s / all_s, 12, 6)
+                );
+            }
+        }
         let memory = Memory {
             y,
             s,
@@ -933,10 +971,22 @@ pub fn step(
         follow(&mut total, &mut total_mean, &mut total_predicted, 1e-5, stiffer)?;
         follow(&mut plane, &mut plane_mean, &mut plane_predicted, 1e-5, stiffer)?;
         follow(&mut sphere, &mut sphere_mean, &mut sphere_predicted, 1e-5, stiffer)?;
+        if with_matrices {
+            // the bound starts from the mean that was stored; the mean it leads to is not kept
+            let (mut mean, mut predicted) = (matrices, c.matrices);
+            follow(&mut matrices, &mut mean, &mut predicted, 1e-5, stiffer)?;
+        }
         if let Some(given) = setting.step_limit {
             step_limit = given;
         }
-        trust_line(&mut w, step_limit, sphere, total, plane);
+        trust_line(
+            &mut w,
+            step_limit,
+            sphere,
+            total,
+            plane,
+            with_matrices.then_some(matrices),
+        );
         limits[now] = step_limit;
         magnitudes[now] = step_limit * full_now;
 
@@ -1076,7 +1126,17 @@ pub fn step(
         };
         means.after_step(layout, &step, &p);
         (total_mean, plane_mean, sphere_mean) = (means.total_mean, means.plane_mean, means.sphere_mean);
-        trust_line(&mut w, step_limit, sphere, total, plane);
+        if with_matrices && matrices < -1e-3 {
+            matrices = plane;
+        }
+        trust_line(
+            &mut w,
+            step_limit,
+            sphere,
+            total,
+            plane,
+            with_matrices.then_some(matrices),
+        );
         info[0] = greed;
     }
     let new = step;
@@ -1151,7 +1211,7 @@ pub fn step(
         greed,
         iteration: iteration as i32,
         waves: waves as i32,
-        version: *b"MUL9",
+        version: version(layout),
         beta,
         trust_factor,
         predicted: reduction,

@@ -335,6 +335,33 @@ mRy/bohr; per inequivalent atom in its local coordinates until the mixer turns t
   2.1798723611e-18 J, bohr = 0.529177210903e-10 m). WienX uses the latter; its B0 is larger by the factor
   1.00047.
 
+## Orbital potential, LDA+U (`orb`, `lapw1 -orb`, `lapw2 -orb`, `mixer -orb`, `runsp_lapw -orb`)
+
+- **Interaction** (`Vcalc.f`, `t3j.f`): `Vee(m,m2,m1,m3) = Σ_k a_k(m,m1,m2,m3) F_k`, k = 0, 2, .., 2l, with
+  `a_k = 4π/(2k+1) Σ_q <lm|Y_kq|lm1><lm2|Y_kq*|lm3>` from 3j symbols. Slater integrals from U and J:
+  `F0 = U`; d: `F4/F2 = 0.625`, `J = (F2+F4)/14`; f: `F4/F2 = 451/675`, `F6/F2 = 1001/2025` (single-precision
+  quotients), `J = (286 F2 + 195 F4 + 250 F6)/6435`. No ratios for other l.
+- **Potential and energy of one spin** (`vldau.f`), with the density matrices `n^σ` of the shell (complex,
+  `n(m,m') = Σ conj(A_m) A_m'`): `V^σ(m,m') = Σ [Vee(m,m2,m',m3) (n^σ + n^-σ)(m2,m3) − Vee(m,m2,m3,m') n^σ(m2,m3)]`
+  minus the double counting. Fully localized limit (`nsic` 1): `V_dc = U (N − 1/2) − J (N^σ − 1/2)`.
+  Around the mean field (`nsic` 0): the density matrices are replaced by their deviation from the mean
+  occupation `N^σ/(2l+1)` before the sums, no further term. Mean field Hubbard (`nsic` 2): the same with the mean
+  occupation of both spins together, `(N^up + N^dn)/(2(2l+1))`.
+  `:EORB` of a spin is `E_ldau − E_dc/2 − Tr(n^σ V^σ)` (each spin carries half of the double counting): the
+  mixer adds both to the total energy with factor 1 (the sum of eigenvalues already holds `Tr(n V)`).
+- **Hamiltonian** (`horb.F`): `<φ_i|V|φ_j> = Σ_mm' conj(a_i,lm) V(m,m') a_j,lm'` with the coefficients of u,
+  u̇ and local orbitals and their radial overlaps; the real version keeps the real part.
+- **Density matrix** (`lapw2`, `p3splt`/`d5splt`/`f7splt`, `symmetrization.f`): accumulated with the weights of
+  the states for the first atom of each set, then averaged over the operations that leave that atom in
+  place (Wigner D matrices from the Euler angles of the rotation in Cartesian axes; local rotation matrix
+  before and after) and over time inversion.
+- **Mixing**: the density matrices of both spins are appended to the vector of the multisecant method with
+  the weight `sqrt(multiplicity)·sqrt(4π)`; with `PRATT` they are mixed with the factor of the density. A
+  change of their set (the first iteration with them) forces `PRATT` with at most 0.05 and a new history.
+- **Iteration** (`runsp_lapw -orb`): `lapw0`; density matrices kept as `_old`; `orb -up`, `orb -dn` (left out
+  while there is no density matrix); `lapw1 -orb`; `lapw2 -orb`; `lcore`; `mixer -orb`. The potential itself
+  is never mixed.
+
 ## Total energy
 
 Assembled in `SRC_mixer/scfana.f` from labels in `case.scf`: the `:SUM` eigenvalue sum, the `:DEN` density integral, core eigenvalues times occupations, and optional orbital, van der Waals and dispersion terms. Hybrids and meta-GGAs add further terms.
@@ -365,6 +392,14 @@ Found by reading, confirmed present in the text, effects not measured. **Ask the
 
 | Location | Observation | Affects |
 |---|---|---|
+| `SRC_lapw1/horb.F:503-526` (and 459-478) | The term between two local orbitals of the second kind is added once with weight 1 and once more times their radial overlap: weight `1 + <u_lo\|u_lo'>`, 2 for the same orbital | LDA+U on a shell that has an LO (not APW+lo). WienX follows it |
+| `SRC_lapw2/d5splt.f:383`, `f7splt.f:61`, `p3splt.f:72` | The LO-LO term of the density matrix has no radial overlap; right only for one LO per l | Density matrices with two LOs on the shell; `lapwdm` uses the overlaps. WienX follows `lapw2` |
+| `SRC_orb/Vcalc.f` | For l = 1 the Slater integral F2 is never set and is read all the same | U on a p shell depends on what the memory holds. WienX refuses p shells |
+| `SRC_lapw2/symmetrization.f:51` against 88, 125 | The density matrix of l = 1 is averaged only over operations without translation, those of l = 2, 3 over all | p shells in non-symmorphic site groups |
+| `SRC_mixer/PackValues9.f` (`WtMult(jatom)`) | The weight of a density matrix in the multisecant vector is taken with the running number of the atom with U, not with its number in the struct file | Only the conditioning of MSR1 when the atoms with U are not the first ones. WienX follows it |
+| `SRC_mixer/PackValues9.f:170` | With the option `DMSYMM` the matrix is symmetrized with 0.6 where `write_denmat.f:32` has 0.5 | Only with `DMSYMM` (not available in WienX) |
+| `SRC_mixer`, record 3 of `case.broyd1` | Two averages (plane waves, density matrices) are read back in the other order than they are written | The trust radius of the density matrices after a restart. WienX follows it |
+| `SRC/runsp_lapw`, first iteration with `-orb` | `orb` is left out while `case.dmatup` is missing, but a `case.vorbup` left by an earlier run is still used by `lapw1 -orb` | A calculation started again in a directory with old files. WienX removes the stale potential |
 | `SRC_lapw0/xcpot1.f:618,658-667` | `d2tau_dr2_*` is computed but `d2tau_d2r_*` is passed on | Functionals using second derivatives of the kinetic energy density |
 | `SRC_lapw0/xcpot3.F:627` | Spin-down average uses spin-up `tauup` | Local mBJ, spin-polarized |
 | `SRC_lapw0/xcpot3.F:1043` | Spin-2 term subtracts the spin-1 potential | Stress, spin-polarized |
@@ -447,4 +482,4 @@ Limits measured while testing:
 
 ## Not yet studied
 
-Individual functional files, stress terms, `lapwdm`, `orb`, `hf`, `nlvdw`, `nmr`, and all property programs.
+Individual functional files, stress terms, `lapwdm`, `orb` with `nmod` 2 and 3, `hf`, `nlvdw`, `nmr`, and all property programs.

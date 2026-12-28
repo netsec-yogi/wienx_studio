@@ -829,6 +829,51 @@ try {
     await page.getByRole("button", { name: "case_start.struct", exact: true }).waitFor();
   });
 
+  await step("Hubbard U: nickel with an orbital potential on its d shell runs in the real engine as runsp_lapw -orb of WIEN2k", async () => {
+    await api("POST", "/projects", { name: "Nickel U" });
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Nickel U" });
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/golden/hubbard_ni/ni.struct"));
+    await dialog.getByText(/ni\.struct \(/).waitFor();
+    await dialog.getByLabel("Name").fill("nickel u");
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("200");
+    // without spin polarization the dialog refuses, and no value of U is filled in
+    await dialog.getByLabel("Hubbard U (LDA+U)").selectOption({ label: "Yes: orbital potential on the shells named below" });
+    assert.equal(await dialog.getByLabel("U 1 (eV)").inputValue(), "");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await dialog.getByText("Hubbard U needs a spin-polarized calculation: choose it under Magnetism.").waitFor();
+    await dialog.getByLabel("Magnetism").selectOption({ label: "Spin-polarized (collinear)" });
+    await dialog.getByText("Shell 1: name the element (such as Ni) or the number of the atom.").waitFor();
+    // U = 0.50 Ry and J = 0.07 Ry, the values of the golden files, in eV
+    await dialog.getByLabel("Atom 1").fill("Ni");
+    await dialog.getByLabel("U 1 (eV)").fill("6.802846561497");
+    await dialog.getByLabel("J 1 (eV)").fill("0.95239851860958");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "nickel u" }).waitFor();
+    await page.getByText(/Converged after \d+ iterations/).waitFor({ timeout: 300000 });
+    const job = (await api("GET", "/jobs")).body.find((j) => j.job.name === "nickel u");
+    assert.deepEqual(job.job.hubbard_options, ["-hubbard", "Ni:d:6.802846561497:0.95239851860958", "-dc", "fll"]);
+    await page.getByText("Ni d: U = 6.802846561497 eV, J = 0.95239851860958 eV (double counting: fully localized limit)").waitFor();
+    // the first four iterations are those of the original from the same start (validation/compare_orb.py)
+    const detail = (await api("GET", `/jobs/${job.job.id}`)).body;
+    const golden = readFileSync(join(here, "../../validation/golden/hubbard_ni/runsp_lapw_orb.txt"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith(":ENE"))
+      .map((line) => line.split("=")[1].trim());
+    assert.equal(golden.length, 4);
+    assert.deepEqual(detail.iteration_records.slice(0, 4).map((record) => record.energy), golden);
+    assert.equal(detail.end.result, "converged");
+    // what the engine wrote for the orbital potential, U and J in Ry
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "case.inorb", exact: true }).click();
+    await page.getByLabel("Content of case.inorb").getByText(/0\.500000 0\.070000\s+U J \(Ry\)/).waitFor();
+    await page.getByRole("button", { name: "case.vorbup", exact: true }).waitFor();
+    await page.getByRole("button", { name: "case.dmatup", exact: true }).waitFor();
+  });
+
   assert.deepEqual(errors, [], "uncaught errors in the page");
   console.log(`\n${steps.length} steps passed`);
 } catch (e) {

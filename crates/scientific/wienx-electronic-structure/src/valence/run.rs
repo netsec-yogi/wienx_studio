@@ -7,7 +7,7 @@ use super::input::Input;
 use super::interstitial::{self, Stars};
 use super::lattice::Geometry;
 use super::output::{self, Linearization};
-use super::{bands, density, tetrahedron};
+use super::{bands, density, density_matrix, tetrahedron};
 use crate::lapw;
 use wienx_core::radial_file::{read_nonspherical, read_spherical};
 use wienx_core::{Error, Result};
@@ -44,6 +44,9 @@ pub struct Files<'a> {
     /// (`case.energyso` and so on) and `energy_other` the file of `lapwso` that stands for an empty second spin
     /// (`case.energydum`), so that a state holds one electron.
     pub spin_orbit: Option<SpinOrbit<'a>>,
+    /// For `lapw2 -orb` of a spin-polarized calculation: `case.indm` (or `case.indmc`), which names the shells
+    /// whose density matrix is written.
+    pub density_matrix: Option<&'a str>,
 }
 
 /// What `lapw2` writes.
@@ -69,6 +72,8 @@ pub struct Output {
     pub derivative_share: f64,
     /// In mode `FOR`: the force of the valence states.
     pub forces: Option<super::force::Forces>,
+    /// With [`Files::density_matrix`]: `case.dmatup` or `case.dmatdn`.
+    pub density_matrix: Option<String>,
 }
 
 /// The charges of every state in the spheres, split by angular momentum (mode `QTL` of the original): the
@@ -129,6 +134,7 @@ pub fn partial_charges(
         true,
         files.spin_orbit.as_ref(),
         None,
+        None,
     )?;
     // the smallest and the largest matrix of the k-points, of both spins as the Fermi part reads both
     let sizes = |text: &str| -> Vec<usize> {
@@ -179,6 +185,11 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
             "case.in2: forces (mode FOR) are not available with spin-orbit coupling".into(),
         ));
     }
+    if force && files.density_matrix.is_some() {
+        return Err(Error::Invalid(
+            "case.in2: forces (mode FOR) are not available with an orbital potential (lapw2 -orb)".into(),
+        ));
+    }
     if !input.selection.trim().is_empty() {
         return Err(Error::Invalid(format!(
             "case.in2: the selection {} is not available",
@@ -199,6 +210,16 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
     let basis = Basis::new(&lapw::input::read(files.in1, atoms)?)?;
     let (_, vsp) = read_spherical(files.vsp, &points)?;
     let geometry = Geometry::new(structure, &system)?;
+    let shells = match files.density_matrix {
+        Some(_) if files.spin_orbit.is_some() => {
+            return Err(Error::Invalid(
+                "the density matrix of lapw2 -orb is not available with spin-orbit coupling (the original uses lapwdm there)"
+                    .into(),
+            ))
+        }
+        Some(indm) => Some(density_matrix::shells(indm, atoms)?),
+        None => None,
+    };
     // the force of the valence states needs both files, as the original has it
     let (terms, potential) = match files
         .forces
@@ -225,7 +246,23 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         false,
         files.spin_orbit.as_ref(),
         terms.as_deref(),
+        shells.as_deref(),
     )?;
+    // the density matrices: symmetrized, for case.scf2 and for the file of their own
+    let mut matrix_lines = vec![String::new(); atoms];
+    let mut matrix_file = None;
+    if let Some(all) = &spheres.density_matrices {
+        let rotations = density_matrix::Rotations::new(structure, &geometry);
+        let mut text = String::new();
+        for (jatom, of_atom) in all.iter().enumerate() {
+            for (l, raw) in of_atom {
+                let m = rotations.symmetrized(*l, raw, &system.atoms[jatom].rotation, &geometry.fixing[jatom]);
+                matrix_lines[jatom].push_str(&density_matrix::record(*l, &m));
+                text.push_str(&density_matrix::file(jatom + 1, *l, &m));
+            }
+        }
+        matrix_file = Some(text);
+    }
 
     let mut scf = occupation.scf.clone();
     if basis.truncated {
@@ -246,6 +283,7 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
             &structure.sites[jatom],
             &system.atoms[jatom],
             c,
+            &matrix_lines[jatom],
         ));
         if c.derivative_share.0 > share.0 {
             share = (
@@ -347,5 +385,6 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         derivative_share: share.0,
         occupation,
         forces,
+        density_matrix: matrix_file,
     })
 }

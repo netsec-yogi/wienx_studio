@@ -30,7 +30,7 @@ const UTOP: f64 = 0.999_999_9;
 pub struct Matrices<T> {
     /// Number of basis functions.
     pub size: usize,
-    hs: Vec<T>,
+    pub(super) hs: Vec<T>,
     overlap_diagonal: Vec<T>,
 }
 
@@ -70,7 +70,7 @@ impl<T: Element> Matrices<T> {
 }
 
 /// Index of the first atom of every set in the list of all atoms.
-fn first_atoms(geometry: &Geometry) -> Vec<usize> {
+pub(super) fn first_atoms(geometry: &Geometry) -> Vec<usize> {
     let mut first = Vec::with_capacity(geometry.multiplicity.len());
     let mut n = 0;
     for &m in &geometry.multiplicity {
@@ -85,7 +85,7 @@ type Coefficients = (Vec<Vec<f64>>, Vec<Vec<f64>>);
 
 /// Matching coefficients of the plane waves to the radial functions of one atom up to `ltop`, as `make_albl`
 /// forms them: `[plane wave][l]` for `u` (`AL`) and for its energy derivative (`BL`).
-fn matching(atom: &AtomBasis, r: f64, ltop: usize, lengths: &[f64]) -> Result<Coefficients> {
+pub(super) fn matching(atom: &AtomBasis, r: f64, ltop: usize, lengths: &[f64]) -> Result<Coefficients> {
     let ltop2 = ltop.max(2);
     let mut fj = vec![0.0; ltop2 + 2];
     let mut dfj = vec![0.0; ltop2 + 2];

@@ -55,6 +55,7 @@ fn first() -> First {
         restart_mark: false,
         step_limit: None,
         down: None,
+        matrices: None,
         inc_of_spins: None,
     })
     .expect("first step");
@@ -108,6 +109,7 @@ fn second_step_with_one_memory_as_the_original() {
         restart_mark: false,
         step_limit: None,
         down: None,
+        matrices: None,
         inc_of_spins: None,
     };
     let out = run(&files).expect("second step");

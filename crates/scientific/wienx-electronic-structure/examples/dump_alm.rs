@@ -81,6 +81,7 @@ fn main() {
                 false,
                 None,
                 None,
+                None,
             )?),
             _ => None,
         };
@@ -181,6 +182,7 @@ fn main() {
                     &structure.sites[jatom],
                     &system.atoms[jatom],
                     c,
+                    "",
                 ));
             }
             let (text, state) = output::summary(spheres.electrons, spheres.eigenvalue_sum, share);

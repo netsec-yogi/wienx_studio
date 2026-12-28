@@ -4801,6 +4801,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wienx-orbital"
+version = "0.1.0"
+dependencies = [
+ "num-complex",
+ "wienx-core",
+]
+
+[[package]]
 name = "wienx-potential"
 version = "0.1.0"
 dependencies = [
@@ -4899,6 +4907,7 @@ dependencies = [
  "wienx-geometry",
  "wienx-init",
  "wienx-mixing",
+ "wienx-orbital",
  "wienx-potential",
  "wienx-scf",
  "wienx-sgroup",

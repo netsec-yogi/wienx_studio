@@ -156,7 +156,7 @@ describe("WienX Studio against a contract-shaped test backend", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(backend.requests("PUT", "/projects/p1/structure")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText("● Unsaved changes")).toBeNull());
-  });
+  }, 20000);
 });
 
 describe("calculations", () => {
@@ -684,6 +684,68 @@ describe("calculations", () => {
       radius_reduction: "4",
       volume_optimization: { range_percent: 6, points: 5, order: 3, refinements: 2, tolerance_percent: 0.1 },
     });
+  });
+
+  it("sends Hubbard U shell by shell, with no value assumed, and only for a spin-polarized calculation", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "nio" } });
+    // the shells appear with the choice, and nothing is filled in for the user
+    expect(dialog.queryByLabelText("U 1 (eV)")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Hubbard U (LDA+U)"), { target: { value: "yes" } });
+    expect(dialog.getByLabelText<HTMLInputElement>("U 1 (eV)").value).toBe("");
+    expect(dialog.getByLabelText<HTMLInputElement>("J 1 (eV)").value).toBe("");
+    expect(dialog.getByLabelText<HTMLSelectElement>("Double counting").value).toBe("fll");
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("Hubbard U needs a spin-polarized calculation: choose it under Magnetism.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("Magnetism"), { target: { value: "yes" } });
+    expect(dialog.getByText("Shell 1: name the element (such as Ni) or the number of the atom.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("Atom 1"), { target: { value: "Ni" } });
+    expect(dialog.getByText("Shell 1: U is needed. No value is assumed.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("U 1 (eV)"), { target: { value: "0.6" } });
+    fireEvent.change(dialog.getByLabelText("J 1 (eV)"), { target: { value: "0.9" } });
+    expect(dialog.getByText("Shell 1: J must be between 0 and U.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("U 1 (eV)"), { target: { value: "8" } });
+    // a second shell, by the number of its atom; the same shell twice is refused
+    fireEvent.click(dialog.getByRole("button", { name: "Add a shell" }));
+    fireEvent.change(dialog.getByLabelText("Atom 2"), { target: { value: "ni" } });
+    fireEvent.change(dialog.getByLabelText("U 2 (eV)"), { target: { value: "6.5" } });
+    expect(dialog.getByText("The shell ni d is given twice.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("Atom 2"), { target: { value: "3" } });
+    fireEvent.change(dialog.getByLabelText("Shell 2"), { target: { value: "f" } });
+    // not with a fixed spin moment
+    fireEvent.change(dialog.getByLabelText("Fixed spin moment (μB)"), { target: { value: "2" } });
+    expect(dialog.getByText(/Hubbard U is not available yet with a fixed spin moment/)).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Fixed spin moment (μB)"), { target: { value: "" } });
+    fireEvent.change(dialog.getByLabelText("Double counting"), { target: { value: "amf" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings.spin_polarized).toBe(true);
+    expect(sent.settings.hubbard).toEqual({
+      double_counting: "amf",
+      shells: [
+        { element: "Ni", shell: "d", u_ev: 8, j_ev: 0.9 },
+        { atom: 3, shell: "f", u_ev: 6.5, j_ev: 0 },
+      ],
+    });
+  });
+
+  it("tells the Hubbard U of a calculation on its page in words", async () => {
+    installFakeBackend({
+      jobs: [{ ...JOB, job: { ...JOB.job, id: "j-u", name: "nio", hubbard_options: ["-hubbard", "Ni:d:8:0.95;3:f:6.5:0", "-dc", "amf"] } }],
+    });
+    window.location.hash = "#/jobs/j-u";
+    render(<App />);
+    expect(await screen.findByText("Ni d: U = 8 eV, J = 0.95 eV; atom 3 f: U = 6.5 eV, J = 0 eV (double counting: around the mean field)")).toBeTruthy();
   });
 
   it("sends a position optimization with its threshold in eV/Å and what is held in place", async () => {

@@ -8,6 +8,7 @@ mod bands;
 mod calculate;
 mod dos;
 mod estimate;
+mod hubbard;
 mod init;
 mod positions;
 mod programs;
@@ -85,7 +86,7 @@ const USAGE: &str = "usage:
                                     not available: other functionals, EECE/HYBR, electric and magnetic
                                     fields, stress, CASE.output0
   wienx coulomb CASE                only the Coulomb potential of lapw0: writes CASE.vcoul
-  wienx lapw1 CASE [-c] [-nohns] [-up|-dn] [-band] [-de E]
+  wienx lapw1 CASE [-c] [-nohns] [-up|-dn] [-band] [-de E] [-orb]
                                     eigenvalues and eigenvectors of every k-point; -c for structures without
                                     inversion symmetry; -up or -dn for one spin of a spin-polarized
                                     calculation: reads CASE.vspup, CASE.vnsup and writes CASE.energyup,
@@ -95,6 +96,10 @@ const USAGE: &str = "usage:
                                     the free memory; the files do not depend on it
                                     -de E: eigenvalues up to E Ry above the Fermi energy, in place of the
                                     limit in the last line of CASE.in1 (as changed there for empty bands)
+                                    -orb (with -up or -dn): the orbital potential CASE.vorbup (or dn) of
+                                    wienx orb is added to the Hamiltonian, if the file is there and not
+                                    empty; the energy file then has the mark of the original (-99) in its
+                                    head. Not with a high-derivative local orbital on such a shell
                                     reads CASE.struct, CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vns, CASE.klist
                                     writes CASE.energy, CASE.vector, CASE.scf1, CASE.nsh, CASE.output1
                                     (without the lines on memory and timing)
@@ -154,12 +159,13 @@ const USAGE: &str = "usage:
                                     -corners: coordinates as in CASE.klist (fractions such as 1/3 or 0.25;
                                     for F, B and C lattices in the reciprocal vectors of the conventional
                                     cell); '|' where the path jumps
-  wienx bands CASE [-points N] [-lattice] [-corners '...'] [-klist] [-insp] [-emin E] [-emax E]
+  wienx bands CASE [-points N] [-lattice] [-corners '...'] [-klist] [-insp] [-emin E] [-emax E] [-orb]
                    [-atom N[,M...] [-part total|s|p|d|f|HEADING] [-size S]]
                                     the band structure of a converged calculation in one step: the path (as
                                     kpath; -klist keeps CASE.klist_band), CASE.insp with the Fermi energy of
                                     CASE.scf and the range -emin..-emax in eV around it (-14..8; -insp keeps
-                                    the file), lapw1 -band and spaghetti for each spin
+                                    the file), lapw1 -band and spaghetti for each spin; -orb: lapw1 with the
+                                    orbital potential of a calculation with Hubbard U (CASE.vorbup, dn)
                                     writes CASE.spaghetti_ene, CASE.bands.agr (spin-polarized:
                                     spaghettiup_ene, bandsup.agr and dn), CASE.output1_band and
                                     CASE.bands.json (distances, ticks and energies for a plot)
@@ -173,7 +179,7 @@ const USAGE: &str = "usage:
                                     PX or DZ2), -size: the factor of spaghetti for the size of a point (0.2)
                                     CASE.energy, CASE.vector and the other files of lapw1 for the k-mesh
                                     are set aside and brought back: the cycle can continue afterwards
-  wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int] [-numk N [-shift] [-de E]]
+  wienx dos CASE [-emin E] [-emax E] [-step E] [-smooth E] [-int] [-numk N [-shift] [-de E]] [-orb]
                                     the densities of states of a converged calculation in one step: for each
                                     spin lapw2 -qtl and tetra, with a CASE.int for the total and the total, s,
                                     p and d parts of every atom (only the totals of the atoms if there are
@@ -185,7 +191,8 @@ const USAGE: &str = "usage:
                                     uses the eigenvectors of the k-mesh of the cycle, or with -numk N a
                                     mesh of its own of N k-points in the whole zone (kgen, -shift: shifted;
                                     lapw1 on it): its files are CASE.klist_dos, CASE.kgen_dos, CASE.qtl_dos,
-                                    those of the mesh of the cycle stay as they are
+                                    those of the mesh of the cycle stay as they are; -orb: lapw1 on that
+                                    mesh with the orbital potential of a calculation with Hubbard U
                                     tetra ends a curve where the highest band that every k-point has begins;
                                     on a mesh of its own lapw1 therefore runs again with eigenvalues 1.5 Ry
                                     further up (at most three times) while the curves would end below -emax;
@@ -221,7 +228,7 @@ const USAGE: &str = "usage:
                                     without WFFIL in CASE.inso: eigenvalues only (computed with the whole
                                     matrix; the original leaves the plane waves out then, defect D-39)
                                     not available: relativistic local orbitals (p 1/2), -orb, -hf
-  wienx lapw2 CASE [-c] [-fermi] [-qtl] [-band] [-up|-dn] [-so]
+  wienx lapw2 CASE [-c] [-fermi] [-qtl] [-band] [-up|-dn] [-so] [-orb]
                                     Fermi energy and weights by the tetrahedron method (TETRA) or with a Fermi
                                     function (TEMP, TEMPS), and the valence density (TOT); -fermi or FERMI in
                                     CASE.in2: only the first part
@@ -229,6 +236,9 @@ const USAGE: &str = "usage:
                                     from CASE.energyup and CASE.energydn together, then CASE.vspup,
                                     CASE.vectorup -> CASE.scf2up, CASE.weightup, CASE.clmvalup (or dn)
                                     the inequivalent atoms side by side, one for each thread
+                                    -orb (with -up or -dn): also the density matrix of the shells named in
+                                    CASE.indm (CASE.indmc with -c), symmetrized as the original does it:
+                                    written to CASE.dmatup (or dn) and to CASE.scf2up; not with -so
                                     (OMP_NUM_THREADS, else the cores); the files do not depend on it
                                     reads CASE.struct, CASE.in2 (-c: CASE.in2c), CASE.energy, CASE.kgen, and for
                                     the density CASE.in1 (-c: CASE.in1c), CASE.vsp, CASE.vector
@@ -249,9 +259,13 @@ const USAGE: &str = "usage:
                                     coordinates of the atoms); reads also CASE.vns and CASE.nsh, the
                                     matrix elements that lapw1 leaves; not with -so
                                     not available: GAUSS, ROOT, ALL; EFG, CASE.output2, ISPLIT 15, 88 and 99
-  wienx mixer CASE                  the density for the next iteration and the total energy, by straight
+  wienx mixer CASE [-orb]           the density for the next iteration and the total energy, by straight
                                     mixing (PRATT in CASE.inm) or the multisecant scheme MSR1 with the
                                     settings of the template (factor 0.20)
+                                    -orb (spin-polarized): the density matrices CASE.dmatup and CASE.dmatdn
+                                    are mixed together with the density, from CASE.dmatup_old and
+                                    CASE.dmatdn_old, and written back; the energies :EORB of the orbital
+                                    potential are added to the total energy
                                     the forces on the atoms, if lapw0 printed its part (:FHF): lines :FOR
                                     (local coordinates), :FGL (those of the cell) and :FCHECK (their sum
                                     over the cell), mRy/bohr; total forces if lapw2 ran with FOR, else
@@ -272,8 +286,15 @@ const USAGE: &str = "usage:
                                     the second step on, the first line of CASE.in1 (CASE.in1c)
                                     not available: MSEC3 and the other schemes, the options of MSR1 in
                                     CASE.inm (spin flips among them), the files that steer single steps
-                                    (.pratt, .msec and so on), density matrices, orbital
-                                    potentials, moving atoms
+                                    (.pratt, .msec and so on), the options DMSYMM and PosDMAT for density
+                                    matrices, moving atoms
+  wienx orb CASE -up|-dn            the orbital potential of LDA+U for one spin (x orb): from CASE.inorb
+                                    (nmod 1: U and J in Ry for the shells named; double counting nsic 0
+                                    around the mean field, 1 fully localized limit, 2 mean field Hubbard)
+                                    and the density matrices CASE.dmatup and CASE.dmatdn of lapw2 -orb;
+                                    writes CASE.vorbup and CASE.scforbup (or dn) with the energy :EORB
+                                    not available: nmod 2 and 3 (orbital polarization, external field),
+                                    -ud (the part between the spins, for spin-orbit coupling)
   wienx afminput CASE [-find | -shift X,Y,Z | -op \"R R R T; R R R T; R R R T\"]
                                     the rules CASE.inclmcopy_st for an antiferromagnet (afminput): the atoms
                                     that change places between the spins and the lattice harmonics that
@@ -327,7 +348,7 @@ const USAGE: &str = "usage:
                                     touching spheres, or with X = Si:2.0,O:1.6 the radii named
                                     not available: sgroup (it changes no file in batch mode), -nodstart,
                                     the day file
-  wienx scf CASE [-ec RY] [-cc E] [-fc MRY] [-i N] [-NI] [-sp] [-fsm M | -afm]
+  wienx scf CASE [-ec RY] [-cc E] [-fc MRY] [-i N] [-NI] [-sp] [-fsm M | -afm] [-orb]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
                                     mixer in turn (with the file .lcore, which the initialisation leaves when
                                     core charge leaks out of a sphere, also dstart -lcore after lcore) until the total energy (-ec, default 0.0001 Ry; not tested
@@ -354,17 +375,22 @@ const USAGE: &str = "usage:
                                     clmcopy makes the density of spin down after lapw2 and after the mixer;
                                     needs CASE.inclmcopy; first struct_afm_check, whose positions replace
                                     those of CASE.struct if they differ
+                                    -orb: with an orbital potential (runsp_lapw -orb), spin-polarized: orb
+                                    for each spin after lapw0, lapw1 with the potential, lapw2 with the
+                                    density matrices, which the mixer mixes; needs CASE.inorb and CASE.indm
+                                    (CASE.indmc). In the first iteration there is no density matrix yet
+                                    and orb is left out. Not with -fc, -fsm or -afm
                                     adds to CASE.scf, writes CASE.dayfile and the files of the five programs
                                     not available: everything the five programs refuse (mixing schemes
-                                    other than PRATT and MSR1, ...), spin-orbit coupling,
-                                    orbital potentials, k-points in
+                                    other than PRATT and MSR1, ...), spin-orbit coupling, k-points in
                                     parallel, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-afm OPERATION]
                   [-volumes P1,P2,... [-eos 2|3] [-refine N] [-vtol PERCENT]]
                   [-positions bfgs|lbfgs|cg [-fmax MRY] [-steps N] [-maxstep BOHR] [-fix A1,A2,...]
                    [-fixz Z1,Z2]]
+                  [-hubbard ATOM:L:U:J;... [-dc fll|amf|hmf]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
-  wienx calculate CASE [-events FILE] -post [-bands OPTIONS...] [-dos OPTIONS...]
+  wienx calculate CASE [-events FILE] -post [-hubbard ...] [-bands OPTIONS...] [-dos OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
                                     cell and the equivalent atoms of wienx sgroup (-exact T: of wienx sgroup
                                     -tol T -exact), with -setrmt the sphere
@@ -418,6 +444,15 @@ const USAGE: &str = "usage:
                                     With -volumes the positions are optimized at every volume, each time
                                     from the positions given. -continue goes on behind the geometries
                                     that had finished. Not with -afm, -fsm, -post or spin-orbit coupling
+                                    -hubbard: Hubbard U (LDA+U) on the shells named, what init_orb_lapw
+                                    prepares: ATOM is an element (every inequivalent atom of it) or the
+                                    number of an inequivalent atom, L is d or f, U and J in eV (J may
+                                    be left out: 0), such as 'Ni:d:8.0:0.95;2:f:6.0'; -dc: the double
+                                    counting, fll (fully localized limit, default), amf (around the mean
+                                    field) or hmf (mean field Hubbard). Writes CASE.inorb and CASE.indm
+                                    (U and J in Ry) after the initialisation; the cycle runs as wienx scf
+                                    -orb, bands and dos with the orbital potential. Needs -init -sp; not
+                                    with -positions, -fc, -afm or -fsm. No value of U is assumed
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
                                     initialisation: the Fourier mesh of lapw0, the matrix size and the
                                     eigenvectors of lapw1 (an estimate; see validation/validate_memory.py).
@@ -509,6 +544,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["mixer", case, ref options @ ..] => programs::mixer(case, options),
         ["afminput", case, ref options @ ..] => programs::afminput(case, options),
         ["clmcopy", case, ref options @ ..] => programs::clmcopy(case, options),
+        ["orb", case, ref options @ ..] => programs::orb(case, options),
         ["struct_afm_check", case] => programs::struct_afm_check(case),
         ["instgen", case, ref options @ ..] => init::instgen(case, options),
         ["init", case, ref options @ ..] => init::init(case, options),

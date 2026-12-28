@@ -116,6 +116,36 @@ pub fn residual_lines(layout: &Layout, position: &[f64], residual: &[f64], atoms
     w
 }
 
+/// The line `:MVORD` about the entries of the density matrices in the vector, if there are any: their number,
+/// the norm of their residual divided by that number, and its share of the norm of the matrices in percent.
+#[must_use]
+pub fn matrix_line(layout: &Layout, position: &[f64], residual: &[f64]) -> String {
+    if layout.matrices == 0 {
+        return String::new();
+    }
+    let part = layout.length..layout.length + layout.matrices;
+    let (moved, all) = (
+        super::blas::nrm2(&residual[part.clone()]),
+        super::blas::nrm2(&position[part]),
+    );
+    format!(
+        ":MVORD  NDM {:5} L1 {} % {}\n",
+        layout.matrices,
+        scientific(moved / layout.matrices as f64, 14, 6),
+        scientific(100.0 * (moved / all), 12, 4)
+    )
+}
+
+/// The version mark of the history: without and with density matrices.
+#[must_use]
+pub fn version(layout: &Layout) -> [u8; 4] {
+    if layout.matrices > 0 {
+        *b"VER9"
+    } else {
+        *b"MUL9"
+    }
+}
+
 /// The first step from the packed position and residual; `in1` is `case.in1` (or `case.in1c`), whose first line
 /// the original reads at this point.
 ///
@@ -146,6 +176,7 @@ pub fn step(
     if let (_, Some(message)) = super::elin::read(in1.lines().next().unwrap_or("")) {
         let _ = writeln!(w, "{message}");
     }
+    w.push_str(&matrix_line(layout, position, residual));
     w.push_str(&residual_lines(layout, position, residual, setting.atoms_in_cell));
     let raw = nrm2k(residual);
     let limit = if setting.transition { 0.1 } else { STEP_LIMIT };
@@ -201,7 +232,7 @@ pub fn step(
     let new: Vec<f64> = position.iter().zip(residual).map(|(p, f)| p + used * f).collect();
     let start = bounds;
     bounds.after_step(layout, &new, position);
-    let _ = writeln!(
+    let _ = write!(
         w,
         ":TRUST:  Step{} Charge{} (e) CTO{} (e) PW{} (e)",
         scientific(limit, 9, 1),
@@ -209,13 +240,18 @@ pub fn step(
         scientific(bounds.total, 9, 1),
         scientific(bounds.plane, 9, 1)
     );
+    if layout.matrices > 0 {
+        // the bound of the density matrices starts as that of the plane waves
+        let _ = write!(w, " DM{}", scientific(start.plane, 9, 1));
+    }
+    w.push('\n');
     w.push_str(&metrics(layout, position, residual, &new, greed, "PRATT"));
 
     let scalars = Scalars {
         greed,
         iteration: 1,
         waves: waves as i32,
-        version: *b"MUL9",
+        version: version(layout),
         beta: 1.0,
         trust_factor: 1.0,
         predicted: 1.0,

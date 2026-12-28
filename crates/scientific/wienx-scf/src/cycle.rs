@@ -45,6 +45,8 @@ use wienx_core::{Error, Result};
 pub enum Step {
     /// Potential from the density.
     Lapw0,
+    /// With an orbital potential (LDA+U): that potential from the density matrix of the iteration before.
+    Orb,
     /// Eigenvalues and eigenvectors.
     Lapw1,
     /// Valence density.
@@ -68,6 +70,7 @@ impl Step {
     pub fn name(self) -> &'static str {
         match self {
             Step::Lapw0 => "lapw0",
+            Step::Orb => "orb",
             Step::Lapw1 => "lapw1",
             Step::Lapw2 => "lapw2",
             Step::Lcore => "lcore",
@@ -136,6 +139,12 @@ pub struct Settings {
     /// True for an antiferromagnet whose density of spin down follows from that of spin up (the cycle of
     /// `runafm_lapw`); only with `spin_polarized`, and not with `fixed_moment`.
     pub antiferromagnetic: bool,
+    /// An orbital potential (LDA+U) as `runsp_lapw -orb` applies it: `orb` runs after `lapw0` for both spins
+    /// from the density matrices of the iteration before, `lapw1` adds its potential, `lapw2` writes the new
+    /// density matrices and `mixer` mixes them with the density. `case.inorb` and `case.indm` say for which
+    /// shells. In the first iteration, while there is no density matrix, `orb` is left out and the mixer
+    /// mixes straight; the history of the mixer starts after it.
+    pub orbital: bool,
 }
 
 /// A number as `awk` prints it (`%.6g`): six significant digits, no zeros at the end, an integer without a
@@ -202,6 +211,7 @@ impl Default for Settings {
             spin_polarized: false,
             fixed_moment: None,
             antiferromagnetic: false,
+            orbital: false,
         }
     }
 }
@@ -351,6 +361,7 @@ struct Run<'a> {
     complex: bool,
     dayfile: String,
     spin_polarized: bool,
+    orbital: bool,
     programs: &'a mut dyn Programs,
     observe: &'a mut dyn FnMut(&Event),
     times: Vec<(Step, Duration)>,
@@ -385,6 +396,9 @@ impl Run<'_> {
         }
         if self.complex && matches!(step, Step::Lapw1 | Step::Lapw2) {
             version.push_str(" -c");
+        }
+        if self.orbital && matches!(step, Step::Lapw1 | Step::Lapw2 | Step::Mixer) {
+            version.push_str(" -orb");
         }
         append(
             &self.dayfile,
@@ -470,6 +484,7 @@ pub fn run(
         case,
         complex,
         spin_polarized: settings.spin_polarized,
+        orbital: settings.orbital,
         dayfile: dayfile.clone(),
         programs,
         observe,
@@ -490,6 +505,29 @@ pub fn run(
                 .into(),
         ));
     }
+    let orbital = settings.orbital;
+    if orbital {
+        let refuse = |what: &str| Err(Error::Invalid(format!("an orbital potential (LDA+U) {what}")));
+        if !polarized {
+            return refuse("needs a spin-polarized calculation");
+        }
+        if afm {
+            return refuse("is not available for an antiferromagnet whose spin down is copied from spin up yet");
+        }
+        if settings.fixed_moment.is_some() {
+            return refuse("is not available together with a fixed spin moment yet");
+        }
+        if settings.force.is_some() {
+            return refuse("is not available together with forces yet");
+        }
+        for ending in ["inorb", if complex { "indmc" } else { "indm" }] {
+            if !present(&format!("{case}.{ending}")) {
+                return Err(Error::Invalid(format!(
+                    "{name}.{ending} is missing or empty: it names the shells of the orbital potential"
+                )));
+            }
+        }
+    }
     if afm && !present(&format!("{case}.inclmcopy")) {
         return Err(Error::Invalid(format!(
             "{name}.inclmcopy is missing or empty: it names the atoms that change places between the two spins"
@@ -501,6 +539,15 @@ pub fn run(
             &[],
             &["scf0", "scf1up", "scf2up", "scf2dn", "scfcup", "scfcdn"],
             &["clmsum", "clmup", "clmdn", "vspup", "vspdn", "vnsup", "vnsdn"],
+            "up",
+        )
+    } else if orbital {
+        (
+            &["vspup", "vspdn", "vnsup", "vnsdn", "r2v", "r2vdn"],
+            &[
+                "scf0", "scforbup", "scforbdn", "scf1up", "scf1dn", "scf2up", "scf2dn", "scfcup", "scfcdn",
+            ],
+            &["clmsum", "clmup", "clmdn"],
             "up",
         )
     } else if polarized {
@@ -623,6 +670,35 @@ pub fn run(
             }
         }
         let total_forces = mode_is(&modes[0], "FOR");
+        // The orbital potential, as runsp_lapw -orb: the mixed density matrices of the iteration before are
+        // kept as the old ones, and the potential of both spins is made from them.
+        let mut first_matrices = false;
+        if orbital {
+            let remove = |ending: &str| -> Result<()> {
+                let path = format!("{case}.{ending}");
+                if Path::new(&path).exists() {
+                    wienx_core::files::remove(&path)?;
+                }
+                Ok(())
+            };
+            for spin in ["up", "dn"] {
+                remove(&format!("dmat{spin}_old"))?;
+                keep(case, &format!("dmat{spin}"))?;
+                remove(&format!("scforb{spin}"))?;
+            }
+            if present(&format!("{case}.dmatup")) {
+                run.step_of(Step::Orb, Some(Spin::Up))?;
+                run.step_of(Step::Orb, Some(Spin::Down))?;
+            } else {
+                // no density matrix yet: this iteration runs without the potential and gives the first one.
+                // (The original leaves a potential of an earlier run in place here; it is removed.)
+                first_matrices = true;
+                for spin in ["up", "dn"] {
+                    remove(&format!("vorb{spin}"))?;
+                }
+                append(&dayfile, "    no density matrix yet: orb is left out in this cycle\n")?;
+            }
+        }
         if afm {
             let copy = |from: &str, to: &str| -> Result<()> {
                 if present(&format!("{case}.{from}")) {
@@ -706,7 +782,25 @@ pub fn run(
         if afm && present(&format!("{case}.weightup")) {
             wienx_core::files::copy(format!("{case}.weightup"), format!("{case}.weightdn"))?;
         }
+        if orbital {
+            // what lapw2 wrote, before the mixer puts the mixed matrices in its place
+            for spin in ["up", "dn"] {
+                let from = format!("{case}.dmat{spin}");
+                if Path::new(&from).exists() {
+                    wienx_core::files::copy(&from, format!("{from}_unmixed"))?;
+                }
+            }
+        }
         run.step(Step::Mixer)?;
+        if first_matrices {
+            // the history of the mixer starts with the first iteration that has the potential
+            let prefix = format!("{name}.broyd");
+            for entry in std::fs::read_dir(&directory)?.flatten() {
+                if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                    wienx_core::files::remove(entry.path())?;
+                }
+            }
+        }
         if afm {
             run.step(Step::SpinDownTotal)?;
         }

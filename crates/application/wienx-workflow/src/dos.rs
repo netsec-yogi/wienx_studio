@@ -41,6 +41,8 @@ struct Asked {
     /// The upper limit of the eigenvalues of `lapw1` on that mesh in Ry above the Fermi energy; without it
     /// the one of `case.in1`, raised as far as the curves need it.
     above: Option<f64>,
+    /// With the orbital potential of a calculation with Hubbard U (it matters on a mesh of its own).
+    orbital: bool,
 }
 
 fn asked(options: &[&str]) -> Result<Asked> {
@@ -53,6 +55,7 @@ fn asked(options: &[&str]) -> Result<Asked> {
     let dense: Option<u64> = flags.value("-numk")?;
     let shift = flags.switch("-shift");
     let above: Option<f64> = flags.value("-de")?;
+    let orbital = flags.switch("-orb");
     flags.finish()?;
     if above.is_some() && dense.is_none() {
         return Err(Error::Invalid(
@@ -95,6 +98,7 @@ fn asked(options: &[&str]) -> Result<Asked> {
         dense,
         shift,
         above,
+        orbital,
     })
 }
 
@@ -202,9 +206,16 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
         dense,
         shift,
         above,
+        orbital,
     } = asked(options)?;
     crate::bands::bring_back(case)?;
     let spin_polarized = filled(case, "vspup") && filled(case, "vspdn");
+    if orbital && !(spin_polarized && filled(case, "vorbup") && filled(case, "vorbdn")) {
+        return Err(Error::Invalid(format!(
+            "-orb: {case}.vorbup and {case}.vorbdn are not there: the orbital potential of a calculation with \
+             Hubbard U (scf -orb) is needed"
+        )));
+    }
     let spins: &[&str] = if spin_polarized { &["up", "dn"] } else { &[""] };
     for spin in spins {
         // on a mesh of its own the eigenvectors are computed here
@@ -279,6 +290,9 @@ pub fn dos(case: &str, options: &[&str]) -> Result<bool> {
                     let mut options = of(None, spin);
                     if let Some(de) = limit.filter(|de| Some(*de) != in_file) {
                         options.extend(["-de".to_string(), de.to_string()]);
+                    }
+                    if orbital {
+                        options.push("-orb".into());
                     }
                     run(programs::lapw1, options)?;
                 }

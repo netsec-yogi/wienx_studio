@@ -28,6 +28,9 @@ pub struct Geometry {
     pub rotij: Vec<M3>,
     /// The translation that belongs to it (`TAUIJ`).
     pub tauij: Vec<[f64; 3]>,
+    /// For every inequivalent atom the symmetry operations that leave the first atom of its set in place:
+    /// their numbers from zero, and whether they are without a translation (`ITR` with the values 1 and -1).
+    pub fixing: Vec<Vec<(usize, bool)>>,
 }
 
 /// `ROTATE`: `out(i) = Σ v(j) m(i,j)`.
@@ -174,11 +177,13 @@ impl Geometry {
         };
         let small = |v: &[f64; 3]| v.iter().fold(0.0f64, |m, y| m.max(y.abs())) < toler2;
         let (mut rotij, mut tauij) = (Vec::new(), Vec::new());
+        let mut fixing = vec![Vec::new(); system.atoms.len()];
         for (jatom, atom) in system.atoms.iter().enumerate() {
             let first = system.positions[atom.first];
             for index in atom.first..atom.first + atom.multiplicity {
                 let mut found = None;
-                for op in &structure.operations {
+                for (number, op) in structure.operations.iter().enumerate() {
+                    let before = found.map(std::ptr::from_ref);
                     let mut x = [0.0; 3];
                     for (a, xa) in x.iter_mut().enumerate() {
                         let mut sum = 0.0;
@@ -202,6 +207,10 @@ impl Geometry {
                         if small(&y) {
                             found = Some(op);
                         }
+                    }
+                    if index == atom.first && found.map(std::ptr::from_ref) != before {
+                        let plain = op.translation.iter().all(|t| t.abs() < 1.0e-5);
+                        fixing[jatom].push((number, plain));
                     }
                 }
                 let Some(op) = found else {
@@ -229,6 +238,7 @@ impl Geometry {
             ortho,
             rotij,
             tauij,
+            fixing,
         })
     }
 }

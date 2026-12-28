@@ -7,7 +7,7 @@ WienX Studio as its interface. The permanent instructions for the project are in
 structure of a project or a WIEN2k struct file, on the command line (`wienx init`, `wienx scf`) and from the application (Job Manager), and
 reproduces WIEN2k 24.1 on the cases it was compared on. Around that cycle it optimizes the volume of a cell (a series of
 volumes with the Birch-Murnaghan equation of state, as `x optimize` and `eosfit`) and the atomic positions (total
-forces as WIEN2k computes them, steps by BFGS, L-BFGS or conjugate gradients of its own); it has no
+forces as WIEN2k computes them, steps by BFGS, L-BFGS or conjugate gradients of its own); it runs calculations with Hubbard U on d and f shells (LDA+U as `runsp_lapw -orb`, spin-polarized, without forces); it has no
 forces with spin-orbit coupling, and spin-orbit coupling only as single programs (`wienx lapwso`, `wienx lapw2 -so`), not in the cycle; band structures and densities of states follow a converged cycle. What exists:
 
 - the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
@@ -131,6 +131,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/compare_clmcopy.sh WORKDIR [-golden]` | `wienx clmcopy` against the original on the test cases of `afminput` (NiO, CuO, Cr) and on a small case with a record of `lapw2` and forces; the original is also built with double-precision phases for it |
 | `validation/compare_forces.py WORKDIR [CASES] [-keep]` | Forces: `wienx lapw2` in mode `FOR` (`:FVA`, `:FSU`) and the total-force lines of `wienx mixer` against the original on 14 cases, on the original's eigenvectors and on WienX's own |
 | `validation/compare_relax.py WORKDIR [cycle\|difference\|methods]` | `wienx scf -fc` against `run_lapw -fc`; the force against the energy difference of displaced cells; `wienx calculate -positions` with the three methods on a cell with six free coordinates (about 8 minutes) |
+| `validation/compare_orb.py WORKDIR [prepare\|orb\|lapw1\|lapw2\|mixer\|cycle] [-cases a,b]` | Hubbard U: `wienx orb`, `lapw1 -orb`, `lapw2 -orb`, `mixer -orb` on the files of four iterations of `runsp_lapw -orb` of the original, and `wienx scf -orb` as a whole, on six cases (`prepare` runs the original; `JOBS` bounds the cases at a time) |
 | `validation/compare_afminput.sh WORKDIR [-golden]` | `wienx afminput` against the original (unchanged, and with its defect D-33 mended) on its three test cases and on Cr, FeF2 in two cells and MnTe; the rules of both are also tested on the densities of `dstart` (`afminput_density.py`) |
 | `validation/compare_spin_mixer.py WORKDIR` | `wienx mixer` with two spins against the comparison build of the original: `PRATT`, first `MSR1` step, superposed core, equal spins |
 | `validation/scf_with_lapw0.sh FILE.struct WORKDIR` | Runs a full SCF of the original twice, once with `wienx lapw0` in place of its `lapw0`, and compares the energies of every iteration |

@@ -25,8 +25,9 @@ fn labels(isplit: i32) -> Option<&'static str> {
 }
 
 /// The lines of `case.scf2` for inequivalent atom `number` (from one): position, harmonics, charge in the
-/// sphere, partial charges, and the electric field gradient of the valence density.
-pub fn atom(number: usize, site: &Site, atom: &Atom, charge: &SphereCharge) -> String {
+/// sphere, partial charges, the lines `matrices` about the density matrices of chosen shells, and the electric
+/// field gradient of the valence density.
+pub fn atom(number: usize, site: &Site, atom: &Atom, charge: &SphereCharge, matrices: &str) -> String {
     let position = site.positions[0];
     let mut w = format!(
         "\n:POS{number:03}: ATOM {:4} X,Y,Z ={}{}{}  MULT={:2}  ZZ={}  {:<10}\n",
@@ -94,6 +95,7 @@ pub fn atom(number: usize, site: &Site, atom: &Atom, charge: &SphereCharge) -> S
         "        Q-s-hi  E-s-hi    Q-p-hi  E-p-hi    Q-d-hi  E-d-hi    Q-f-hi  E-f-hi "
     );
     let _ = writeln!(w, ":EPH{number:03}:{}", shown(&charge.high));
+    w.push_str(matrices);
     w.push_str(&gradient(number, atom, charge));
     w
 }

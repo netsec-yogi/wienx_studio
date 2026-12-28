@@ -197,6 +197,9 @@ CalculationSettings   all optional; unknown entries are refused
                                    with it the atomic positions are optimized until the forces are below a
                                    threshold (see "Position optimization"); with volume_optimization at every
                                    volume of the series; not with spin_operation or fixed_moment
+  hubbard: Hubbard                 with it the shells named get an orbital potential (see "Hubbard U"); needs
+                                   spin_polarized; not with spin_operation, fixed_moment or
+                                   position_optimization
   functional: "PBE" | "LDA" | "PBESOL"   (default PBE)
   rkmax: string                    decimal number between 2 and 12 (default: chosen by the initialisation)
   broadening: string               decimal number in Ry above 0 and at most 0.02: the states are occupied by a
@@ -370,6 +373,33 @@ starts the one that was cut off again from its starting density. A band structur
 asked for with the job or afterwards, are made at the volume calculated last. The files `case.vol` (volumes and
 energies, the input of `eosfit`), `case.outputeos` (the fit in words) and, for every volume,
 `case_vol_<change>.struct`, `.scf` and `.clmsum` are among the files of the job.
+
+### Hubbard U
+
+```
+Hubbard {
+  double_counting: "fll" | "amf" | "hmf"
+                                   fully localized limit (default; SIC in WIEN2k), around the mean field,
+                                   mean field Hubbard
+  shells: [HubbardShell]           at least one; a shell of an atom only once
+}
+HubbardShell {
+  element: string                  every inequivalent atom of this element, or
+  atom: number                     one inequivalent atom, from 1 in the order of the struct file the
+                                   calculation works on (exactly one of the two)
+  shell: "d" | "f"
+  u_ev: number                     above 0, at most 30
+  j_ev: number                     0 (default) to u_ev
+}
+```
+
+No value is assumed for U or J. The job runs `wienx calculate … -hubbard ATOM:L:U:J;… -dc SCHEME -init … -scf …`
+(`job.hubbard_options`; also given to `-post`, so that band structure and densities of states asked for
+afterwards use the orbital potential). The engine resolves the shells after the initialisation, writes
+`case.inorb`, `case.indm` and `case.indmc` (U and J in Ry) and records
+`{ event: "hubbard", double_counting, method, shells: [{ atom, name, l, shell, u_ev, j_ev, u_ry, j_ry }] }`.
+An element that is not in the structure, a d shell below Sc or an f shell below La end the job with that
+message. The iterations are those of `runsp_lapw -orb`: the first has no orbital potential yet.
 
 ### Position optimization
 

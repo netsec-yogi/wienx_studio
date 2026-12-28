@@ -2,6 +2,7 @@
 
 use super::atomic::{self, Basis, Sphere};
 use super::charge::{harmonics, Accumulator, SphereCharge};
+use super::density_matrix::{Matrix, Sums};
 use super::fermi::Occupation;
 use super::force::{self, Parts, StateSums, Term};
 use super::input::Input;
@@ -27,6 +28,9 @@ pub struct Spheres {
     pub points: usize,
     /// If asked for: the parts of the force on every atom of the cell that are sums over the states.
     pub forces: Option<StateSums>,
+    /// If asked for: per inequivalent atom the density matrices of its chosen shells with their angular
+    /// momenta, as they are summed in the local coordinates, before any symmetrization.
+    pub density_matrices: Option<Vec<Vec<(usize, Matrix)>>>,
 }
 
 /// What `lapw2` needs to know of states with spin-orbit coupling: it is given one of their two spin components.
@@ -46,7 +50,8 @@ pub struct SpinOrbit<'a> {
 /// inequivalent atoms are worked on by up to `threads` threads: each atom has sums of its own, to which its
 /// k-points are added in their order, so the result does not depend on the number of threads.
 ///
-/// With `terms`, the contents of `case.nsh`, the sums for the force of the valence states are formed too.
+/// With `terms`, the contents of `case.nsh`, the sums for the force of the valence states are formed too, and
+/// with `shells`, the angular momenta named in `case.indm` for every atom, their density matrices.
 ///
 /// # Errors
 /// If the files do not fit together or ask for something that is not available.
@@ -65,6 +70,7 @@ pub fn spheres(
     per_state: bool,
     spin_orbit: Option<&SpinOrbit<'_>>,
     terms: Option<&[Vec<Term>]>,
+    shells: Option<&[Vec<usize>]>,
 ) -> Result<Spheres> {
     let coordinates = input.coordinates.trim();
     if coordinates == "OCTAH" || coordinates == "TRIGO" {
@@ -95,6 +101,13 @@ pub fn spheres(
                 occupation.separation,
             )?,
             parts,
+            shells.map(|s| {
+                Sums::new(
+                    &s[jatom],
+                    system.atoms[jatom].multiplicity,
+                    structure.sites[jatom].isplit,
+                )
+            }),
         ));
         if per_state {
             if let Some(last) = accumulators.last_mut() {
@@ -146,8 +159,8 @@ pub fn spheres(
         } else {
             window(&point.energies, weights, input.emin)
         };
-        let one = |jatom: usize, sums: &mut (Accumulator, Vec<Parts>)| -> Result<()> {
-            let (accumulator, parts) = sums;
+        let one = |jatom: usize, sums: &mut (Accumulator, Vec<Parts>, Option<Sums>)| -> Result<()> {
+            let (accumulator, parts, matrices) = sums;
             // the force only where the site symmetry leaves one
             let terms = terms.filter(|_| allowed[jatom][0]).map(|t| &t[jatom][..]);
             let atom = &system.atoms[jatom];
@@ -184,8 +197,14 @@ pub fn spheres(
                     )?;
                 }
                 accumulator.add(mu, &c, &weights[bands.clone()]);
+                if let Some(matrices) = matrices {
+                    matrices.add(mu, sphere, &c);
+                }
             }
             accumulator.finish_point(&point.energies[bands.clone()], &weights[bands.clone()]);
+            if let Some(matrices) = matrices {
+                matrices.finish_point(&weights[bands.clone()]);
+            }
             Ok(())
         };
         let workers = threads.min(atoms);
@@ -223,7 +242,14 @@ pub fn spheres(
         }
         points += 1;
     }
-    let (accumulators, parts): (Vec<_>, Vec<_>) = accumulators.into_iter().unzip();
+    let mut matrices = Vec::new();
+    let (accumulators, parts): (Vec<_>, Vec<_>) = accumulators
+        .into_iter()
+        .map(|(a, p, m)| {
+            matrices.extend(m.map(Sums::finish));
+            (a, p)
+        })
+        .unzip();
     let charges = accumulators
         .into_iter()
         .zip(&system.atoms)
@@ -236,5 +262,6 @@ pub fn spheres(
         electrons,
         points,
         forces: terms.map(|_| StateSums { parts, allowed }),
+        density_matrices: shells.map(|_| matrices),
     })
 }

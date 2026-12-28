@@ -57,6 +57,13 @@ impl Programs for Fake {
                 write("vsp", format!("potential {n}\n"))?;
                 write("vspup", format!("potential up {n}\n"))?;
             }
+            Step::Orb => {
+                // the potential is made from the mixed density matrix of the iteration before
+                let matrix = std::fs::read_to_string(format!("{case}.dmat{s}"))?;
+                assert_eq!(matrix, format!("mixed{tag} {}\n", self.mixed));
+                write(&format!("vorb{s}"), format!("potential{tag} {n}\n"))?;
+                write(&format!("scforb{s}"), format!("orb{tag} {n}\n:EORB:   0.5\n"))?;
+            }
             Step::Lapw1 => {
                 write(&format!("scf1{s}"), format!("lapw1{tag} {n}\n"))?;
                 write(&format!("energy{s}"), format!("eigenvalues{tag} {n}\n"))?;
@@ -65,6 +72,9 @@ impl Programs for Fake {
                 if self.forces.is_some() {
                     let in2 = std::fs::read_to_string(format!("{case}.in2"))?;
                     self.modes.push(in2[..3].to_string());
+                }
+                if std::path::Path::new(&format!("{case}.indm")).exists() {
+                    write(&format!("dmat{s}"), format!("from lapw2{tag} {n}\n"))?;
                 }
                 write(
                     &format!("scf2{s}"),
@@ -104,6 +114,12 @@ impl Programs for Fake {
                     ));
                 }
                 write("scfm", text)?;
+                if std::path::Path::new(&format!("{case}.indm")).exists() {
+                    for spin in ["up", "dn"] {
+                        write(&format!("dmat{spin}"), format!("mixed {spin} {n}\n"))?;
+                    }
+                    write("broyd1", format!("history {n}\n"))?;
+                }
                 write("clmsum", format!("density {n}\n"))?;
                 self.mixed = n;
                 if self.stop_after == Some(n) {
@@ -594,4 +610,89 @@ fn forces_are_tested_before_a_cycle_and_then_made_total() {
     let mut fake = Fake::new(&energies, &DISTANCES);
     let error = run(&case, &settings, &mut fake, &mut |_| {}).expect_err("no forces");
     assert!(error.to_string().contains("Forces not present"), "{error}");
+}
+
+/// An orbital potential: while there is no density matrix `orb` is left out and the history of the mixer is
+/// dropped after the iteration; from then on `orb` runs for both spins after `lapw0`, the mixed matrices of
+/// the iteration before are kept as the old ones, those of `lapw2` are kept beside the mixed ones, and the
+/// record takes what `orb` printed.
+#[test]
+fn an_orbital_potential_starts_with_an_iteration_without_it() {
+    let case = case("orbital", false);
+    std::fs::write(format!("{case}.clmup"), "up 0\n").unwrap();
+    std::fs::write(format!("{case}.clmdn"), "dn 0\n").unwrap();
+    let orbital = Settings {
+        spin_polarized: true,
+        orbital: true,
+        ..settings(None, None, 3)
+    };
+    // without the inputs that name the shells the run does not start
+    let refused = run(&case, &orbital, &mut Fake::new(&ENERGIES, &DISTANCES), &mut |_| ()).unwrap_err();
+    assert!(refused.to_string().contains("a.inorb is missing"), "{refused}");
+    std::fs::write(format!("{case}.inorb"), "shells\n").unwrap();
+    std::fs::write(format!("{case}.indm"), "shells\n").unwrap();
+    // a potential and a record of orb left by an earlier run must not be used
+    std::fs::write(format!("{case}.vorbup"), "stale\n").unwrap();
+    std::fs::write(format!("{case}.scforbup"), ":EORB:   9.0\n").unwrap();
+    let mut fake = Fake::new(&ENERGIES, &DISTANCES);
+    let summary = run(&case, &orbital, &mut fake, &mut |_| ()).unwrap();
+    assert_eq!(summary.iterations.len(), 3);
+    let (up, down) = (Some(Spin::Up), Some(Spin::Down));
+    let rest = [
+        (Step::Lapw1, up),
+        (Step::Lapw1, down),
+        (Step::Lapw2, up),
+        (Step::Lapw2, down),
+        (Step::Lcore, up),
+        (Step::Lcore, down),
+        (Step::Mixer, None),
+    ];
+    let mut order = vec![(Step::Lapw0, None)];
+    order.extend(rest);
+    for _ in 0..2 {
+        order.extend([(Step::Lapw0, None), (Step::Orb, up), (Step::Orb, down)]);
+        order.extend(rest);
+    }
+    assert_eq!(fake.spins, order);
+    let text = |ending: &str| std::fs::read_to_string(format!("{case}.{ending}")).unwrap();
+    assert_eq!(text("dmatup_old"), "mixed up 2\n");
+    assert_eq!(text("dmatdn_unmixed"), "from lapw2 dn 3\n");
+    assert_eq!(text("dmatup"), "mixed up 3\n");
+    // the history of the mixer was dropped after the first iteration only
+    assert_eq!(text("broyd1"), "history 3\n");
+    let record = text("scf");
+    assert_eq!(record.matches(":EORB:   0.5").count(), 4);
+    assert!(!record.contains("9.0") && !record.contains("orb up 1"));
+    assert!(record.find("orb dn 2").unwrap() < record.find("lapw1 up 2").unwrap());
+    let dayfile = text("dayfile");
+    assert!(dayfile.contains("no density matrix yet") && dayfile.contains(">   lapw1 -up -orb"));
+    assert!(dayfile.contains(">   mixer -orb") && dayfile.contains(">   orb -dn"));
+
+    // what does not go with it
+    for (settings, word) in [
+        (
+            Settings {
+                spin_polarized: false,
+                ..orbital.clone()
+            },
+            "spin-polarized",
+        ),
+        (
+            Settings {
+                fixed_moment: Some("1.0".into()),
+                ..orbital.clone()
+            },
+            "fixed spin moment",
+        ),
+        (
+            Settings {
+                force: Some("1".into()),
+                ..orbital.clone()
+            },
+            "forces",
+        ),
+    ] {
+        let e = run(&case, &settings, &mut Fake::new(&ENERGIES, &DISTANCES), &mut |_| ()).unwrap_err();
+        assert!(e.to_string().contains(word), "{e}");
+    }
 }

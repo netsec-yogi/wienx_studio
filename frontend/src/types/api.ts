@@ -316,6 +316,8 @@ export interface Job {
   volume_options?: string[] | null;
   /** Options of the optimization of the atomic positions, if the calculation does one; null or absent otherwise. */
   position_options?: string[] | null;
+  /** Options of the orbital potential (Hubbard U), if the calculation has one: -hubbard atom:l:U:J;… -dc scheme, U and J in eV. */
+  hubbard_options?: string[] | null;
   /** While the job is queued or running only for a band structure or densities of states asked for afterwards: their options. */
   post?: { bands_options: string[] | null; dos_options: string[] | null } | null;
   /** How many times the engine was started only for what follows the calculation. */
@@ -529,6 +531,22 @@ export interface PositionOptimization {
   fixed_layer?: [number, number];
 }
 
+/** One shell with an orbital potential: named by an element (all its atoms) or by the number of one inequivalent atom. */
+export interface HubbardShell {
+  element?: string;
+  atom?: number;
+  shell: "d" | "f";
+  u_ev: number;
+  j_ev?: number;
+}
+
+/** Hubbard U (LDA+U): an orbital potential on correlated shells; the calculation must be spin-polarized. */
+export interface HubbardSettings {
+  /** fll: fully localized limit (default); amf: around the mean field; hmf: mean field Hubbard. */
+  double_counting?: "fll" | "amf" | "hmf";
+  shells: HubbardShell[];
+}
+
 /** A series of volumes around the volume of the structure and the Birch-Murnaghan fit of its energies. */
 export interface VolumeOptimization {
   /** The series runs from this many per cent below the volume given to as many above. */
@@ -553,6 +571,8 @@ export interface CalculationSettings {
   volume_optimization?: VolumeOptimization;
   /** With it the atomic positions are optimized; with a series of volumes, at every volume. */
   position_optimization?: PositionOptimization;
+  /** With it the shells named get an orbital potential (LDA+U). */
+  hubbard?: HubbardSettings;
   functional?: "PBE" | "LDA" | "PBESOL";
   rkmax?: string;
   broadening?: string;

@@ -4,6 +4,7 @@ use crate::cell::{self, Cell};
 use crate::charges::{self, Charges};
 use crate::files::{self, Sum};
 use crate::input::{self, Scheme};
+use crate::matrices::Set;
 use crate::multisecant::first::{self, Setting};
 use crate::multisecant::later;
 use crate::multisecant::pack::{Layout, Sphere};
@@ -59,8 +60,19 @@ pub struct Files<'a> {
     /// The files of spin down in a spin-polarized calculation; the files above are then those of spin up
     /// (`case.clmvalup`, `case.clmcorup`, `case.clmscup`, `case.clmup_old`).
     pub down: Option<Down<'a>>,
+    /// With an orbital potential (`mixer -orb`): the density matrices, which are mixed with the density.
+    pub matrices: Option<Matrices<'a>>,
     /// `case.incup` and `case.incdn`, if a spin-polarized calculation has them.
     pub inc_of_spins: Option<(&'a str, &'a str)>,
+}
+
+/// The files of the density matrices of an orbital potential.
+#[derive(Clone, Copy)]
+pub struct Matrices<'a> {
+    /// `case.dmatup` and `case.dmatdn` as `lapw2 -orb` wrote them.
+    pub new: [Option<&'a str>; 2],
+    /// `case.dmatup_old` and `case.dmatdn_old`: the mixed matrices of the iteration before.
+    pub old: [Option<&'a str>; 2],
 }
 
 /// The densities of spin down.
@@ -122,6 +134,8 @@ pub struct Output {
     pub state: Option<State>,
     /// True if there was no old density: the original then empties `case.broyd1`.
     pub clear_history: bool,
+    /// With [`Files::matrices`]: the mixed density matrices, `case.dmatup` and `case.dmatdn`.
+    pub matrices: Option<Vec<String>>,
 }
 
 /// Regularization of the multisecant methods, which the line `:MIX` shows also for straight mixing.
@@ -166,6 +180,23 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     };
     let mut w = String::new();
     let (mut warning, mut info) = (false, false);
+    // The density matrices: those of the iteration before are read first. If there were none, or others, the
+    // iteration is mixed straight with a small factor, and the matrices pass as they are.
+    let mut matrices = None;
+    let mut matrices_changed = false;
+    if let Some(given) = &files.matrices {
+        let mut old = Set::read(given.old, &mut w)?;
+        let new = Set::read(given.new, &mut w)?;
+        if new.spins.len() != old.spins.len() || new.rows() != old.rows() || !new.same_shape(&old) {
+            matrices_changed = true;
+            old = new.clone();
+            w.push_str(":WARNING: Density Matrix or Orbital Potential has changed\n");
+            warning = true;
+        }
+        if !new.is_empty() {
+            matrices = Some((new, old));
+        }
+    }
 
     let mut places = positions::read(files.structure, &structure)?;
     if places.reset {
@@ -181,7 +212,11 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     let summary = energy::read(files.scf, files.inc, files.inc_of_spins, spins, &multiplicity)?;
     warning |= summary.warning;
     info |= summary.info;
-    let input = input::read(files.inm)?;
+    let mut input = input::read(files.inm)?;
+    if matrices_changed {
+        let (Scheme::Pratt(given) | Scheme::Multisecant { factor: given, .. }) = input.scheme;
+        input.scheme = Scheme::Pratt(given.min(0.05));
+    }
 
     // The files of each spin.
     let mut texts = vec![(files.valence, files.core, files.semicore, files.old)];
@@ -558,7 +593,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                     harmonics: values.len(),
                 })
                 .collect();
-            let layout = Layout::new(
+            let mut layout = Layout::new(
                 inversion,
                 spins,
                 &vectors[..used],
@@ -567,7 +602,15 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                 cell.volume,
                 spheres,
             );
-            let (position, residual) = layout.pack(&before, &new, &old_clm, &clm);
+            let (mut position, mut residual) = layout.pack(&before, &new, &old_clm, &clm);
+            if let Some((new, old)) = &matrices {
+                // the density matrices follow the density in the vector
+                let (p, f) = (old.packed(&multiplicity), new.packed(&multiplicity));
+                layout.matrices = p.len();
+                residual.extend(f.iter().zip(&p).map(|(f, p)| f - p));
+                position.extend(p);
+            }
+            let layout = layout;
             let atoms: usize = multiplicity.iter().sum();
             let largest = each.iter().copied().fold(-1.0_f64, f64::max);
             let squares: f64 = each
@@ -625,6 +668,9 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                 )?;
                 w.push_str(&taken.text);
                 layout.unpack(&taken.position, &mut mixed, &mut clm);
+                if let Some((new, _)) = &mut matrices {
+                    new.unpack(&taken.position[layout.length..], &multiplicity);
+                }
                 mix_line = Some(taken.mix_line);
                 factor = taken.greed;
                 state = Some(State {
@@ -640,6 +686,9 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                 let mut taken = first::step(&layout, &position, &residual, &setting, used, in1)?;
                 w.push_str(&taken.text);
                 layout.unpack(&taken.position, &mut mixed, &mut clm);
+                if let Some((new, _)) = &mut matrices {
+                    new.unpack(&taken.position[layout.length..], &multiplicity);
+                }
                 if new_error + old_error <= 0.5 && (new_pseudo - old_pseudo).abs() > 0.125 {
                     let lengths: Vec<f64> = vectors[..used].iter().map(|g| squared(*g).sqrt()).collect();
                     let stars: Vec<usize> = vectors[..used].iter().map(|g| star_size(*g)).collect();
@@ -683,6 +732,9 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
                 }
             }
         } else {
+            if let Some((new, old)) = &mut matrices {
+                new.mix(old, factor);
+            }
             let rest = 1.0 - factor;
             for (new, old) in clm
                 .iter_mut()
@@ -835,6 +887,14 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         (file(&clm[0], &mixed[0], 0, false), None)
     };
 
+    // The mixed density matrices.
+    let mut matrix_files = None;
+    if let Some((mixed, _)) = &mut matrices {
+        let (texts, marked) = mixed.write(&mut w, distance.unwrap_or(f64::INFINITY));
+        warning |= marked;
+        matrix_files = Some(texts);
+    }
+
     // Energy and forces.
     let stars = if warning {
         "*WARNING**"
@@ -956,6 +1016,7 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         factor,
         charges: found,
         state,
-        clear_history: !have_old,
+        clear_history: !have_old || matrices_changed,
+        matrices: matrix_files,
     })
 }

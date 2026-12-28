@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/Button";
 import { Facts, PageHeader, Panel } from "../../components/ui/Panel";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/States";
 import { formatBytes, formatDateTime } from "../../lib/format";
-import { activity, formatDuration, isFinal } from "../../lib/jobs";
+import { activity, describeHubbard, formatDuration, isFinal } from "../../lib/jobs";
 import { navigate, routes } from "../../lib/router";
 import { useAsyncData } from "../../lib/useAsyncData";
 import { usePolled } from "../../lib/usePolled";
@@ -420,6 +420,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               ...(job.spin_operation === undefined || job.spin_operation === null
                 ? []
                 : [{ label: "Antiferromagnet", value: job.spin_operation === "auto" ? "spin down from spin up by an operation that the engine finds" : <>spin down from spin up by the operation <code>{job.spin_operation}</code></> }]),
+              ...(job.hubbard_options == null ? [] : [{ label: "Hubbard U", value: describeHubbard(job.hubbard_options) ?? <code>{job.hubbard_options.join(" ")}</code> }]),
               { label: "Sphere radii", value: job.set_radii ? "set from the neighbour distances (setrmt)" : "as in the struct file" },
               { label: "Threads", value: job.threads === null ? "chosen by the engine (all cores)" : String(job.threads) },
               {

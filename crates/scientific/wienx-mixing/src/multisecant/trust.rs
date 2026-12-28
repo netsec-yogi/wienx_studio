@@ -1,5 +1,5 @@
 //! Measures and bounds of a step: `WhatTrust`, `SphereC`, `PostTrust`, `StepOK`, `stepbound8`, `WriteMetrics`,
-//! for a calculation without density matrices and moving atoms.
+//! for a calculation without moving atoms.
 
 use super::blas::nrm2;
 use super::pack::{sqrt_four_pi, Layout};
@@ -15,6 +15,8 @@ pub struct Change {
     pub plane: f64,
     /// The largest charge moved in one sphere (`Chg_step`).
     pub sphere: f64,
+    /// The sum of the absolute changes of the entries of the density matrices (`DM_Step`).
+    pub matrices: f64,
 }
 
 /// The change that `step` (a difference of packed vectors) makes.
@@ -65,6 +67,9 @@ pub fn change(layout: &Layout, step: &[f64]) -> Change {
         total: sum.abs(),
         plane,
         sphere: largest.abs(),
+        matrices: step
+            .get(layout.length..layout.length + layout.matrices)
+            .map_or(0.0, |part| part.iter().fold(0.0, |sum, v| sum + v.abs())),
     }
 }
 
@@ -209,11 +214,22 @@ pub fn metrics(layout: &Layout, position: &[f64], residual: &[f64], new: &[f64],
     let (dot_p, step_p, straight_p) = part(0..layout.plane);
     let (dot_q, step_q, straight_q) = part(layout.plane..layout.length);
     let angle_p = angle(dot_p / (step_p * straight_p).sqrt());
-    let (dot, step, straight) = (
-        dot_p + dot_q,
-        (step_p + step_q).sqrt(),
-        (straight_p + straight_q).sqrt(),
-    );
+    // the entries of the density matrices, if there are any
+    let of_matrices = (layout.matrices > 0).then(|| part(layout.length..layout.length + layout.matrices));
+    let (dot_d, step_d, straight_d) = of_matrices.unwrap_or((0.0, 0.0, 0.0));
+    let (dot, step, straight) = if of_matrices.is_some() {
+        (
+            dot_p + dot_q + dot_d,
+            (step_p + step_q + step_d).sqrt(),
+            (straight_p + straight_q + straight_d).sqrt(),
+        )
+    } else {
+        (
+            dot_p + dot_q,
+            (step_p + step_q).sqrt(),
+            (straight_p + straight_q).sqrt(),
+        )
+    };
     let (q_step, q_straight, q_angle) = if straight_q > 1e-16 {
         let (b, p) = (step_q.sqrt(), straight_q.sqrt());
         (b, p, angle(dot_q / (b * p)))
@@ -231,6 +247,10 @@ pub fn metrics(layout: &Layout, position: &[f64], residual: &[f64], new: &[f64],
             fixed_or_stars(c, 6, 1)
         );
     };
+    if of_matrices.is_some() {
+        let (b, p) = (step_d.sqrt(), straight_d.sqrt());
+        line("D", b, p / factor, angle(dot_d / (b * p)));
+    }
     line("P", step_p.sqrt(), straight_p.sqrt() / factor, angle_p);
     line("Q", q_step, q_straight / factor, q_angle);
     line("T", step, straight / factor, angle(dot / (step * straight)));

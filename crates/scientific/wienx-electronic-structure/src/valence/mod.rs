@@ -11,6 +11,7 @@ pub mod atomic;
 pub mod bands;
 pub mod charge;
 pub mod density;
+pub mod density_matrix;
 pub mod fermi;
 pub mod force;
 pub mod input;

@@ -16,6 +16,7 @@ pub mod gaunt;
 pub mod hamiltonian;
 pub mod input;
 pub mod lattice;
+pub mod orbital;
 pub mod radial;
 pub mod run;
 pub mod select;

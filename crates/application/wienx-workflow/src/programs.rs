@@ -649,6 +649,47 @@ pub fn lapw0(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
+/// `orb -up` or `orb -dn`: the LDA+U potential of one spin from the density matrices of both,
+/// `case.vorbup` and `case.scforbup` (or `dn`).
+pub fn orb(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_orbital::run::Spin;
+    let mut flags = Flags(options.to_vec());
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, false) => Spin::Up,
+        (false, true) => Spin::Down,
+        _ => {
+            return Err(Error::Invalid(
+                "orb needs -up or -dn: the orbital potential is made for one spin of a spin-polarized calculation"
+                    .into(),
+            ))
+        }
+    };
+    if flags.switch("-ud") {
+        return Err(Error::Invalid(
+            "orb -ud (the part between the spins, for spin-orbit coupling) is not available yet".into(),
+        ));
+    }
+    flags.finish()?;
+    let s = load(&format!("{case}.struct"))?;
+    let multiplicities: Vec<usize> = s.sites.iter().map(|site| site.positions.len()).collect();
+    let (own, other) = if spin == Spin::Up { ("up", "dn") } else { ("dn", "up") };
+    let made = wienx_orbital::run::orb(
+        &read(case, "inorb")?,
+        &read(case, &format!("dmat{own}"))?,
+        &read(case, &format!("dmat{other}"))?,
+        &multiplicities,
+        spin,
+    )
+    .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+    wienx_core::files::write(format!("{case}.vorb{own}"), &made.potential)?;
+    wienx_core::files::write(format!("{case}.scforb{own}"), &made.record)?;
+    for correction in &made.corrections {
+        println!(":EORB:{correction:13.8}");
+    }
+    println!("{case}.vorb{own} and {case}.scforb{own} written");
+    Ok(true)
+}
+
 /// The rules of `case.inclmcopy`.
 fn spin_rules(case: &str) -> Result<wienx_density::spin_copy::Rules> {
     in_file(case, "inclmcopy", read(case, "inclmcopy")?.parse())
@@ -948,6 +989,9 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
         (false, true) => "dn",
         (false, false) => "",
     };
+    // The orbital potential of this spin is added (x lapw1 -orb); without a file of it only the mark in
+    // case.energy says so.
+    let orbital = flags.switch("-orb");
     // The upper limit of the eigenvalues above the Fermi energy, in place of the one in case.in1.
     let above: Option<f64> = flags.value("-de")?;
     if above.is_some_and(|de| de.is_nan() || de <= 0.0 || de > 100.0) {
@@ -957,12 +1001,15 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
     }
     flags.finish()?;
     let there = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
-    for (extension, what) in [("vorbup", "orbital potentials"), ("vtau", "meta-GGA potentials")] {
-        if there(extension) {
-            return Err(Error::Invalid(format!(
-                "{case}.{extension} exists: {what} is not available in lapw1 yet"
-            )));
-        }
+    if there("vtau") {
+        return Err(Error::Invalid(format!(
+            "{case}.vtau exists: meta-GGA potentials is not available in lapw1 yet"
+        )));
+    }
+    if orbital && spin.is_empty() {
+        return Err(Error::Invalid(
+            "lapw1 -orb needs -up or -dn: orbital potentials belong to a spin-polarized calculation".into(),
+        ));
     }
     if spin.is_empty() && !there("vsp") && there("vspup") {
         return Err(Error::Invalid(format!(
@@ -978,8 +1025,14 @@ pub fn lapw1(case: &str, options: &[&str]) -> Result<bool> {
     } else {
         String::new()
     };
+    let vorb = if orbital && there(&name("vorb")) {
+        read(case, &name("vorb"))?
+    } else {
+        String::new()
+    };
     let request = run::Request {
         structure: &structure,
+        vorb: orbital.then_some(vorb.as_str()),
         in1: &in1,
         vsp: &read(case, &name("vsp"))?,
         vns: &vns,
@@ -1329,7 +1382,22 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         (false, true) => ("dn", "up"),
         (false, false) => ("", ""),
     };
+    // -orb, as for x lapw2 of WIEN2k: the density matrix of the shells named in case.indm is written, for
+    // the orbital potential
+    let orbital = flags.switch("-orb");
     flags.finish()?;
+    if orbital && spin.is_empty() {
+        return Err(Error::Invalid(
+            "lapw2 -orb needs -up or -dn: the density matrix is written in a spin-polarized calculation only".into(),
+        ));
+    }
+    if orbital && spin_orbit {
+        return Err(Error::Invalid(
+            "lapw2 -orb with -so is not available: with spin-orbit coupling the original takes the density matrix \
+             from lapwdm, which is not migrated"
+                .into(),
+        ));
+    }
     if spin_orbit && partial_charges {
         return Err(Error::Invalid(
             "the partial charges of states with spin-orbit coupling (-so with -qtl or -band) are not available yet"
@@ -1422,7 +1490,13 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     } else {
         None
     };
+    let indm = if orbital && !partial_charges {
+        Some(read(case, if complex { "indmc" } else { "indm" })?)
+    } else {
+        None
+    };
     let files = run::Files {
+        density_matrix: indm.as_deref(),
         in1: &in1,
         energy: &energy,
         energy_other: energy_other.as_deref(),
@@ -1451,6 +1525,9 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     write(case, &name("scf2"), &out.scf)?;
     write(case, &name("weight"), &out.occupation.weight_file)?;
     write(case, &name("clmval"), &out.density)?;
+    if let Some(text) = &out.density_matrix {
+        write(case, &name("dmat"), text)?;
+    }
     report(&out.occupation);
     if let Some(forces) = &out.forces {
         let largest = |f: &[[f64; 3]]| f.iter().flatten().fold(0.0f64, |a, x| a.max(x.abs()));
@@ -1490,7 +1567,10 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
 /// `mixer`: total density of this iteration mixed with the one before, and the total energy.
 pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
     use wienx_mixing::run;
-    Flags(options.to_vec()).finish()?;
+    let mut flags = Flags(options.to_vec());
+    // -orb, as for x mixer of WIEN2k: the density matrices of lapw2 -orb are mixed with the density
+    let orbital = flags.switch("-orb");
+    flags.finish()?;
     // As the script of the original: the calculation is spin-polarized if there is a valence density of spin up.
     let filled = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
     let polarized = filled("clmvalup");
@@ -1562,6 +1642,13 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
         None
     };
 
+    if orbital && !polarized {
+        return Err(Error::Invalid(
+            "mixer -orb: density matrices belong to a spin-polarized calculation".into(),
+        ));
+    }
+    let matrices: [Option<String>; 4] =
+        ["dmatup", "dmatdn", "dmatup_old", "dmatdn_old"].map(|extension| optional(extension).filter(|_| orbital));
     let out = run::run(&run::Files {
         structure: &structure,
         inm: &inm,
@@ -1586,7 +1673,16 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
             old: old.as_deref(),
         }),
         inc_of_spins: inc_of_spins.as_ref().map(|(up, down)| (up.as_str(), down.as_str())),
+        matrices: orbital.then_some(run::Matrices {
+            new: [matrices[0].as_deref(), matrices[1].as_deref()],
+            old: [matrices[2].as_deref(), matrices[3].as_deref()],
+        }),
     })?;
+    if let Some(texts) = &out.matrices {
+        for (text, spin) in texts.iter().zip(["up", "dn"]) {
+            write(case, &format!("dmat{spin}"), text)?;
+        }
+    }
     if out.clear_history {
         // As the original: without an old density a history of the multisecant mixer ends here.
         wienx_core::files::write(format!("{case}.broyd1"), b"")?;
@@ -1642,7 +1738,10 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
 }
 
 /// The five programs of the cycle, each on the files of the case.
-struct Cycle;
+struct Cycle {
+    /// With an orbital potential: `lapw1`, `lapw2` and `mixer` run with `-orb`.
+    orbital: bool,
+}
 
 impl wienx_scf::cycle::Programs for Cycle {
     fn run(
@@ -1667,8 +1766,12 @@ impl wienx_scf::cycle::Programs for Cycle {
         if complex && matches!(step, Step::Lapw1 | Step::Lapw2) {
             options.push("-c");
         }
+        if self.orbital && matches!(step, Step::Lapw1 | Step::Lapw2 | Step::Mixer) {
+            options.push("-orb");
+        }
         let done = match step {
             Step::Lapw0 => lapw0(case, &options),
+            Step::Orb => orb(case, &options),
             Step::Lapw1 => lapw1(case, &options),
             Step::Lapw2 => lapw2(case, &options),
             Step::Lcore => lcore(case, &options),
@@ -1711,6 +1814,8 @@ pub(crate) fn scf_reporting(
     let fixed_moment: Option<String> = flags.value("-fsm")?;
     // an antiferromagnet: spin down from spin up, as runafm_lapw
     let antiferromagnetic = flags.switch("-afm");
+    // an orbital potential (LDA+U), as runsp_lapw -orb
+    let orbital = flags.switch("-orb");
     flags.finish()?;
     // a band structure or densities of states that were ended from outside left the files of the k-mesh aside
     crate::bands::bring_back(case)?;
@@ -1744,6 +1849,7 @@ pub(crate) fn scf_reporting(
         spin_polarized,
         fixed_moment,
         antiferromagnetic,
+        orbital,
         ..defaults
     };
     if antiferromagnetic {
@@ -1795,7 +1901,7 @@ pub(crate) fn scf_reporting(
             _ => {}
         }
     };
-    let summary = cycle::run(case, &settings, &mut Cycle, &mut observe)?;
+    let summary = cycle::run(case, &settings, &mut Cycle { orbital }, &mut observe)?;
     let count = summary.iterations.len();
     match summary.end {
         End::Converged => println!("\nconverged after {count} iterations"),

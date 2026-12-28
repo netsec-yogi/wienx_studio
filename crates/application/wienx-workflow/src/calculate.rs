@@ -1,6 +1,7 @@
 //! A whole calculation as one command: initialisation and cycle, with a record of events for whoever
 //! watches the run from outside.
 
+use crate::hubbard::Hubbard;
 use crate::positions::{self, Frame, Geometry, Relaxation};
 use crate::volume::{self, Point, Series};
 use crate::{init, programs};
@@ -117,6 +118,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut volumes, mut eos_order, mut refinements, mut volume_tolerance) = (None, None, None, None);
     let (mut method, mut threshold, mut steps, mut largest_step, mut fixed) = (None, None, None, None, None);
     let mut layer = None;
+    let (mut shells, mut double_counting) = (None, None);
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -166,6 +168,15 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     "-maxstep" => largest_step = Some(*value),
                     "-fix" => fixed = Some(*value),
                     _ => layer = Some(*value),
+                }
+            }
+            ("-hubbard" | "-dc", 0) => {
+                let value = words
+                    .next()
+                    .ok_or_else(|| Error::Invalid(format!("{word} needs a value")))?;
+                match *word {
+                    "-hubbard" => shells = Some(*value),
+                    _ => double_counting = Some(*value),
                 }
             }
             ("-init", 0) => target = 1,
@@ -232,6 +243,42 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 .into(),
         ));
     }
+    // Hubbard U: the cycle, the band structure and the densities of states get the orbital potential
+    let hubbard = match shells {
+        Some(shells) => Some(Hubbard::new(shells, double_counting)?),
+        None if double_counting.is_some() => return Err(Error::Invalid("-dc belongs to -hubbard".into())),
+        None => None,
+    };
+    if hubbard.is_some() {
+        if !for_init.contains(&"-sp") && !go_on && !post {
+            return Err(Error::Invalid(
+                "Hubbard U needs a spin-polarized calculation (-init -sp): the orbital potential is made for each \
+                 spin from the density matrices of both"
+                    .into(),
+            ));
+        }
+        let unvalidated = [
+            (
+                relaxation.is_some() || for_scf.contains(&"-fc"),
+                "forces and the optimization of positions",
+            ),
+            (
+                between.is_some() || for_scf.contains(&"-afm"),
+                "the cycle of an antiferromagnet (-afm)",
+            ),
+            (for_scf.contains(&"-fsm"), "a fixed spin moment"),
+            (for_scf.contains(&"-so"), "spin-orbit coupling"),
+        ];
+        if let Some((_, what)) = unvalidated.iter().find(|u| u.0) {
+            return Err(Error::Invalid(format!(
+                "Hubbard U does not go with {what} yet: that part of the orbital potential is not migrated"
+            )));
+        }
+        for_scf.push("-orb");
+        for options in [&mut for_bands, &mut for_dos].into_iter().flatten() {
+            options.push("-orb");
+        }
+    }
     // the volumes an earlier run of the series finished, and the geometries of an optimization of positions
     let finished: Vec<Point> = if go_on { volumes_in(&before) } else { Vec::new() };
     let geometries = if go_on { before.clone() } else { String::new() };
@@ -257,7 +304,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         case,
         go_on.then_some(earlier),
         (find_symmetry, exact, set_radii),
-        (&for_init, between),
+        (&for_init, between, hubbard.as_ref()),
         (&for_scf, for_bands.as_deref()),
         (
             series.as_ref().map(|s| (s, finished)),
@@ -386,7 +433,7 @@ fn stages(
     case: &str,
     earlier: Option<Earlier>,
     (find_symmetry, exact, set_radii): (bool, Option<&str>, bool),
-    (for_init, between): (&[&str], Option<&str>),
+    (for_init, between, hubbard): (&[&str], Option<&str>, Option<&Hubbard>),
     (for_scf, for_bands): (&[&str], Option<&[&str]>),
     (series, relaxation): Planned<'_>,
     record: &mut Record,
@@ -426,6 +473,11 @@ fn stages(
             record.add(json!({ "event": "afminput", "operation": operation, "used": used }));
         }
         wienx_core::files::write(initialised(case), "")?;
+    }
+    // the inputs of the orbital potential, for the atoms as the initialisation left them; written again when
+    // a calculation goes on, so that it goes on with the settings it is given
+    if let Some(hubbard) = hubbard {
+        record.add(hubbard.prepare(case)?);
     }
     // a path that cannot be made is refused now and not after the cycle
     if let Some(options) = for_bands {

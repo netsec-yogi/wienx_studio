@@ -267,6 +267,8 @@ struct Asked {
     keep_path: bool,
     lattice_only: bool,
     keep_insp: bool,
+    /// With the orbital potential of a calculation with Hubbard U.
+    orbital: bool,
     window: (f64, f64),
     weight: Option<Weight>,
 }
@@ -278,6 +280,7 @@ fn asked(options: &[&str]) -> Result<Asked> {
     let keep_path = flags.switch("-klist");
     let lattice_only = flags.switch("-lattice");
     let keep_insp = flags.switch("-insp");
+    let orbital = flags.switch("-orb");
     let low: f64 = flags.value("-emin")?.unwrap_or(-14.0);
     let high: f64 = flags.value("-emax")?.unwrap_or(8.0);
     let atoms: Option<String> = flags.value("-atom")?;
@@ -339,6 +342,7 @@ fn asked(options: &[&str]) -> Result<Asked> {
         keep_path,
         lattice_only,
         keep_insp,
+        orbital,
         window: (low, high),
         weight,
     })
@@ -413,11 +417,18 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
         keep_path,
         lattice_only,
         keep_insp,
+        orbital,
         window: (low, high),
         weight,
     } = asked(options)?;
     bring_back(case)?;
     let spin_polarized = filled(case, "vspup") && filled(case, "vspdn");
+    if orbital && !(spin_polarized && filled(case, "vorbup") && filled(case, "vorbdn")) {
+        return Err(Error::Invalid(format!(
+            "-orb: {case}.vorbup and {case}.vorbdn are not there: the orbital potential of a calculation with \
+             Hubbard U (scf -orb) is needed"
+        )));
+    }
     if !spin_polarized && !filled(case, "vsp") {
         return Err(Error::Invalid(format!(
             "{case}.vsp is not there: the band structure needs the potential of a converged calculation"
@@ -475,7 +486,10 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
         };
         // the eigenvalues of both spins first: the Fermi energy in the head of case.qtl is found from both
         for spin in spins {
-            let options = of(spin);
+            let mut options = of(spin);
+            if orbital {
+                options.push("-orb".into());
+            }
             programs::lapw1(case, &options.iter().map(String::as_str).collect::<Vec<_>>())?;
         }
         for spin in spins {

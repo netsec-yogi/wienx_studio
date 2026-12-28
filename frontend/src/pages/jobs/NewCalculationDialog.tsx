@@ -1,13 +1,29 @@
-import { FileUp } from "lucide-react";
+import { FileUp, Plus, Trash2 } from "lucide-react";
 import { useRef, useState, type SubmitEvent } from "react";
 import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { formatBytes } from "../../lib/format";
-import { PARTS, bandPathError, decimalError, integerError, spinOperationError } from "../../lib/jobs";
+import { PARTS, bandPathError, decimalError, hubbardError, integerError, spinOperationError, type HubbardRow } from "../../lib/jobs";
 import { ApiError, api } from "../../services/api";
 import { useApp } from "../../state/contexts";
 import type { CalculationSettings, JobSummary, KMeshPreview, NewCalculation, Project } from "../../types/api";
+
+const HUBBARD = [
+  { value: "no", label: "No" },
+  { value: "yes", label: "Yes: orbital potential on the shells named below" },
+] as const;
+
+const DOUBLE_COUNTING = [
+  { value: "fll", label: "Fully localized limit (FLL; SIC in WIEN2k)" },
+  { value: "amf", label: "Around the mean field (AMF)" },
+  { value: "hmf", label: "Mean field Hubbard (HMF)" },
+] as const;
+
+const SHELLS = [
+  { value: "d", label: "d" },
+  { value: "f", label: "f" },
+] as const;
 
 const FUNCTIONALS = [
   { value: "PBE", label: "PBE (generalised gradient approximation)" },
@@ -130,6 +146,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [moments, setMoments] = useState("");
   const [fixedMoment, setFixedMoment] = useState("");
   const [spinOperation, setSpinOperation] = useState("");
+  const [hubbard, setHubbard] = useState<"no" | "yes">("no");
+  const [doubleCounting, setDoubleCounting] = useState<"fll" | "amf" | "hmf">("fll");
+  const [shells, setShells] = useState<HubbardRow[]>([{ atom: "", shell: "d", u: "", j: "" }]);
   const [bands, setBands] = useState<"no" | "yes">("no");
   const [bandPath, setBandPath] = useState("");
   const [bandAtom, setBandAtom] = useState("");
@@ -202,6 +221,14 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       relaxing && spin === "yes" && (spinOperation.trim() !== "" || fixedMoment.trim() !== "")
         ? "The positions are not optimized yet with a fixed spin moment or an operation between the spins: the forces are not validated for them."
         : null,
+    hubbard:
+      hubbard !== "yes"
+        ? null
+        : spin !== "yes"
+          ? "Hubbard U needs a spin-polarized calculation: choose it under Magnetism."
+          : fixedMoment.trim() !== "" || spinOperation.trim() !== "" || relaxing
+            ? "Hubbard U is not available yet with a fixed spin moment, an operation between the spins or an optimization of the positions: those parts of the orbital potential are not migrated."
+            : hubbardError(shells),
     file: source === "file" && file === null ? "Choose the struct file of the structure." : null,
     structure:
       source === "project" && projects.find((entry) => entry.id === project)?.has_structure !== true
@@ -289,6 +316,16 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (spin === "yes" && moments.trim() !== "") settings.moments = moments.trim();
     if (spin === "yes" && fixedMoment.trim() !== "") settings.fixed_moment = fixedMoment.trim();
     if (spin === "yes" && spinOperation.trim() !== "") settings.spin_operation = spinOperation.trim();
+    if (hubbard === "yes") {
+      settings.hubbard = {
+        double_counting: doubleCounting,
+        shells: shells.map((entry) => {
+          const atom = entry.atom.trim();
+          const named = /^\d+$/.test(atom) ? { atom: Number(atom) } : { element: atom };
+          return { ...named, shell: entry.shell, u_ev: Number(entry.u), j_ev: entry.j.trim() === "" ? 0 : Number(entry.j) };
+        }),
+      };
+    }
     if (bands === "yes") settings.band_structure = true;
     if (bands === "yes" && bandPath.trim() !== "") settings.band_path = bandPath.trim();
     if (bands === "yes" && bandAtom.trim() !== "") {
@@ -598,6 +635,60 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               error={shown(errors.spinOperation)}
               hint="Empty: both spins are calculated. For an antiferromagnet whose spin down is the image of spin up, only spin up is calculated (afminput and runafm_lapw of WIEN2k), in about half the time. The word auto: the program looks for the symmetry operation that turns every atom into an atom with the opposite starting moment, and ends the calculation with a message if there is none. Or the operation itself, in the coordinates of the struct file: a translation such as 0.5,0.5,0.5, or three rows of rotation and translation such as 0 -1 0 0.5; 1 0 0 0.5; 0 0 1 0.5."
             />
+          )}
+          <SelectField label="Hubbard U (LDA+U)" value={hubbard} options={HUBBARD} onChange={setHubbard} hint="An orbital potential on correlated shells (LDA+U, runsp_lapw -orb of WIEN2k): in every iteration it is made from the density matrix of the shell and added to the Hamiltonian, and its energy to the total energy. It needs a spin-polarized calculation. U and J depend on the material, the shell, the sphere radius and the double counting: none is proposed here; take them from the literature for the compound or from a constrained calculation, and report them with the result." />
+          {hubbard === "yes" && (
+            <fieldset className="stack">
+              <legend>Shells with Hubbard U</legend>
+              <SelectField
+                label="Double counting"
+                value={doubleCounting}
+                options={DOUBLE_COUNTING}
+                onChange={setDoubleCounting}
+                hint="How the part of the interaction that the functional already contains is taken off. Fully localized limit: for shells with nearly whole occupations, as in insulating oxides. Around the mean field: for weakly correlated metals. Mean field Hubbard: as around the mean field, with the mean occupation of both spins together (Anisimov and others, 1991). The energies of different choices cannot be compared."
+              />
+              {shells.map((entry, index) => {
+                const change = (patch: Partial<HubbardRow>) => {
+                  setShells(shells.map((other, at) => (at === index ? { ...other, ...patch } : other)));
+                };
+                return (
+                  <div className="hubbard-row" key={index} role="group" aria-label={`Hubbard shell ${index + 1}`}>
+                    <TextField label={`Atom ${index + 1}`} value={entry.atom} onChange={(atom) => { change({ atom }); }} title="An element, such as Ni: every atom of it. Or the number of one inequivalent atom, from 1 in the order of the struct file the calculation works on." />
+                    <SelectField label={`Shell ${index + 1}`} value={entry.shell} options={SHELLS} onChange={(shell) => { change({ shell }); }} />
+                    <TextField label={`U ${index + 1}`} value={entry.u} onChange={(u) => { change({ u }); }} unit="eV" numeric />
+                    <TextField label={`J ${index + 1}`} value={entry.j} onChange={(j) => { change({ j }); }} unit="eV" numeric />
+                    <Button
+                      icon={<Trash2 size={15} aria-hidden />}
+                      aria-label={`Remove shell ${index + 1}`}
+                      title="Remove this shell"
+                      disabled={shells.length === 1}
+                      onClick={() => {
+                        setShells(shells.filter((_, at) => at !== index));
+                      }}
+                    />
+                  </div>
+                );
+              })}
+              <div className="row">
+                <Button
+                  icon={<Plus size={15} aria-hidden />}
+                  onClick={() => {
+                    setShells([...shells, { atom: "", shell: "d", u: "", j: "" }]);
+                  }}
+                >
+                  Add a shell
+                </Button>
+              </div>
+              <p className="muted">
+                Atom: an element (every inequivalent atom of it) or the number of one inequivalent atom. The shells are d and f: for others WIEN2k has no interaction. U and J in eV; J empty is 0, and the potential is then that of U alone (an effective U). With J above 0 the
+                whole interaction with its Slater integrals is used.
+              </p>
+            </fieldset>
+          )}
+          {shown(errors.hubbard) !== null && (
+            <p className="field__error" role="alert">
+              {errors.hubbard}
+            </p>
           )}
           <TextField
             label="k-points in the whole Brillouin zone"

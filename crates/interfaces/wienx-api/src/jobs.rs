@@ -126,6 +126,108 @@ pub struct CalculationSettings {
     /// (`wienx calculate -positions`); together with `volume_optimization` at every volume of the series.
     #[serde(default)]
     pub position_optimization: Option<PositionOptimization>,
+    /// With it the shells named get an orbital potential (LDA+U, `wienx calculate -hubbard`). The calculation
+    /// must be spin-polarized.
+    #[serde(default)]
+    pub hubbard: Option<Hubbard>,
+}
+
+/// Hubbard U: an orbital potential on correlated shells, made from their density matrices in every iteration.
+/// No value of U or J is assumed: every shell is given with its own.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Hubbard {
+    /// How the part of the interaction that the functional already holds is taken off: `fll` (fully localized
+    /// limit, the default; WIEN2k calls it SIC), `amf` (around the mean field) or `hmf` (mean field Hubbard).
+    #[serde(default)]
+    pub double_counting: Option<String>,
+    /// At least one shell.
+    pub shells: Vec<HubbardShell>,
+}
+
+/// One shell with an orbital potential: named by `element` (every inequivalent atom of the element) or by
+/// `atom` (one inequivalent atom, counted from one in the order of the struct file the calculation works on).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HubbardShell {
+    #[serde(default)]
+    pub element: Option<String>,
+    #[serde(default)]
+    pub atom: Option<u32>,
+    /// `d` or `f`: the shells WIEN2k has the Slater integrals of.
+    pub shell: String,
+    /// U in eV: above 0, at most 30.
+    pub u_ev: f64,
+    /// J in eV: 0 (default) to U. With J = 0 the potential is the one of U alone ("U effective").
+    #[serde(default)]
+    pub j_ev: Option<f64>,
+}
+
+/// The options `-hubbard …` and `-dc …` of `wienx calculate` for an orbital potential.
+///
+/// # Errors
+/// A message for the first value that cannot be, or if the calculation is one the orbital potential is not
+/// available for (not spin-polarized, an operation between the spins, a fixed spin moment, an optimization of
+/// positions).
+pub fn hubbard_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
+    let Some((s, h)) = settings.and_then(|s| s.hubbard.as_ref().map(|h| (s, h))) else {
+        return Ok(None);
+    };
+    if !s.spin_polarized {
+        return Err("Hubbard U needs a spin-polarized calculation: the orbital potential is made for each spin".into());
+    }
+    if s.spin_operation.is_some() || s.fixed_moment.is_some() || s.position_optimization.is_some() {
+        return Err(
+            "Hubbard U does not go with an operation between the spins, a fixed spin moment or an optimization of \
+             the atomic positions yet: those parts of the orbital potential are not migrated"
+                .into(),
+        );
+    }
+    let scheme = match h.double_counting.as_deref() {
+        None => "fll",
+        Some(m @ ("fll" | "amf" | "hmf")) => m,
+        Some(other) => return Err(format!("the double counting is fll, amf or hmf, got '{other}'")),
+    };
+    if h.shells.is_empty() {
+        return Err("Hubbard U needs at least one shell".into());
+    }
+    let mut words: Vec<String> = Vec::new();
+    let mut seen: Vec<(String, &str)> = Vec::new();
+    for shell in &h.shells {
+        let atom = match (&shell.element, shell.atom) {
+            (Some(e), None) if !e.is_empty() && e.len() <= 2 && e.chars().all(|c| c.is_ascii_alphabetic()) => e.clone(),
+            (Some(e), None) => return Err(format!("'{e}' is not the symbol of an element")),
+            (None, Some(0)) => return Err("the atoms of Hubbard U are counted from one".into()),
+            (None, Some(n)) => n.to_string(),
+            _ => {
+                return Err(
+                    "a shell of Hubbard U is named by an element or by the number of an atom, one of them".into(),
+                )
+            }
+        };
+        if !matches!(shell.shell.as_str(), "d" | "f") {
+            return Err(format!("the shell of Hubbard U is d or f, got '{}'", shell.shell));
+        }
+        let (u, j) = (shell.u_ev, shell.j_ev.unwrap_or(0.0));
+        if !(u > 0.0 && u <= 30.0) {
+            return Err(format!("U must be above 0 and at most 30 eV, got {u}"));
+        }
+        if !(0.0..=u).contains(&j) {
+            return Err(format!("J must be between 0 and U = {u} eV, got {j}"));
+        }
+        let key = (atom.to_ascii_lowercase(), shell.shell.as_str());
+        if seen.contains(&key) {
+            return Err(format!("the shell {} of {atom} is given twice", shell.shell));
+        }
+        seen.push(key);
+        words.push(format!("{atom}:{}:{u}:{j}", shell.shell));
+    }
+    Ok(Some(vec![
+        "-hubbard".to_string(),
+        words.join(";"),
+        "-dc".to_string(),
+        scheme.to_string(),
+    ]))
 }
 
 /// One mRy/bohr in eV/Å (1 Ry = 13.605693123 eV, 1 bohr = 0.529177210903 Å).
@@ -707,6 +809,7 @@ pub fn request(
     let dos_options = dos_options(new.settings.as_ref())?;
     let volume_options = volume_options(new.settings.as_ref())?;
     let position_options = position_options(new.settings.as_ref())?;
+    let hubbard_options = hubbard_options(new.settings.as_ref())?;
     let symmetry_tolerance = match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
         None => None,
         Some(_) if !finds_symmetry(&new) => {
@@ -738,6 +841,7 @@ pub fn request(
         dos_options,
         volume_options,
         position_options,
+        hubbard_options,
     })
 }
 
@@ -870,6 +974,77 @@ mod tests {
         assert!(
             serde_json::from_value::<CalculationSettings>(json!({ "position_optimization": { "steps": 3 } })).is_err()
         );
+    }
+
+    #[test]
+    fn hubbard_u_becomes_the_options_of_calculate() {
+        let of = |body: Value| hubbard_options(Some(&settings(body)));
+        assert_eq!(of(json!({ "spin_polarized": true })).unwrap(), None);
+        assert_eq!(
+            of(json!({ "spin_polarized": true, "hubbard": { "double_counting": "amf", "shells": [
+                { "element": "Ni", "shell": "d", "u_ev": 8.0, "j_ev": 0.95 }, { "atom": 3, "shell": "f", "u_ev": 6.5 }] } }))
+            .unwrap()
+            .unwrap(),
+            ["-hubbard", "Ni:d:8:0.95;3:f:6.5:0", "-dc", "amf"]
+        );
+        let shell = json!({ "element": "Ni", "shell": "d", "u_ev": 8.0 });
+        assert_eq!(
+            of(json!({ "spin_polarized": true, "hubbard": { "shells": [shell] } }))
+                .unwrap()
+                .unwrap()[3],
+            "fll"
+        );
+        for (body, word) in [
+            (json!({ "hubbard": { "shells": [shell] } }), "spin-polarized"),
+            (
+                json!({ "spin_polarized": true, "fixed_moment": "2", "hubbard": { "shells": [shell] } }),
+                "fixed spin moment",
+            ),
+            (
+                json!({ "spin_polarized": true, "position_optimization": {}, "hubbard": { "shells": [shell] } }),
+                "positions",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "shells": [] } }),
+                "at least one",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "double_counting": "lda", "shells": [shell] } }),
+                "fll, amf or hmf",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "shells": [{ "shell": "d", "u_ev": 8.0 }] } }),
+                "one of them",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "shells": [{ "element": "Ni", "atom": 1, "shell": "d", "u_ev": 8.0 }] } }),
+                "one of them",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "shells": [{ "element": "Ni;x", "shell": "d", "u_ev": 8.0 }] } }),
+                "symbol",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "shells": [{ "element": "Ni", "shell": "p", "u_ev": 8.0 }] } }),
+                "d or f",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "shells": [{ "element": "Ni", "shell": "d", "u_ev": 0.0 }] } }),
+                "above 0",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "shells": [{ "element": "Ni", "shell": "d", "u_ev": 0.6, "j_ev": 0.9 }] } }),
+                "between 0 and U",
+            ),
+            (
+                json!({ "spin_polarized": true, "hubbard": { "shells": [shell, { "element": "ni", "shell": "d", "u_ev": 2.0 }] } }),
+                "twice",
+            ),
+        ] {
+            let message = of(body.clone()).unwrap_err();
+            assert!(message.contains(word), "{body}: {message}");
+        }
+        assert!(serde_json::from_value::<CalculationSettings>(json!({ "hubbard": { "shells": [], "u": 3 } })).is_err());
     }
 
     #[test]

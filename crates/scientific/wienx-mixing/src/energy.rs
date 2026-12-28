@@ -65,8 +65,7 @@ const LABELS: [&str; 26] = [
 ];
 
 /// Lines of the cycle that enter the energy of calculations that are not available here.
-const OTHER: [&str; 13] = [
-    "EORB",
+const OTHER: [&str; 12] = [
     "ENLVDW",
     "AEXHFCC",
     "AEXHFVC",
@@ -212,6 +211,8 @@ pub fn read(
         match label(line, 1, 4).as_str() {
             "DEN" => density = value(line, 30)?,
             "SUM" => sum += value(line, 30)?,
+            // the energy of the orbital potential, one line per shell and spin (written by orb)
+            "EOR" if label(line, 1, 5) == "EORB" => sum += value(line, 7)?,
             part @ ("FHF" | "FVA" | "FSU" | "FCO") => {
                 let j = atom(line)?;
                 let fields: Vec<f64> = line
@@ -345,7 +346,7 @@ mod tests {
         assert_eq!(s.forces[0], Some([0.0, 1.0, -1.0, 0.5]));
         assert_eq!(s.forces[1], None);
         assert!(!s.valence_forces);
-        assert!(read(":ITE001:  1. ITERATION\n:EORB:  1.0\n", INC, None, 1, &[1, 1]).is_err());
+        assert!(read(":ITE001:  1. ITERATION\n:ENLVDW:  1.0\n", INC, None, 1, &[1, 1]).is_err());
         assert!(read("no iteration\n", INC, None, 1, &[1, 1]).is_err());
     }
 }

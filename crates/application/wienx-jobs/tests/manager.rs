@@ -149,6 +149,7 @@ fn request(name: &str, what: &str) -> Request {
         dos_options: None,
         volume_options: None,
         position_options: None,
+        hubbard_options: None,
     }
 }
 

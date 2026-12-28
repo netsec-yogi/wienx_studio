@@ -956,6 +956,41 @@ without symmetry, 7 in which the original fails.
     cycle. The whole crystal may drift by the small sum of the forces. At every volume of a series the
     optimization starts from the positions given, not from those of the volume before.
 
+- **Hubbard U (LDA+U)** (2026-12-28; DECISIONS D-062; stage E of docs/ENHANCEMENT_PLAN.md).
+  - *Programs.* `wienx orb -up|-dn` (the orbital potential `case.vorb*` and its energy `:EORB` from U, J and
+    the density matrices; double counting AMF, FLL, HMF), `wienx lapw1 -orb` (the potential in the
+    Hamiltonian), `wienx lapw2 -orb` (the density matrices of the shells of `case.indm`, symmetrized,
+    `case.dmat*`), `wienx mixer -orb` (density matrices mixed with the density, `PRATT` and `MSR1`; `:EORB`
+    in the total energy), `wienx scf -orb` (the iteration of `runsp_lapw -orb`; the first one without `orb`).
+  - *In a calculation.* `wienx calculate -hubbard 'Ni:d:8.0:0.95;2:f:6.0' [-dc fll|amf|hmf]`: shells by element
+    or inequivalent atom, U and J in eV; writes `case.inorb`, `case.indm`, `case.indmc` after the
+    initialisation, records an event `hubbard` with the shells in eV and Ry, runs the cycle with `-orb` and
+    band structure and densities of states with the potential. Setting `hubbard` of a new calculation, the
+    section "Hubbard U (LDA+U)" of the dialog (shell by shell, no value filled in), the settings on the page of
+    the job. A calculation that is continued or post-processed keeps them.
+  - *Evidence* (`validation/compare_orb.py`, run on 2026-12-28, six cases: fcc Ni with FLL and with AMF,
+    antiferromagnetic NiO with two Ni atoms, zincblende MnS without inversion with HMF, hcp Co with two
+    equivalent atoms, GdN with U on 4f; four iterations of `runsp_lapw -orb` of WIEN2k 24.1 each): `orb` on the
+    original's density matrices, 72 files `case.vorb*` and `case.scforb*` byte for byte; `lapw1 -orb` on the
+    original's potentials, eigenvalues within 6e-14 Ry (GdN spin down 1.2e-9 Ry, see the limits); `lapw2 -orb`,
+    48 files of density matrices within 1e-13; the mixer on the original's files, mixed density matrices
+    within 1e-14, densities within 1e-12 relative, `:ENE` as printed, 350 to 470 lines of `case.scfm` per case
+    equal; the whole cycle from the same start, four iterations: `:ENE`, `:DIS`, `:EORB`, `:MMTOT`, `:FER`
+    equal as printed in all six cases, the last density matrices within 3e-10. Tests: 1 CLI test on the
+    golden files of Ni (`validation/golden/hubbard_ni`), unit tests of the crates, the API and the dialog.
+  - *Gates* (2026-12-28): 448 Rust tests, 86 frontend tests, 23 end-to-end steps (one of them this
+    calculation of nickel through the dialog, its first four energies those of the original), all passed.
+  - *Limits.* d and f shells only (for p the original reads a number it never set). Not with forces or
+    position optimization, spin-orbit coupling, a fixed spin moment, an operation between the spins, or
+    without spin polarization. A high-derivative local orbital on the shell with U is refused (as the
+    original), so precision 2 and 3 of the initialisation end with that message for such atoms. Not compared
+    with the original: a shell with a local orbital of the second kind (LO), where WienX follows the
+    weight `1 + overlap` of the original; `nmod` 2 and 3 are not available. For GdN spin down
+    `lapw1` differs from the original by up to 1.2e-9 Ry in the eigenvalues, with and without the orbital
+    potential. That is the rounding noise of this basis, not a difference of method: the original itself
+    gives eigenvalues 3.0e-10 Ry apart with 1 and with 4 threads on the same files (measured on
+    2026-12-28). The cycle agrees as printed.
+
 ## Dependencies introduced in v0.1
 
 Rust: serde, serde_json, toml, thiserror, tracing, tracing-subscriber, rusqlite (bundled SQLite), sha2, time,

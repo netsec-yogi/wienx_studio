@@ -19,6 +19,7 @@ wienx-atomic.workspace = true
 wienx-density.workspace = true
 wienx-potential.workspace = true
 wienx-mixing.workspace = true
+wienx-orbital.workspace = true
 wienx-init.workspace = true
 wienx-scf.workspace = true
 wienx-density-functional.workspace = true

@@ -19,6 +19,7 @@ pub mod charges;
 pub mod energy;
 pub mod files;
 pub mod input;
+pub mod matrices;
 pub mod multisecant;
 pub mod positions;
 pub mod run;

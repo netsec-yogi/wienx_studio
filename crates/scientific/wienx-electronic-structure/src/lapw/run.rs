@@ -11,6 +11,7 @@ use super::element::Element;
 use super::hamiltonian::{add_nonspherical, spherical};
 use super::input::{self, KPoint};
 use super::lattice::Geometry;
+use super::orbital::{add_orbital, Potential};
 use super::warp::{read_coefficients, Warp};
 use super::waves::{self, Carry};
 use super::{LMAX, LOMAX};
@@ -45,6 +46,9 @@ pub struct Request<'a> {
     pub above: Option<f64>,
     /// How many k-points are worked on at the same time.
     pub at_once: AtOnce,
+    /// With the option `-orb`: `case.vorbup` or `case.vorbdn`, the orbital potential that is added to the
+    /// Hamiltonian; empty if there is none yet (the first iteration of a cycle).
+    pub vorb: Option<&'a str>,
 }
 
 /// How many k-points `lapw1` works on at the same time, each on a thread of its own. The k-points do not
@@ -82,11 +86,15 @@ fn solve<T: Element + Field>(
     warp: &Warp<T>,
     w: &waves::Waves,
     window: (f64, f64),
+    orbital: Option<&Potential>,
 ) -> Result<std::result::Result<wienx_faer::interval::Eigen<T>, wienx_faer::interval::Failure>> {
     let n = w.plane_waves + basis.local_orbitals;
     let mut m = spherical(geometry, basis, w, warp)?;
     if !request.nohns {
         add_nonspherical(&mut m, geometry, basis, w)?;
+    }
+    if let Some(potential) = orbital {
+        add_orbital(&mut m, geometry, basis, w, potential)?;
     }
     // SECLR4: the eigenvalues in (EL, EU], at most NUME of them.
     let (mut el, mut eu) = window;
@@ -243,7 +251,7 @@ fn force_file(basis: &Basis) -> Vec<u8> {
 
 /// The headers of `case.vector` and `case.energy`: linearization energies of every atom, those of APW+lo marked
 /// by 200 Ry added.
-fn headers(basis: &Basis, vector: &mut dyn std::io::Write, energy: &mut String) -> Result<()> {
+fn headers(basis: &Basis, marker: f64, vector: &mut dyn std::io::Write, energy: &mut String) -> Result<()> {
     let (width, decimals) = if basis.slots > 3 { (12, 5) } else { (9, 5) };
     for atom in &basis.atoms {
         let e: Vec<f64> = (0..LMAX)
@@ -261,7 +269,7 @@ fn headers(basis: &Basis, vector: &mut dyn std::io::Write, energy: &mut String) 
             .collect();
         put(vector, &reals(e.iter().copied()))?;
         put(vector, &reals(elo.iter().copied()))?;
-        for v in e.iter().chain(&[0.0]) {
+        for v in e.iter().chain(&[marker]) {
             energy.push_str(&fixed_or_stars(*v, width, decimals));
         }
         energy.push('\n');
@@ -288,6 +296,10 @@ fn k_points<T: Element + Field + Send + Sync>(
 ) -> Result<()> {
     let warp = Warp::<T>::new(request.structure, &read_coefficients(request.vns)?);
     out.output.push_str(&warp.output);
+    let orbital = match request.vorb {
+        Some(text) => Potential::read(text, basis.atoms.len())?,
+        None => None,
+    };
     let nlo = basis.local_orbitals;
     let cxz = !geometry.ortho && geometry.lattice.get(0..3) == Some("CXZ");
     let mut carry = Carry::default();
@@ -321,7 +333,7 @@ fn k_points<T: Element + Field + Send + Sync>(
                 Err(e) => refused = Some(e),
             }
         }
-        let one = |w: &waves::Waves| solve(request, geometry, basis, &warp, w, window);
+        let one = |w: &waves::Waves| solve(request, geometry, basis, &warp, w, window, orbital.as_ref());
         let solved: Vec<_> = if batch.len() < 2 {
             batch.iter().map(one).collect()
         } else {
@@ -544,6 +556,14 @@ pub fn run_into(request: &Request, complex: bool, vector: &mut dyn std::io::Writ
         basis.angular - 1,
         basis.lnsmax
     );
+    let orbital = match request.vorb {
+        Some(text) => Potential::read(text, mesh.len())?,
+        None => None,
+    };
+    if let Some(potential) = &orbital {
+        potential.check(&basis)?;
+        out.scf.push_str(&potential.record());
+    }
     out.scf.push_str(&basis.scf);
     out.nsh = force_file(&basis);
     let points = input::read_klist(request.klist)?;
@@ -565,7 +585,13 @@ pub fn run_into(request: &Request, complex: bool, vector: &mut dyn std::io::Writ
             "case.in1: printing the wave functions (WFPRI) is not available; use WFFIL".into(),
         ));
     }
-    headers(&basis, vector, &mut out.energy)?;
+    // with -orb the header of case.energy says so, also while there is no potential yet (lapw2 looks for it)
+    headers(
+        &basis,
+        if request.vorb.is_some() { -99.0 } else { 0.0 },
+        vector,
+        &mut out.energy,
+    )?;
     basis.round_apw_energies();
     let rnn = geometry.rmt.iter().copied().fold(f64::INFINITY, f64::min);
     let rkm = given.rkmax / rnn;

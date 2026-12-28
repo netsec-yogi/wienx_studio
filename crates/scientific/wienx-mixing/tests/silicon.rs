@@ -49,6 +49,7 @@ fn files<'a>(i: &'a Inputs, inm: &'a str) -> Files<'a> {
         restart_mark: false,
         step_limit: None,
         down: None,
+        matrices: None,
         inc_of_spins: None,
         in1: Some("WFFIL  EF= 0.50000       (WFFIL, WFPRI, ENFIL, SUPWF)\n"),
     }

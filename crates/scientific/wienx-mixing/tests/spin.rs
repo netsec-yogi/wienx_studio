@@ -43,6 +43,7 @@ fn first_call_of_a_spin_polarized_cycle_is_that_of_the_original() {
         in1c: None,
         restart_mark: false,
         step_limit: None,
+        matrices: None,
         down: Some(Down {
             valence: &down.0,
             core: Some(&down.1),

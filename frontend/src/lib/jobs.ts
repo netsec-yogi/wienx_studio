@@ -91,6 +91,61 @@ export function spinOperationError(text: string, moments: string, fixedMoment: s
   return null;
 }
 
+/** One row of the Hubbard U section of a new calculation, as typed. */
+export interface HubbardRow {
+  atom: string;
+  shell: "d" | "f";
+  u: string;
+  j: string;
+}
+
+const DECIMAL = /^(\d+\.?\d*|\.\d+)$/;
+
+/** What is wrong with a shell of Hubbard U as typed, or null. `row` counts from one. */
+export function hubbardRowError(entry: HubbardRow, row: number): string | null {
+  const atom = entry.atom.trim();
+  if (atom === "") return `Shell ${row}: name the element (such as Ni) or the number of the atom.`;
+  if (!/^[A-Za-z]{1,2}$/.test(atom) && !/^[1-9]\d*$/.test(atom)) return `Shell ${row}: the atom is the symbol of an element, such as Ni, or the number of an inequivalent atom, from 1.`;
+  const u = entry.u.trim();
+  if (u === "") return `Shell ${row}: U is needed. No value is assumed.`;
+  if (!DECIMAL.test(u) || !(Number(u) > 0 && Number(u) <= 30)) return `Shell ${row}: U must be above 0 and at most 30 eV.`;
+  const j = entry.j.trim();
+  if (j !== "" && (!DECIMAL.test(j) || Number(j) > Number(u))) return `Shell ${row}: J must be between 0 and U.`;
+  return null;
+}
+
+/** The first error of the shells of Hubbard U, a shell given twice included. */
+export function hubbardError(rows: readonly HubbardRow[]): string | null {
+  if (rows.length === 0) return "Hubbard U needs at least one shell.";
+  for (const [index, entry] of rows.entries()) {
+    const error = hubbardRowError(entry, index + 1);
+    if (error !== null) return error;
+  }
+  const keys = rows.map((entry) => `${entry.atom.trim().toLowerCase()} ${entry.shell}`);
+  const twice = keys.find((key, index) => keys.indexOf(key) !== index);
+  return twice === undefined ? null : `The shell ${twice} is given twice.`;
+}
+
+const DOUBLE_COUNTING: Record<string, string> = {
+  fll: "fully localized limit",
+  amf: "around the mean field",
+  hmf: "mean field Hubbard",
+};
+
+/** The options -hubbard … -dc … of a job in words, or null if they are not of that form. */
+export function describeHubbard(options: readonly string[]): string | null {
+  const shells = options[options.indexOf("-hubbard") + 1];
+  if (!options.includes("-hubbard") || shells === undefined) return null;
+  const scheme = options.includes("-dc") ? options[options.indexOf("-dc") + 1] : "fll";
+  const words = shells.split(";").map((word) => {
+    const [atom, shell, u, j] = word.split(":");
+    if (atom === undefined || shell === undefined || u === undefined) return word;
+    const who = /^\d+$/.test(atom) ? `atom ${atom}` : atom;
+    return `${who} ${shell}: U = ${u} eV, J = ${j ?? "0"} eV`;
+  });
+  return `${words.join("; ")} (double counting: ${DOUBLE_COUNTING[scheme ?? ""] ?? scheme ?? "–"})`;
+}
+
 export function integerError(text: string, what: string, min: number, max: number): string | null {
   const value = text.trim();
   if (value === "") return null;

@@ -228,6 +228,7 @@ fn complete_run_agrees<T: wienx_electronic_structure::lapw::element::Element>(go
         nohns: false,
         above: None,
         at_once: wienx_electronic_structure::lapw::run::AtOnce::ONE,
+        vorb: None,
     };
     let out = run(&request, T::COMPLEX).expect("lapw1");
     assert_eq!((out.k_points, out.eigenvalues.clone()), (2, vec![15, 17]));

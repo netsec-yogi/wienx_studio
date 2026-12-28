@@ -45,8 +45,11 @@ pub struct Layout {
     pub waves: usize,
     /// Length of the plane-wave part (`NPLANE`).
     pub plane: usize,
-    /// Length of plane-wave and sphere part together (`NCLM`); the whole length here (`MAXMIX`).
+    /// Length of plane-wave and sphere part together (`NCLM`): the whole length (`MAXMIX`) unless density
+    /// matrices follow.
     pub length: usize,
+    /// Number of entries after that which belong to density matrices (`NJustDen - NCLM`).
+    pub matrices: usize,
     /// `scl_plane`.
     pub plane_scale: f64,
     /// `Degen`: square root of the size of the star of each plane-wave entry.
@@ -136,6 +139,7 @@ impl Layout {
             waves: vectors.len(),
             plane,
             length: plane + radial * spins,
+            matrices: 0,
             plane_scale: volume.sqrt() * sqrt_four_pi(),
             degeneracy,
             low_waves: low_waves.clamp(1, 64),
