@@ -6,8 +6,9 @@ WienX Studio as its interface. The permanent instructions for the project are in
 **Status: v0.1 in progress.** WienX runs a self-consistent calculation, without spin polarization or with it (collinear; ferromagnetic or antiferromagnetic start, fixed spin moment), from the
 structure of a project or a WIEN2k struct file, on the command line (`wienx init`, `wienx scf`) and from the application (Job Manager), and
 reproduces WIEN2k 24.1 on the cases it was compared on. Around that cycle it optimizes the volume of a cell (a series of
-volumes with the Birch-Murnaghan equation of state, as `x optimize` and `eosfit`); it has no
-forces, so atomic positions are not relaxed, and spin-orbit coupling only as single programs (`wienx lapwso`, `wienx lapw2 -so`), not in the cycle; band structures and densities of states follow a converged cycle. What exists:
+volumes with the Birch-Murnaghan equation of state, as `x optimize` and `eosfit`) and the atomic positions (total
+forces as WIEN2k computes them, steps by BFGS, L-BFGS or conjugate gradients of its own); it has no
+forces with spin-orbit coupling, and spin-orbit coupling only as single programs (`wienx lapwso`, `wienx lapw2 -so`), not in the cycle; band structures and densities of states follow a converged cycle. What exists:
 
 - the application layer: projects, structure editing and validation, CIF and WIEN2k struct import, a symmetry
   search, hardware detection, a numerical verification run, calculations as jobs, one API for desktop and server;
@@ -74,6 +75,9 @@ wienx dstart CASE [-up|-dn] [-fft] [-super] [-lcore]   # x dstart
 wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEsol); spin-polarized if CASE.clmup/clmdn exist
 # spin-polarized: wienx init CASE -sp [-moments ud...], then wienx scf CASE (as init_lapw -sp and runsp_lapw);
 # fixed spin moment: wienx scf CASE -fsm M (as runfsm_lapw -m M)
+# forces: wienx scf CASE -fc 1 (as run_lapw -fc 1: total forces in CASE.scf, lines :FOR and :FGL, mRy/bohr)
+# atomic positions: wienx calculate CASE -positions bfgs -fmax 2 [-fix 1,3] [-fixz 0,0.25] -init ... -scf ...
+#   (not a program of WIEN2k: an optimizer of WienX around the cycle; CASE.outputmin, CASE_start.struct)
 # antiferromagnet with the symmetry between the spins: wienx afminput CASE -find looks for the operation between
 #   the spins (or it is given: -shift 0.5,0.5,0.5, -op "R R R T; R R R T; R R R T", or CASE.struct_supergroup)
 #   and writes the rules CASE.inclmcopy, then wienx scf CASE -afm (as
@@ -125,6 +129,8 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/validate_kpath_symmetry.py WORKDIR` | the lines `wienx kpath` adds for a crystal of lower symmetry than its lattice, by eigenvalues of `wienx lapw1` on all images of every line of the lattice's path: every kind of line must be on the path, no added line may equal another |
 | `validation/compare_instgen.py WORKDIR` | `wienx instgen` against `instgen_lapw` for every element with `-up`, `-dn`, `-nm` and `-ask` |
 | `validation/compare_clmcopy.sh WORKDIR [-golden]` | `wienx clmcopy` against the original on the test cases of `afminput` (NiO, CuO, Cr) and on a small case with a record of `lapw2` and forces; the original is also built with double-precision phases for it |
+| `validation/compare_forces.py WORKDIR [CASES] [-keep]` | Forces: `wienx lapw2` in mode `FOR` (`:FVA`, `:FSU`) and the total-force lines of `wienx mixer` against the original on 14 cases, on the original's eigenvectors and on WienX's own |
+| `validation/compare_relax.py WORKDIR [cycle\|difference\|methods]` | `wienx scf -fc` against `run_lapw -fc`; the force against the energy difference of displaced cells; `wienx calculate -positions` with the three methods on a cell with six free coordinates (about 8 minutes) |
 | `validation/compare_afminput.sh WORKDIR [-golden]` | `wienx afminput` against the original (unchanged, and with its defect D-33 mended) on its three test cases and on Cr, FeF2 in two cells and MnTe; the rules of both are also tested on the densities of `dstart` (`afminput_density.py`) |
 | `validation/compare_spin_mixer.py WORKDIR` | `wienx mixer` with two spins against the comparison build of the original: `PRATT`, first `MSR1` step, superposed core, equal spins |
 | `validation/scf_with_lapw0.sh FILE.struct WORKDIR` | Runs a full SCF of the original twice, once with `wienx lapw0` in place of its `lapw0`, and compares the energies of every iteration |

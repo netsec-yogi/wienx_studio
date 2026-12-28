@@ -5,7 +5,7 @@ import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { cornerName } from "./pages/jobs/BandPlot";
 import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
-import type { BandStructure, DensityOfStates, EquationOfState, JobDetail } from "./types/api";
+import type { BandStructure, DensityOfStates, EquationOfState, GeometryRecord, JobDetail } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -684,6 +684,155 @@ describe("calculations", () => {
       radius_reduction: "4",
       volume_optimization: { range_percent: 6, points: 5, order: 3, refinements: 2, tolerance_percent: 0.1 },
     });
+  });
+
+  it("sends a position optimization with its threshold in eV/Å and what is held in place", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "relax" } });
+    // the fields belong to the kinds that optimize positions
+    expect(dialog.queryByLabelText("Force threshold (eV/Å)")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "positions" } });
+    expect(dialog.getByLabelText<HTMLInputElement>("Force threshold (eV/Å)").value).toBe("0.05");
+    expect(dialog.queryByLabelText("Number of volumes")).toBeNull();
+    // values out of range, half a layer and a list that is no list are not sent
+    fireEvent.change(dialog.getByLabelText("Force threshold (eV/Å)"), { target: { value: "5" } });
+    fireEvent.change(dialog.getByLabelText("Largest step of an atom (bohr)"), { target: { value: "2" } });
+    fireEvent.change(dialog.getByLabelText("Atoms held in place"), { target: { value: "1;2" } });
+    fireEvent.change(dialog.getByLabelText("From z"), { target: { value: "0.5" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("The force threshold must be between 0.001 and 1 eV/Å.")).toBeTruthy();
+    expect(dialog.getByText("The largest step must be between 0.01 and 1 bohr.")).toBeTruthy();
+    expect(dialog.getByText("The atoms held in place are whole numbers from 1 with commas, such as 1,3.")).toBeTruthy();
+    expect(dialog.getByText("Give both bounds of the layer, or none.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("To z"), { target: { value: "0.2" } });
+    expect(dialog.getByText("The layer lies between 0 and 1 in z, the lower bound first.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Force threshold (eV/Å)"), { target: { value: "0.01" } });
+    fireEvent.change(dialog.getByLabelText("Largest step of an atom (bohr)"), { target: { value: "0.1" } });
+    fireEvent.change(dialog.getByLabelText("Atoms held in place"), { target: { value: "1, 3" } });
+    fireEvent.change(dialog.getByLabelText("From z"), { target: { value: "0" } });
+    fireEvent.change(dialog.getByLabelText("To z"), { target: { value: "0.25" } });
+    fireEvent.change(dialog.getByLabelText("Method"), { target: { value: "lbfgs" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings.position_optimization).toEqual({
+      method: "lbfgs",
+      force_threshold_ev_angstrom: 0.01,
+      max_steps: 40,
+      max_displacement_bohr: 0.1,
+      fixed_atoms: [1, 3],
+      fixed_layer: [0, 0.25],
+    });
+    expect(sent.settings.volume_optimization).toBeUndefined();
+  });
+
+  it("sends both optimizations for the combined kind and refuses positions with a fixed spin moment", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "both" } });
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "volume_positions" } });
+    // one field for the sphere radii, in the part of the volumes
+    expect(dialog.getAllByLabelText("Reduction of the sphere radii (%)")).toHaveLength(1);
+    fireEvent.change(dialog.getByLabelText("Magnetism"), { target: { value: "yes" } });
+    fireEvent.change(dialog.getByLabelText("Fixed spin moment (μB)"), { target: { value: "2" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText(/The positions are not optimized yet with a fixed spin moment/)).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Fixed spin moment (μB)"), { target: { value: "" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings).toMatchObject({
+      volume_optimization: { range_percent: 10, points: 5 },
+      position_optimization: { method: "bfgs", force_threshold_ev_angstrom: 0.05, max_steps: 40, max_displacement_bohr: 0.2 },
+    });
+  });
+
+  it("shows the force history, the geometries and the last positions on the page of a position optimization", async () => {
+    const geometry = (number: number, energy: number, force: number, displacement: number, converged: boolean): GeometryRecord => ({
+      state: "finished",
+      number,
+      of: 40,
+      displacement,
+      energy,
+      energy_text: energy.toFixed(8),
+      largest_force: force,
+      largest_force_ev_angstrom: force * 0.025711034,
+      converged,
+    });
+    const relaxed: JobDetail = {
+      ...JOB,
+      job: { ...JOB.job, id: "j-pos", name: "relax", position_options: ["-positions", "bfgs", "-fmax", "1.0000", "-fix", "2"] },
+      geometries: 3,
+      geometry_records: [geometry(1, -4778.18738151, 124.731654, 0, false), geometry(2, -4778.20697832, 12.362994, 0.2, false), geometry(3, -4778.20727761, 0.206359, 0.0224, true)],
+      relaxation: {
+        converged: true,
+        geometries: 3,
+        method: "bfgs",
+        threshold: 1,
+        threshold_ev_angstrom: 0.025711034,
+        largest_force: 0.206359,
+        largest_force_ev_angstrom: 0.005306,
+        energy: -4778.20727761,
+        energy_change: -0.0198961,
+        fixed: [2],
+        positions: [
+          [0.13983648, 0.13983648, 0.13983648],
+          [0.9, 0.9, 0.9],
+        ],
+      },
+      iteration_records: JOB.iteration_records.map((record, index) => ({ ...record, geometry: 1, largest_force: 100, total_forces: index > 0, force_converged: index > 0 ? true : null })),
+    };
+    installFakeBackend({ jobs: [relaxed, JOB] });
+    window.location.hash = "#/jobs/j-pos";
+    render(<App />);
+    // an optimization opens on its geometries
+    const tab = await screen.findByRole("tab", { name: "Position optimization" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("img", { name: /Largest force per geometry, logarithmic scale: 3 geometries, the last at 0\.0053 eV\/Å, threshold 0\.0257 eV\/Å/ })).toBeTruthy();
+    expect(screen.getByText("The forces are below the threshold: the positions are optimized.")).toBeTruthy();
+    expect(screen.getByText("BFGS")).toBeTruthy();
+    expect(screen.getByText("0.0257 eV/Å (1.000 mRy/bohr)")).toBeTruthy();
+    expect(screen.getByText("0.0053 eV/Å (0.206 mRy/bohr)")).toBeTruthy();
+    expect(screen.getByText("19.896 mRy")).toBeTruthy();
+    const rows = within(screen.getByRole("table", { name: "Geometries of the optimization" })).getAllByRole("row");
+    expect(rows).toHaveLength(4);
+    expect(rows[1]?.textContent).toContain("-4778.18738151");
+    expect(rows[1]?.textContent).toContain("3.2070");
+    expect(rows[3]?.textContent).toContain("forces below the threshold");
+    const atoms = within(screen.getByRole("table", { name: "Atomic positions of the last geometry" })).getAllByRole("row");
+    expect(atoms).toHaveLength(3);
+    expect(atoms[1]?.textContent).toContain("0.13983648");
+    expect(screen.getByRole("button", { name: "Export geometries (CSV)" })).toBeTruthy();
+    // the iterations say which geometry they belong to, and which forces are only partial
+    fireEvent.click(screen.getByRole("tab", { name: "Convergence" }));
+    const iterations = within(screen.getByRole("table", { name: "SCF iterations" }));
+    expect(iterations.getByRole("columnheader", { name: "Geometry" })).toBeTruthy();
+    expect(iterations.getByRole("columnheader", { name: "Largest force (eV/Å)" })).toBeTruthy();
+    expect(iterations.getByText("2.5711 (partial)")).toBeTruthy();
+    cleanup();
+    // another calculation has no such tab and no force columns
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    expect(await screen.findByRole("tab", { name: "Convergence" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Position optimization" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Largest force (eV/Å)" })).toBeNull();
   });
 
   it("shows the volumes, the fitted curve and its parameters on the page of a volume optimization", async () => {

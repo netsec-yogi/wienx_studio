@@ -530,6 +530,8 @@ impl App {
                 answer["end"] = to_json(&progress.end)?;
                 answer["volume_records"] = to_json(&progress.volumes)?;
                 answer["eos"] = to_json(&progress.eos)?;
+                answer["geometry_records"] = to_json(&progress.geometries)?;
+                answer["relaxation"] = to_json(&progress.relaxation)?;
                 Ok((200, answer))
             }
             ("POST", ["jobs", id, "cancel"]) => {

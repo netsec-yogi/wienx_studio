@@ -116,7 +116,20 @@ impl Stars {
     }
 }
 
-/// The Fourier coefficient of the valence density for every star.
+/// What [`density`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Interstitial {
+    /// The Fourier coefficient of the valence density for every star.
+    pub coefficients: Vec<Complex64>,
+    /// If asked for: per star the sum for the force, not yet scaled.
+    pub kinetic: Option<Vec<Complex64>>,
+    /// One over the number of mesh points, the factor the sums for the force still need.
+    pub scale: f64,
+}
+
+/// The Fourier coefficient of the valence density for every star; with `force` also the sums for the term of
+/// the force on the surfaces of the spheres ([`super::force::surface`]) and the factor they are to be scaled
+/// with, one over the number of mesh points.
 ///
 /// `vector` holds `case.vector`; `orbitals` is the number of basis functions that are local orbitals; `bands`
 /// are the eigenvalues of `case.energy`, by which the original selects the states here.
@@ -134,12 +147,15 @@ pub fn density(
     bands: &Bands,
     occupation: &Occupation,
     emin: f64,
-) -> Result<Vec<Complex64>> {
+    force: bool,
+) -> Result<Interstitial> {
     let (mut reader, _) = Reader::new(vector, atoms, complex)?;
     let mut size = [0usize; 3];
     let mut kmax = [0i32; 3];
     let mut sum: Option<Grid> = None;
     let mut work: Option<Grid> = None;
+    // Σ w (|∇ψ|² − ε |ψ|²) on the mesh, for the force
+    let mut kinetic: Option<Grid> = None;
     let fft_error = |e: wienx_fft::Error| Error::Invalid(format!("mesh of the interstitial density: {e}"));
     let mut kkk = 0;
     while let Some(point) = reader.next_point()? {
@@ -161,6 +177,9 @@ pub fn density(
             }
             sum = Some(Grid::zeros(size).map_err(fft_error)?);
             work = Some(Grid::zeros(size).map_err(fft_error)?);
+            if force {
+                kinetic = Some(Grid::zeros(size).map_err(fft_error)?);
+            }
         }
         if kkk >= bands.points() || bands.counts[kkk] != point.energies.len() {
             return Err(Error::Invalid(format!(
@@ -203,18 +222,47 @@ pub fn density(
             for (s, v) in total.values_mut().iter_mut().zip(grid.values()) {
                 s.re += w * (v.re * v.re + v.im * v.im);
             }
+            if let Some(tloc) = kinetic.as_mut() {
+                let we = -w * point.energies[je1 - 1];
+                for (s, v) in tloc.values_mut().iter_mut().zip(grid.values()) {
+                    s.re += we * (v.re * v.re + v.im * v.im);
+                }
+                // the three Cartesian components of (k + K) ψ
+                for ii in 0..3 {
+                    grid.values_mut().fill(Complex64::default());
+                    for i in 0..waves {
+                        let g = point.indices[i];
+                        let b = &geometry.br1[ii];
+                        let component = (point.k[0] + f64::from(g[0])) * b[0]
+                            + (point.k[1] + f64::from(g[1])) * b[1]
+                            + (point.k[2] + f64::from(g[2])) * b[2];
+                        let at = grid.index_of([i64::from(g[0]), i64::from(g[1]), i64::from(g[2])]);
+                        grid.values_mut()[at] = component * point.vectors[je1 - 1][i];
+                    }
+                    Fast.transform(grid, Direction::Forward);
+                    for (s, v) in tloc.values_mut().iter_mut().zip(grid.values()) {
+                        s.re += w * (v.re * v.re + v.im * v.im);
+                    }
+                }
+            }
         }
     }
     let Some(mut total) = sum else {
         return Err(Error::Invalid("case.vector holds no k-point".into()));
     };
     Fast.transform(&mut total, Direction::Backward);
-    total.scale(1.0 / (size[0] * size[1] * size[2]) as f64);
+    let fftin = 1.0 / (size[0] * size[1] * size[2]) as f64;
+    total.scale(fftin);
+    // the sum for the force is transformed back and left without the factor, which its user applies
+    if let Some(tloc) = kinetic.as_mut() {
+        Fast.transform(tloc, Direction::Backward);
+    }
 
     // One value per member of every star. As in the original, the rest of a star is left out when one of its
     // members lies outside the mesh, and the values of the stars after it move up by the members left out.
     let members: usize = stars.members.iter().map(Vec::len).sum();
     let mut rho1 = vec![Complex64::default(); members + 1];
+    let mut ekin1 = vec![Complex64::default(); if kinetic.is_some() { members + 1 } else { 0 }];
     let mut index = 0;
     'stars: for star in &stars.members {
         for g in star {
@@ -224,25 +272,41 @@ pub fn density(
                     continue 'stars;
                 }
             }
-            rho1[index - 1] = total.values()[total.index_of([i64::from(g[0]), i64::from(g[1]), i64::from(g[2])])];
+            let at = total.index_of([i64::from(g[0]), i64::from(g[1]), i64::from(g[2])]);
+            rho1[index - 1] = total.values()[at];
+            if let Some(tloc) = &kinetic {
+                ekin1[index - 1] = tloc.values()[at];
+            }
         }
     }
     let volin = 1.0 / geometry.volume;
     let mut coefficients = Vec::with_capacity(stars.vectors.len());
+    let mut sums = Vec::with_capacity(if kinetic.is_some() { stars.vectors.len() } else { 0 });
     let mut at = 0;
     for phases in &stars.phases {
-        let mut value = Complex64::default();
+        let (mut value, mut ekin) = (Complex64::default(), Complex64::default());
         for phase in phases {
-            value += if complex {
-                rho1[at] * phase.conj()
+            let factor = if complex {
+                phase.conj()
             } else {
-                rho1[at] * phase.re
+                Complex64::new(phase.re, 0.0)
             };
+            value += rho1[at] * factor;
+            if kinetic.is_some() {
+                ekin += ekin1[at] * factor;
+            }
             at += 1;
         }
         coefficients.push(value * volin);
+        if kinetic.is_some() {
+            sums.push(ekin);
+        }
     }
-    Ok(coefficients)
+    Ok(Interstitial {
+        coefficients,
+        kinetic: kinetic.map(|_| sums),
+        scale: fftin,
+    })
 }
 
 /// The second part of `case.clmval`.

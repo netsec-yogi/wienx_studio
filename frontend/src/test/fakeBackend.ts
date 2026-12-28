@@ -254,6 +254,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
           symmetry_tolerance: request.settings?.symmetry_tolerance ?? null,
           spin_operation: request.settings?.spin_operation ?? null,
           volume_options: request.settings?.volume_optimization === undefined ? null : ["-volumes"],
+          position_options: request.settings?.position_optimization === undefined ? null : ["-positions", "bfgs"],
           set_radii: request.struct_file === undefined || request.settings?.set_radii === true,
         },
         elapsed_seconds: 1,

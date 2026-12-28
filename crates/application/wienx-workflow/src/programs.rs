@@ -1412,12 +1412,23 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
         if on_path { String::new() } else { read(case, "kgen")? },
         read(case, &name("vsp"))?,
     );
+    // for the force of the valence states: the non-spherical potential and what lapw1 left of it; without
+    // them only the term on the surfaces of the spheres is formed, as in the original
+    let for_forces = if input.mode == "FOR" {
+        Some((
+            std::fs::read_to_string(format!("{case}.{}", name("vns"))).unwrap_or_default(),
+            std::fs::read(format!("{case}.{}", name("nsh"))).unwrap_or_default(),
+        ))
+    } else {
+        None
+    };
     let files = run::Files {
         in1: &in1,
         energy: &energy,
         energy_other: energy_other.as_deref(),
         kgen: &kgen,
         vsp: &vsp,
+        forces: for_forces.as_ref().map(|(vns, nsh)| (vns.as_str(), nsh.as_slice())),
         vector: wienx_electronic_structure::valence::vector::Source::File(Path::new(&vector)),
         complex,
         threads: crate::estimate::threads(),
@@ -1441,6 +1452,22 @@ pub fn lapw2(case: &str, options: &[&str]) -> Result<bool> {
     write(case, &name("weight"), &out.occupation.weight_file)?;
     write(case, &name("clmval"), &out.density)?;
     report(&out.occupation);
+    if let Some(forces) = &out.forces {
+        let largest = |f: &[[f64; 3]]| f.iter().flatten().fold(0.0f64, |a, x| a.max(x.abs()));
+        match &forces.valence {
+            Some(valence) => println!(
+                "lapw2: force of the valence states, largest component {:.6} mRy/bohr in the spheres and {:.6} on \
+                 their surfaces",
+                largest(valence),
+                largest(&forces.surface)
+            ),
+            None => println!(
+                "lapw2: {case}.{} or {case}.{} is empty: only the surface term of the force is given",
+                name("vns"),
+                name("nsh")
+            ),
+        }
+    }
     println!(
         "lapw2: {:.6} valence electrons, sum of eigenvalues {:.9} Ry, charge in the spheres {}",
         out.electrons,
@@ -1675,6 +1702,8 @@ pub(crate) fn scf_reporting(
     let mut flags = Flags(options.to_vec());
     let energy: Option<String> = flags.value("-ec")?;
     let charge: Option<String> = flags.value("-cc")?;
+    // the forces: limit in mRy/bohr, as run_lapw -fc
+    let force: Option<String> = flags.value("-fc")?;
     let iterations: Option<u32> = flags.value("-i")?;
     let keep_history = flags.switch("-NI");
     let asked_for_spins = flags.switch("-sp");
@@ -1707,7 +1736,7 @@ pub(crate) fn scf_reporting(
         }
         println!("{case}.broyd* files of an earlier run removed (use -NI to continue their history)");
     }
-    let defaults = Settings::with_limits(energy, charge);
+    let defaults = Settings::with_limits(energy, charge, force);
     let settings = Settings {
         iterations: iterations.unwrap_or(defaults.iterations),
         command: format!("wienx scf {case} {}", options.join(" ")).trim_end().to_string(),
@@ -1750,6 +1779,21 @@ pub(crate) fn scf_reporting(
             ),
             Event::Started(..) | Event::Finished(..) => {}
         }
+        match event {
+            Event::Iteration(i) if !i.forces.is_empty() => {
+                if let Some(test) = &i.force_test {
+                    println!("         force test before this cycle: {}", test.words());
+                }
+                let kind = if i.forces.iter().all(|f| f.total) {
+                    "total"
+                } else {
+                    "partial"
+                };
+                let largest = i.forces.iter().map(|f| f.local[0]).fold(0.0f64, f64::max);
+                println!("         {kind} forces, the largest {largest:.3} mRy/bohr");
+            }
+            _ => {}
+        }
     };
     let summary = cycle::run(case, &settings, &mut Cycle, &mut observe)?;
     let count = summary.iterations.len();
@@ -1758,6 +1802,7 @@ pub(crate) fn scf_reporting(
         End::Stopped => println!("\nstopped by the file .stop after {count} iterations"),
         End::EnergyNotConverged => println!("\nenergy in SCF NOT CONVERGED after {count} iterations"),
         End::ChargeNotConverged => println!("\ncharge in SCF NOT CONVERGED after {count} iterations"),
+        End::ForceNotConverged => println!("\nforces in SCF NOT CONVERGED after {count} iterations"),
     }
     Ok(summary)
 }

@@ -3,6 +3,7 @@
 use super::atomic::{self, Basis, Sphere};
 use super::charge::{harmonics, Accumulator, SphereCharge};
 use super::fermi::Occupation;
+use super::force::{self, Parts, StateSums, Term};
 use super::input::Input;
 use super::lattice::Geometry;
 use super::matching::{coefficients, window, Bessel};
@@ -24,6 +25,8 @@ pub struct Spheres {
     pub electrons: f64,
     /// Number of k-points in `case.vector`.
     pub points: usize,
+    /// If asked for: the parts of the force on every atom of the cell that are sums over the states.
+    pub forces: Option<StateSums>,
 }
 
 /// What `lapw2` needs to know of states with spin-orbit coupling: it is given one of their two spin components.
@@ -43,6 +46,8 @@ pub struct SpinOrbit<'a> {
 /// inequivalent atoms are worked on by up to `threads` threads: each atom has sums of its own, to which its
 /// k-points are added in their order, so the result does not depend on the number of threads.
 ///
+/// With `terms`, the contents of `case.nsh`, the sums for the force of the valence states are formed too.
+///
 /// # Errors
 /// If the files do not fit together or ask for something that is not available.
 #[allow(clippy::too_many_arguments)]
@@ -59,6 +64,7 @@ pub fn spheres(
     threads: usize,
     per_state: bool,
     spin_orbit: Option<&SpinOrbit<'_>>,
+    terms: Option<&[Vec<Term>]>,
 ) -> Result<Spheres> {
     let coordinates = input.coordinates.trim();
     if coordinates == "OCTAH" || coordinates == "TRIGO" {
@@ -73,20 +79,26 @@ pub fn spheres(
         .map(|jatom| atomic::sphere(&system.atoms, jatom, basis, &energies, relativistic, &vsp[jatom]))
         .collect::<Result<Vec<_>>>()?;
     let mut accumulators = Vec::with_capacity(atoms);
+    let mut allowed = Vec::with_capacity(atoms);
     for (jatom, sphere) in functions.iter().enumerate() {
         let lm = harmonics(input.lm.get(jatom).map_or("", String::as_str))?;
-        accumulators.push(Accumulator::new(
-            sphere,
-            basis.lmax,
-            system.atoms[jatom].multiplicity,
-            structure.sites[jatom].isplit,
-            lm,
-            relativistic,
-            occupation.separation,
-        )?);
+        allowed.push(force::allowed(&lm));
+        let parts = vec![Parts::default(); system.atoms[jatom].multiplicity];
+        accumulators.push((
+            Accumulator::new(
+                sphere,
+                basis.lmax,
+                system.atoms[jatom].multiplicity,
+                structure.sites[jatom].isplit,
+                lm,
+                relativistic,
+                occupation.separation,
+            )?,
+            parts,
+        ));
         if per_state {
             if let Some(last) = accumulators.last_mut() {
-                last.keep_states();
+                last.0.keep_states();
             }
         }
     }
@@ -134,7 +146,10 @@ pub fn spheres(
         } else {
             window(&point.energies, weights, input.emin)
         };
-        let one = |jatom: usize, accumulator: &mut Accumulator| -> Result<()> {
+        let one = |jatom: usize, sums: &mut (Accumulator, Vec<Parts>)| -> Result<()> {
+            let (accumulator, parts) = sums;
+            // the force only where the site symmetry leaves one
+            let terms = terms.filter(|_| allowed[jatom][0]).map(|t| &t[jatom][..]);
             let atom = &system.atoms[jatom];
             let sphere = &functions[jatom];
             let orbitals: usize = sphere.orbitals.iter().sum();
@@ -154,7 +169,20 @@ pub fn spheres(
                     &point,
                     &bessel,
                     bands.clone(),
+                    terms.is_some(),
                 );
+                if let Some(terms) = terms {
+                    force::add(
+                        &mut parts[mu],
+                        sphere,
+                        atom.rmt,
+                        basis.lmax,
+                        &c,
+                        &weights[bands.clone()],
+                        &point.energies[bands.clone()],
+                        terms,
+                    )?;
+                }
                 accumulator.add(mu, &c, &weights[bands.clone()]);
             }
             accumulator.finish_point(&point.energies[bands.clone()], &weights[bands.clone()]);
@@ -195,10 +223,11 @@ pub fn spheres(
         }
         points += 1;
     }
+    let (accumulators, parts): (Vec<_>, Vec<_>) = accumulators.into_iter().unzip();
     let charges = accumulators
         .into_iter()
         .zip(&system.atoms)
-        .map(|(a, atom)| a.finish(atom.dx))
+        .map(|(a, atom): (Accumulator, _)| a.finish(atom.dx))
         .collect();
     Ok(Spheres {
         functions,
@@ -206,5 +235,6 @@ pub fn spheres(
         eigenvalue_sum,
         electrons,
         points,
+        forces: terms.map(|_| StateSums { parts, allowed }),
     })
 }

@@ -179,6 +179,62 @@ pub fn invert(a: &M3) -> Result<M3> {
     ])
 }
 
+/// For every atom of the cell the rotation of the first symmetry operation that takes the first atom of its set
+/// to it (`ROTDEF` of `mixer`), as the lines of the struct file give it.
+///
+/// # Errors
+/// If no operation does so for an atom.
+pub fn equivalent_rotations(structure: &Structure) -> Result<Vec<[[i32; 3]; 3]>> {
+    const TOLER: f64 = 1.0e-7;
+    let lattice = structure.lattice.trim();
+    let face = lattice.starts_with('F');
+    // the components that a centring translation shifts by one half
+    let mut shifts: Vec<&[usize]> = Vec::new();
+    if lattice.starts_with('B') {
+        shifts.push(&[0, 1, 2]);
+    }
+    if face || lattice.starts_with("CXY") {
+        shifts.push(&[0, 1]);
+    }
+    if face || lattice.starts_with("CXZ") {
+        shifts.push(&[0, 2]);
+    }
+    if face || lattice.starts_with("CYZ") {
+        shifts.push(&[1, 2]);
+    }
+    let small = |v: &[f64; 3]| v.iter().fold(0.0f64, |m, y| m.max(y.abs())) < 1.5 * TOLER;
+    let mut all = Vec::new();
+    for (jatom, site) in structure.sites.iter().enumerate() {
+        let Some(first) = site.positions.first() else { continue };
+        for (m, position) in site.positions.iter().enumerate() {
+            let found = structure.operations.iter().find(|op| {
+                let mut x = [0.0; 3];
+                for a in 0..3 {
+                    let image: f64 = (0..3).map(|b| f64::from(op.rotation[a][b]) * first[b]).sum();
+                    x[a] = ((image + op.translation[a] - position[a]).abs() + TOLER) % 1.0 - TOLER;
+                }
+                small(&x)
+                    || shifts.iter().any(|components| {
+                        let mut y = x;
+                        for &c in *components {
+                            y[c] = (y[c] + 0.5 + TOLER) % 1.0 - TOLER;
+                        }
+                        small(&y)
+                    })
+            });
+            let Some(op) = found else {
+                return Err(Error::Invalid(format!(
+                    "no symmetry operation maps the first atom of set {} onto its atom {}",
+                    jatom + 1,
+                    m + 1
+                )));
+            };
+            all.push(op.rotation);
+        }
+    }
+    Ok(all)
+}
+
 /// True if one of the operations is the inversion without translation (the test of `mixer`).
 pub fn inversion(structure: &Structure) -> bool {
     structure

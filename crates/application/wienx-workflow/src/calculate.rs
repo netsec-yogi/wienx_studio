@@ -1,6 +1,7 @@
 //! A whole calculation as one command: initialisation and cycle, with a record of events for whoever
 //! watches the run from outside.
 
+use crate::positions::{self, Frame, Geometry, Relaxation};
 use crate::volume::{self, Point, Series};
 use crate::{init, programs};
 use serde_json::{json, Value};
@@ -114,6 +115,8 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut for_bands: Option<Vec<&str>> = None;
     let mut for_dos: Option<Vec<&str>> = None;
     let (mut volumes, mut eos_order, mut refinements, mut volume_tolerance) = (None, None, None, None);
+    let (mut method, mut threshold, mut steps, mut largest_step, mut fixed) = (None, None, None, None, None);
+    let mut layer = None;
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -150,6 +153,19 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     "-eos" => eos_order = Some(*value),
                     "-refine" => refinements = Some(*value),
                     _ => volume_tolerance = Some(*value),
+                }
+            }
+            ("-positions" | "-fmax" | "-steps" | "-maxstep" | "-fix" | "-fixz", 0) => {
+                let value = words
+                    .next()
+                    .ok_or_else(|| Error::Invalid(format!("{word} needs a value")))?;
+                match *word {
+                    "-positions" => method = Some(*value),
+                    "-fmax" => threshold = Some(*value),
+                    "-steps" => steps = Some(*value),
+                    "-maxstep" => largest_step = Some(*value),
+                    "-fix" => fixed = Some(*value),
+                    _ => layer = Some(*value),
                 }
             }
             ("-init", 0) => target = 1,
@@ -200,8 +216,25 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             "-volumes does not go with -post, and not yet with -afm (the series is not validated for it)".into(),
         ));
     }
-    // the volumes an earlier run of the series finished
+    let relaxation = match method {
+        Some(method) => Some(Relaxation::new(method, threshold, steps, largest_step, fixed, layer)?),
+        None if threshold.or(steps).or(largest_step).or(fixed).or(layer).is_some() => {
+            return Err(Error::Invalid(
+                "-fmax, -steps, -maxstep, -fix and -fixz belong to -positions".into(),
+            ));
+        }
+        None => None,
+    };
+    if relaxation.is_some() && (post || between.is_some() || for_scf.contains(&"-fsm")) {
+        return Err(Error::Invalid(
+            "-positions does not go with -post, and not yet with -afm or a fixed spin moment (the forces are not \
+             validated for them)"
+                .into(),
+        ));
+    }
+    // the volumes an earlier run of the series finished, and the geometries of an optimization of positions
     let finished: Vec<Point> = if go_on { volumes_in(&before) } else { Vec::new() };
+    let geometries = if go_on { before.clone() } else { String::new() };
     if between.is_some() {
         if post {
             return Err(Error::Invalid("-post does not go with -afm".into()));
@@ -226,7 +259,10 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         (find_symmetry, exact, set_radii),
         (&for_init, between),
         (&for_scf, for_bands.as_deref()),
-        series.as_ref().map(|s| (s, finished)),
+        (
+            series.as_ref().map(|s| (s, finished)),
+            relaxation.as_ref().map(|r| (r, geometries.as_str())),
+        ),
         &mut record,
     );
     // the band structure of the converged calculation, if asked for
@@ -252,7 +288,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             let result = match end {
                 End::Converged => "converged",
                 End::Stopped => "stopped",
-                End::EnergyNotConverged | End::ChargeNotConverged => "not_converged",
+                End::EnergyNotConverged | End::ChargeNotConverged | End::ForceNotConverged => "not_converged",
             };
             record.add(json!({ "event": "end", "result": result, "energy": last(case, ":ENE"),
                 "fermi_energy": last(case, ":FER"), "gap_ev": gap(case), "moment": moment(case) }));
@@ -326,6 +362,10 @@ fn plain(e: &Error) -> String {
     }
 }
 
+/// What the cycle is part of: a series of volumes with the volumes an earlier run finished, and an
+/// optimization of the positions with the record of an earlier run.
+type Planned<'a> = (Option<(&'a Series, Vec<Point>)>, Option<(&'a Relaxation, &'a str)>);
+
 /// What a run that is continued left in the record of events.
 #[derive(Clone, Copy, Default)]
 struct Earlier {
@@ -348,7 +388,7 @@ fn stages(
     (find_symmetry, exact, set_radii): (bool, Option<&str>, bool),
     (for_init, between): (&[&str], Option<&str>),
     (for_scf, for_bands): (&[&str], Option<&[&str]>),
-    series: Option<(&Series, Vec<Point>)>,
+    (series, relaxation): Planned<'_>,
     record: &mut Record,
 ) -> Result<End> {
     let (given, structure) = (format!("{case}.struct_given"), format!("{case}.struct"));
@@ -422,21 +462,34 @@ fn stages(
     record.add(json!({ "event": "stage", "stage": "scf" }));
     let before = earlier.map_or(0, |e| e.iterations);
     if let (Some((series, finished)), Some(initial)) = (series, template) {
-        return volumes(case, series, &initial, finished, for_scf, before, record);
+        return volumes(case, series, &initial, finished, relaxation, for_scf, before, record);
     }
     let mut for_scf = for_scf.to_vec();
     if done && earlier.is_some_and(|e| e.ended_by_itself) && !for_scf.contains(&"-NI") {
         for_scf.push("-NI");
     }
-    Ok(cycle(case, &for_scf, before, None, record)?.0)
+    if let Some((relaxation, earlier_record)) = relaxation {
+        let finished = geometries_in(earlier_record, None);
+        return Ok(relax(case, relaxation, finished, &for_scf, before, None, record)?.0);
+    }
+    Ok(cycle(case, &for_scf, before, (None, None), record)?.0)
 }
 
 /// The cycle, with its events in the record: the end, and the number of iterations it ran. `before` iterations
-/// were recorded earlier and are counted on; `volume` is the number of the volume of a series.
-fn cycle(case: &str, for_scf: &[&str], before: u32, volume: Option<usize>, record: &mut Record) -> Result<(End, u32)> {
-    // As run_lapw: the charge is tested only if -cc is given, the energy unless only -cc is given.
+/// were recorded earlier and are counted on; `of` are the number of the volume of a series and the number of
+/// the geometry of an optimization of positions.
+fn cycle(
+    case: &str,
+    for_scf: &[&str],
+    before: u32,
+    of: (Option<usize>, Option<usize>),
+    record: &mut Record,
+) -> Result<(End, u32)> {
+    // As run_lapw: the charge and the forces are tested only if -cc and -fc are given, the energy unless only
+    // they are given.
     let charge_tested = for_scf.contains(&"-cc");
-    let energy_tested = for_scf.contains(&"-ec") || !charge_tested;
+    let force_tested = for_scf.contains(&"-fc");
+    let energy_tested = for_scf.contains(&"-ec") || !(charge_tested || force_tested);
     let mut ran = 0;
     let mut report = |event: &Event| match event {
         Event::Cycle { number, left } => {
@@ -461,14 +514,250 @@ fn cycle(case: &str, for_scf: &[&str], before: u32, volume: Option<usize>, recor
                 "charge_converged": charge_tested.then_some(i.charge_test.converged),
                 "seconds": i.times.iter().map(|(_, t)| t.as_secs_f64()).sum::<f64>(),
             });
-            if let Some(volume) = volume {
+            if let Some(volume) = of.0 {
                 event["volume"] = json!(volume);
+            }
+            if let Some(geometry) = of.1 {
+                event["geometry"] = json!(geometry);
+            }
+            if !i.forces.is_empty() {
+                // per inequivalent atom, in its local coordinates: |F| and the components, mRy/bohr
+                let forces: Vec<Value> = i
+                    .forces
+                    .iter()
+                    .map(|f| json!({ "atom": f.atom, "magnitude": f.local[0], "local": f.local[1..], "lattice": f.lattice }))
+                    .collect();
+                event["forces"] = json!(forces);
+                event["total_forces"] = json!(i.forces.iter().all(|f| f.total));
+                event["largest_force"] = json!(i.forces.iter().map(|f| f.local[0]).fold(0.0f64, f64::max));
+            }
+            if force_tested {
+                event["force_converged"] = json!(i.force_test.as_ref().map(|t| t.converged));
             }
             record.add(event);
         }
     };
     let end = programs::scf_reporting(case, for_scf, &mut report)?.end;
     Ok((end, ran))
+}
+
+/// The geometries that the record of events names as finished, in their order; with `volume` those of that
+/// volume of a series, and only if the volume itself is not finished.
+fn geometries_in(record: &str, volume: Option<usize>) -> Vec<Geometry> {
+    let events: Vec<Value> = record
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .collect();
+    let of_volume = |e: &Value| match volume {
+        Some(number) => e["volume"] == json!(number),
+        None => e["volume"].is_null(),
+    };
+    if events
+        .iter()
+        .any(|e| volume.is_some() && e["event"] == "volume" && e["state"] == "finished" && e["number"] == json!(volume))
+    {
+        return Vec::new();
+    }
+    let triples = |v: &Value| -> Option<Vec<[f64; 3]>> {
+        v.as_array()?
+            .iter()
+            .map(|row| {
+                let row = row.as_array()?;
+                Some([row.first()?.as_f64()?, row.get(1)?.as_f64()?, row.get(2)?.as_f64()?])
+            })
+            .collect()
+    };
+    events
+        .iter()
+        .filter(|e| e["event"] == "geometry" && e["state"] == "finished" && of_volume(e))
+        .filter_map(|e| {
+            Some(Geometry {
+                positions: triples(&e["positions"])?,
+                forces: triples(&e["forces"])?,
+                energy: e["energy"].as_f64()?,
+            })
+        })
+        .collect()
+}
+
+/// The optimization of the atomic positions of `-positions`: a cycle with total forces for every geometry
+/// (`wienx scf -fc`), then the step of the method, until the largest force on a free atom is below the
+/// threshold or the geometries are used up. From the second geometry on the density starts from the atoms
+/// (`x dstart`, as `min_lapw -noex` of WIEN2k). The struct file the optimization starts from is kept as
+/// `CASE_start.struct`, the record of every cycle in `CASE.scf_geometries`, a table in `CASE.outputmin`.
+///
+/// With `finished` (the geometries an earlier run recorded) the optimization goes on behind them; a geometry
+/// that was cut off starts again from the atoms. Returns the end and the number of iterations that ran.
+fn relax(
+    case: &str,
+    relaxation: &Relaxation,
+    finished: Vec<Geometry>,
+    for_scf: &[&str],
+    before: u32,
+    volume: Option<usize>,
+    record: &mut Record,
+) -> Result<(End, u32)> {
+    let structure = format!("{case}.struct");
+    let initial = positions::start(case, finished.is_empty())?;
+    let parsed: wienx_crystal::Structure = initial
+        .parse()
+        .map_err(|e| Error::Invalid(format!("{case}_start.struct: {e}")))?;
+    let frame = Frame::new(&parsed)?;
+    let relaxation = &relaxation.resolved(&frame);
+    if let Some(atom) = relaxation.fixed.iter().find(|a| **a >= frame.sets()) {
+        return Err(Error::Invalid(format!(
+            "-fix names atom {}, the structure has {} inequivalent atoms",
+            atom + 1,
+            frame.sets()
+        )));
+    }
+    if relaxation.fixed.len() == frame.sets() {
+        return Err(Error::Invalid(
+            "-fix and -fixz hold every atom: nothing is left to optimize".into(),
+        ));
+    }
+    let mut history = finished;
+    if history
+        .iter()
+        .any(|g| g.positions.len() != frame.sets() || g.forces.len() != frame.sets())
+    {
+        return Err(Error::Invalid(
+            "the geometries of the earlier run do not belong to this structure".into(),
+        ));
+    }
+    let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
+    let spin_polarized = filled("clmup") && filled("clmdn");
+    // the cycle of a geometry ends with total forces
+    let limit = relaxation.cycle_limit();
+    let mut for_scf = for_scf.to_vec();
+    if !for_scf.contains(&"-fc") {
+        if !for_scf.contains(&"-ec") && !for_scf.contains(&"-cc") {
+            for_scf.extend(["-ec", "0.0001"]);
+        }
+        for_scf.extend(["-fc", &limit]);
+    }
+    let label = |mut event: Value| {
+        if let Some(volume) = volume {
+            event["volume"] = json!(volume);
+        }
+        event
+    };
+    let summary = |history: &[Geometry], converged: bool| {
+        let (first, last) = (&history[0], &history[history.len() - 1]);
+        let force = positions::largest_force(&last.forces, &relaxation.fixed);
+        json!({ "event": "relaxation", "converged": converged, "geometries": history.len(), "method": relaxation.method.name(),
+            "threshold": relaxation.threshold, "threshold_ev_angstrom": relaxation.threshold * positions::EV_ANGSTROM_PER_MRY_BOHR,
+            "largest_force": force, "largest_force_ev_angstrom": force * positions::EV_ANGSTROM_PER_MRY_BOHR,
+            "energy": last.energy, "energy_change": last.energy - first.energy,
+            "fixed": relaxation.fixed.iter().map(|a| a + 1).collect::<Vec<_>>(),
+            "positions": frame.all_positions(&last.positions) })
+    };
+    let below = |g: &Geometry| positions::largest_force(&g.forces, &relaxation.fixed) < relaxation.threshold;
+    let (mut iterations, mut ran_here) = (before, 0);
+    loop {
+        // an earlier run may have ended at the goal, or with its geometries used up
+        if let Some(last) = history.last() {
+            if below(last) || history.len() >= relaxation.steps {
+                let converged = below(last);
+                record.add(label(summary(&history, converged)));
+                programs::replace(
+                    &format!("{case}.outputmin"),
+                    positions::report(relaxation, &history, converged).as_bytes(),
+                )?;
+                return Ok((
+                    if converged {
+                        End::Converged
+                    } else {
+                        End::ForceNotConverged
+                    },
+                    ran_here,
+                ));
+            }
+        }
+        let number = history.len() + 1;
+        let (first, moved_by) = if history.is_empty() {
+            (frame.first_positions(), 0.0)
+        } else {
+            // the step of the method, shortened as long as spheres would overlap
+            let mut scale = 1.0;
+            loop {
+                let (first, farthest) = frame.next(relaxation, &history, scale)?;
+                let text = positions::moved(&initial, &frame.all_positions(&first))?;
+                programs::replace(&structure, &volume::bytewise(&text))?;
+                let touching = programs::overlaps(&structure)?;
+                let Some((i, j, d)) = touching.first() else {
+                    break (first, farthest);
+                };
+                scale /= 2.0;
+                if scale < 1.0 / 64.0 {
+                    return Err(Error::Invalid(format!(
+                        "geometry {number}: the spheres of atoms {} and {} would overlap (distance {d:.5} bohr) even \
+                         with a step of a few thousandths of a bohr: the optimization needs smaller spheres from \
+                         the start (initialisation with -red)",
+                        i + 1,
+                        j + 1
+                    )));
+                }
+            }
+        };
+        record.add(label(
+            json!({ "event": "geometry", "state": "started", "number": number, "of": relaxation.steps,
+                "displacement": moved_by }),
+        ));
+        if !history.is_empty() {
+            // the starting density of the new positions; the record of the cycle before is kept in one file
+            programs::dstart(case, &[])?;
+            if spin_polarized {
+                for spin in ["-up", "-dn"] {
+                    programs::dstart(case, &[spin])?;
+                }
+            }
+            if let Ok(text) = std::fs::read(format!("{case}.scf")) {
+                let mut kept = wienx_core::files::append(format!("{case}.scf_geometries"))?;
+                kept.write_all(&text)?;
+            }
+            let _ = std::fs::remove_file(format!("{case}.scf"));
+            for_scf.retain(|o| *o != "-NI");
+        }
+        let (end, ran) = cycle(case, &for_scf, iterations, (volume, Some(number)), record)?;
+        iterations += ran;
+        ran_here += ran;
+        if end != End::Converged {
+            return Ok((end, ran_here));
+        }
+        let printed =
+            wienx_scf::convergence::printed_forces(&wienx_core::files::read_to_string(format!("{case}.scfm"))?);
+        let local: Vec<[f64; 3]> = (1..=frame.sets())
+            .filter_map(|atom| printed.iter().find(|f| f.atom == atom && f.total))
+            .map(|f| [f.local[1], f.local[2], f.local[3]])
+            .collect();
+        if local.len() != frame.sets() {
+            return Err(Error::Invalid(format!(
+                "geometry {number}: the cycle ended without a total force for every atom (see {case}.scfm)"
+            )));
+        }
+        let energy = last(case, ":ENE")
+            .and_then(|w| w.parse::<f64>().ok())
+            .ok_or_else(|| Error::Invalid(format!("{case}.scf has no :ENE line with a number after the cycle")))?;
+        let geometry = Geometry {
+            positions: first,
+            forces: frame.global(&local),
+            energy,
+        };
+        let force = positions::largest_force(&geometry.forces, &relaxation.fixed);
+        record.add(label(
+            json!({ "event": "geometry", "state": "finished", "number": number, "of": relaxation.steps,
+                "energy": energy, "energy_text": last(case, ":ENE"), "displacement": moved_by,
+                "positions": geometry.positions, "forces": geometry.forces,
+                "largest_force": force, "largest_force_ev_angstrom": force * positions::EV_ANGSTROM_PER_MRY_BOHR,
+                "converged": force < relaxation.threshold }),
+        ));
+        history.push(geometry);
+        programs::replace(
+            &format!("{case}.outputmin"),
+            positions::report(relaxation, &history, below(&history[history.len() - 1])).as_bytes(),
+        )?;
+    }
 }
 
 /// The volumes that the record of events names as finished, in the order of their calculation.
@@ -529,11 +818,13 @@ fn eos_event(points: &[Point], fit: &Fit, series: &Series, initial: [f64; 3], la
 ///
 /// With `finished` (the volumes an earlier run recorded) the series goes on behind them; a volume that was
 /// cut off starts again from the atoms.
+#[allow(clippy::too_many_arguments)]
 fn volumes(
     case: &str,
     series: &Series,
     initial: &str,
     finished: Vec<Point>,
+    relaxation: Option<(&Relaxation, &str)>,
     for_scf: &[&str],
     before: u32,
     record: &mut Record,
@@ -583,7 +874,15 @@ fn volumes(
             }
         }
         let _ = std::fs::remove_file(format!("{case}.scf"));
-        let (end, ran) = cycle(case, &for_scf, iterations, Some(number), record)?;
+        // with -positions the energy of a volume is that of its optimized positions, which start for every
+        // volume from those of the struct file given
+        let (end, ran) = match relaxation {
+            Some((relaxation, earlier_record)) => {
+                let finished = geometries_in(earlier_record, Some(number));
+                relax(case, relaxation, finished, &for_scf, iterations, Some(number), record)?
+            }
+            None => cycle(case, &for_scf, iterations, (Some(number), None), record)?,
+        };
         iterations += ran;
         if end != End::Converged {
             return Ok(end);

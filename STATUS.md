@@ -393,7 +393,8 @@ without symmetry, 7 in which the original fails.
     (docs/NUMERICAL_ALGORITHMS.md). With exactly 17 lattice harmonics the format of the `LM=` line adds an empty
     line to `case.scf2`; copied.
   - **Not migrated:** the methods `GAUSS`, `ROOT`, `ALL`; spin polarization and spin-orbit
-    coupling; modes `FOR`, `QTL`, `EFG`, `CLM` and the band-selection options; forces; `ISPLIT` 88 and 99 and
+    coupling; modes `QTL`, `EFG`, `CLM` and the band-selection options (the mode `FOR` and the forces came
+    on 2026-12-28, see "Forces and optimization of atomic positions" below); `ISPLIT` 88 and 99 and
     the rotated frames `OCTAH`/`TRIGO`; density matrices, `EECE`, `-almd`, `-qdmft`; `case.output2`, `case.qtl`,
     `case.help*`. The command refuses what it cannot do.
   - *Atoms side by side:* at each k-point the inequivalent atoms are worked on by one thread each (D-041);
@@ -578,7 +579,7 @@ without symmetry, 7 in which the original fails.
     `clmcopy`; rules that exchange a cosine and a sine harmonic with opposite signs for the two directions
     are refused (the file cannot say them; none met).
   - **Not migrated:** all other options of `run_lapw` and `runsp_lapw` (spin-orbit coupling, orbital
-    potentials, forces, moving atoms, k-points in parallel, hybrid functionals, iterative
+    potentials, k-points in parallel, hybrid functionals, iterative
     diagonalization).
 - **Initialisation** (`wienx init CASE [options]`, crate `wienx-init`): `init_lapw` in batch mode with
   `instgen_lapw`, as one command over the migrated programs: `nn` (regrouped atoms taken over from
@@ -922,9 +923,38 @@ without symmetry, 7 in which the original fails.
   the quality of the fit, the table of the volumes, and exports them. Also `wienx optimize` (struct files of
   `x optimize`, choice 1) and `wienx eosfit`. Validated against WIEN2k (`validation/compare_optimize.py`):
   struct files byte for byte, the fit in every printed digit, a whole series for silicon to 3e-8 Ry. Limits:
-  volume at constant a:b:c only; no relaxation of positions; not for antiferromagnets with an operation
+  volume at constant a:b:c only; not for antiferromagnets with an operation
   between the spins; every volume starts from the atoms (no extrapolation of the density); one material
   (silicon) compared as a whole series.
+- **Forces and optimization of atomic positions** (2026-12-28; DECISIONS D-061; stage D of
+  docs/ENHANCEMENT_PLAN.md).
+  - *Forces.* `wienx lapw2` in mode `FOR` computes the valence part (`:FVA`, `:FSU`), `wienx mixer` adds
+    the parts and prints `:FOR`, `:FGL`, `:FCHECK` as total forces; `wienx scf -fc` tests the forces as
+    `run_lapw -fc` does and switches `case.in2` to `FOR`. Validated (`validation/compare_forces.py`, 14
+    cases: tilted and triclinic cells, 8 without inversion, 3 spin-polarized): 68 lines `:FVA`/`:FSU` on
+    the eigenvectors of the original within 4.4e-13 of the largest component, with WienX's own `lapw1`
+    within 2.0e-11, all other lines of `case.scf2` byte for byte; 56 mixer lines within two units of the
+    last digit. Whole cycle (`validation/compare_relax.py`): `wienx scf -fc` and `run_lapw -fc` take the
+    same 13 iterations to the same energy and forces (1e-9 mRy/bohr); the force equals the energy
+    difference of two displaced cells to 6e-4, with a sum of forces over the cell of 0.19 mRy/bohr at
+    this basis size (the original has the same numbers).
+  - *Positions.* `wienx calculate -positions bfgs|lbfgs|cg` with `-fmax`, `-steps`, `-maxstep`, `-fix`,
+    `-fixz`: an optimizer of WienX's own in the symmetry-allowed coordinates (WIEN2k's MSR1a inside the
+    mixer and `min_lapw` are not migrated). Kinds "Atomic position optimization" and "Volume optimization
+    with the positions optimized at every volume" of a new calculation; threshold in eV/Å, independent of
+    the energy and charge limits; page "Position optimization" of a job with the force of every
+    geometry on a logarithmic scale, the table of geometries, the last positions and a CSV export; the
+    iteration table shows the forces and marks partial ones. Tested: displaced SiGe relaxes to the
+    zincblende bond with all three methods (4, 4 and 5 geometries, energies within 1.2e-7 Ry), with a
+    fixed atom, after an interruption (continues behind the finished geometries onto the same path), and
+    inside a series of volumes; unit tests of the optimizers, of the symmetry of the steps and of the
+    struct file; CLI, job manager, API and interface tests.
+  - *Limits.* One material was optimized; no comparison of a whole optimization with `min_lapw` (a
+    different method; only the forces and the minimum can be compared). No forces with spin-orbit
+    coupling, a fixed spin moment or an operation between the spins. The cell shape is not relaxed. Every
+    geometry starts from superposed atomic densities (no extrapolation), so a geometry costs a whole
+    cycle. The whole crystal may drift by the small sum of the forces. At every volume of a series the
+    optimization starts from the positions given, not from those of the volume before.
 
 ## Dependencies introduced in v0.1
 

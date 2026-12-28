@@ -21,7 +21,7 @@ the plan, not the record of what is done (that is STATUS.md).
 | Structure editor | One Rust operation per edit (`wienx-structure::edit::Operation`: cell, add, remove, move, element, label, supercell, wrap), undo/redo of 100 steps, selection kept as a list but filled by single clicks only; no vacuum, no layers, no operation on several sites |
 | New calculation | One kind of calculation with switches (bands, densities of states); k-mesh given as a total number only, although `wienx init -numk 0 N1 N2 N3` and `wienx kgen -div` exist |
 | Jobs | One job = one directory = one process = one cycle; events `stage`, `cycle`, `program`, `iteration`, `end` |
-| Forces | Hellmann-Feynman part (`lapw0`) and core part (`lcore`) exist; the valence part (`lapw2`, mode `FOR`) and the total force in the mixer do not |
+| Forces | At the time of the plan: Hellmann-Feynman part (`lapw0`) and core part (`lcore`) existed; the valence part (`lapw2`, mode `FOR`) and the total force in the mixer did not. Done with stage D (2026-12-28) |
 | Position minimisation, orbital potentials (`orb`, `lapwdm`, `lapw1 -orb`), equation of state, phonons, optics | Nothing |
 | Phonopy, NumPy, pip | Not installed on the development machine |
 
@@ -105,6 +105,12 @@ the whole series was compared with the original for silicon only.
 4. Calculation kind "Atomic position optimization": events `relaxation` with the largest force; plot of the
    largest force against the step; force limit in eV/Å in the dialog, mRy/bohr in the engine.
 5. Combined workflow: volume, then positions, then a final cycle.
+
+Done on 2026-12-28 (DECISIONS D-061, STATUS "Forces and optimization of atomic positions"). Differences from
+the plan: the events are `geometry` (begin and end of every geometry) and `relaxation` (the summary); the
+combined workflow optimizes the positions at every volume of the series, which is what the energy of a
+volume means for a crystal with free coordinates, instead of one optimization after the series; a layer
+is held by its range of z (`-fixz`), because the numbers of the atoms change with the symmetry search.
 
 ### Stage E — Hubbard U
 

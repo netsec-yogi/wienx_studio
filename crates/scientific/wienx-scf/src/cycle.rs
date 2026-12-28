@@ -33,7 +33,7 @@
 //! `case.scf`, because this cycle does not produce them and a file left by an earlier calculation would end up
 //! in the record; the labels at the start of `case.scf` and the day file name WienX; times are in UTC.
 
-use crate::convergence::{self, Test};
+use crate::convergence::{self, AtomForce, ForceTest, Test};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
@@ -118,6 +118,10 @@ pub struct Settings {
     pub energy: Option<String>,
     /// Limit for the charge distance in electrons (`-cc`), as text; `None`: not tested.
     pub charge: Option<String>,
+    /// Limit for the forces in mRy/bohr (`-fc`), as text; `None`: not tested. With it the cycle starts without
+    /// the forces of the valence states; when the partial forces, the energy and the charge have settled,
+    /// `case.in2` is switched to `FOR` and the cycle goes on with total forces.
+    pub force: Option<String>,
     /// The largest number of iterations (`-i`).
     pub iterations: u32,
     /// The command line, for the record in `case.scf`.
@@ -191,6 +195,7 @@ impl Default for Settings {
         Settings {
             energy: Some("0.0001".into()),
             charge: None,
+            force: None,
             iterations: 40,
             command: String::new(),
             version: String::new(),
@@ -202,17 +207,18 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The settings that the options `-ec` and `-cc` of `run_lapw` give: with a limit for the charge only, the
-    /// energy is not tested; with neither, the energy is tested with 0.0001 Ry.
+    /// The settings that the options `-ec`, `-cc` and `-fc` of `run_lapw` give: with a limit for the charge or
+    /// the forces only, the energy is not tested; with none of them, the energy is tested with 0.0001 Ry.
     #[must_use]
-    pub fn with_limits(energy: Option<String>, charge: Option<String>) -> Self {
-        let energy = match (&energy, &charge) {
-            (None, None) => Some("0.0001".into()),
+    pub fn with_limits(energy: Option<String>, charge: Option<String>, force: Option<String>) -> Self {
+        let energy = match (&energy, &charge, &force) {
+            (None, None, None) => Some("0.0001".into()),
             _ => energy,
         };
         Settings {
             energy,
             charge,
+            force,
             ..Settings::default()
         }
     }
@@ -231,6 +237,12 @@ pub struct Iteration {
     pub energy_test: Test,
     /// The test of the charge distance after this iteration (with the limit 0 if it is not asked for).
     pub charge_test: Test,
+    /// If the forces are tested: the test made before this iteration, on the record of those before it.
+    pub force_test: Option<ForceTest>,
+    /// True if this iteration ran with the forces of the valence states (`FOR` in `case.in2`).
+    pub total_forces: bool,
+    /// The forces the mixer printed in this iteration.
+    pub forces: Vec<AtomForce>,
     /// Time taken by each program.
     pub times: Vec<(Step, Duration)>,
 }
@@ -246,6 +258,8 @@ pub enum End {
     EnergyNotConverged,
     /// The iterations are used up and the charge distance is above its limit.
     ChargeNotConverged,
+    /// The iterations are used up before the forces had settled and one iteration with total forces was made.
+    ForceNotConverged,
 }
 
 /// What a run reports while it goes on.
@@ -299,6 +313,23 @@ fn now() -> String {
 fn append(path: &str, text: &str) -> Result<()> {
     let mut file = wienx_core::files::append(path)?;
     file.write_all(text.as_bytes())?;
+    Ok(())
+}
+
+/// True if the first line of an input of `lapw2` starts with `mode`.
+fn mode_is(in2: &str, mode: &str) -> bool {
+    std::fs::read_to_string(in2).is_ok_and(|t| t.starts_with(mode))
+}
+
+/// Changes the mode in the first line of an input of `lapw2` from `from` to `to`, if it is `from`.
+fn set_mode(in2: &str, from: &str, to: &str) -> Result<()> {
+    let text = wienx_core::files::read_to_string(in2)?;
+    if let Some(rest) = text.strip_prefix(from) {
+        // old or new, never a part
+        let beside = format!("{in2}.writing");
+        wienx_core::files::write(&beside, format!("{to}{rest}"))?;
+        wienx_core::files::rename(&beside, in2)?;
+    }
     Ok(())
 }
 
@@ -385,7 +416,10 @@ pub fn run(
     programs: &mut dyn Programs,
     observe: &mut dyn FnMut(&Event),
 ) -> Result<Summary> {
-    for limit in [&settings.energy, &settings.charge].into_iter().flatten() {
+    for limit in [&settings.energy, &settings.charge, &settings.force]
+        .into_iter()
+        .flatten()
+    {
         convergence::Decimal::parse(limit)?;
     }
     if settings.iterations == 0 {
@@ -527,6 +561,31 @@ pub fn run(
         }
         Ok(())
     };
+    // the inputs of lapw2 that carry its mode: with a fixed spin moment those of the two spins
+    let modes: Vec<String> = if fixed.is_some() {
+        vec![format!("{in2}up"), format!("{in2}dn")]
+    } else {
+        vec![in2.clone()]
+    };
+    // The forces are tested (-fc): the run starts without those of the valence states, as run_lapw -I does.
+    let atoms = if settings.force.is_some() {
+        let structure = wienx_core::files::read_to_string(format!("{case}.struct"))?;
+        let count = structure
+            .lines()
+            .nth(1)
+            .and_then(|l| l.get(27..30))
+            .and_then(|t| t.trim().parse::<usize>().ok());
+        let atoms =
+            count.ok_or_else(|| Error::Invalid(format!("{name}.struct: the number of atoms cannot be read")))?;
+        for input in &modes {
+            set_mode(input, "FOR", "TOT")?;
+        }
+        atoms
+    } else {
+        0
+    };
+    // whether energy and charge had settled after the iteration before, and the forces before this one
+    let (mut settled, mut force_done) = (false, settings.force.is_none());
     let mut iterations: Vec<Iteration> = Vec::new();
     let end = loop {
         let number = iterations.len() as u32 + 1;
@@ -539,6 +598,31 @@ pub fn run(
             keep(case, name)?;
         }
         run.step(Step::Lapw0)?;
+        // the test of the forces, where run_lapw has it: on the record of the iterations before this one
+        let mut force_test = None;
+        if let Some(limit) = &settings.force {
+            let potential = std::fs::read_to_string(format!("{case}.scf0")).unwrap_or_default();
+            if !potential.lines().any(|l| l.contains(":FHF")) {
+                let why = "Force-convergence not possible. Forces not present.";
+                append(&dayfile, &format!("{why}\n"))?;
+                return Err(Error::Invalid(format!(
+                    "{why} No atom of this structure has a free coordinate: leave the test of the forces out"
+                )));
+            }
+            if settled {
+                let record = String::from_utf8_lossy(&wienx_core::files::read(&scf)?).into_owned();
+                let test = convergence::forces(&record, limit, atoms)?;
+                append(&dayfile, &format!(":FORCE convergence: {}\n", test.words()))?;
+                force_done = test.converged;
+                if force_done {
+                    for input in &modes {
+                        set_mode(input, "TOT", "FOR")?;
+                    }
+                }
+                force_test = Some(test);
+            }
+        }
+        let total_forces = mode_is(&modes[0], "FOR");
         if afm {
             let copy = |from: &str, to: &str| -> Result<()> {
                 if present(&format!("{case}.{from}")) {
@@ -636,8 +720,10 @@ pub fn run(
         let charge_done = settings.charge.is_none() || charge_test.converged;
         let mut lines = format!(":ENERGY convergence:  {}\n", energy_test.words());
         let _ = writeln!(lines, ":CHARGE convergence:  {}", charge_test.words());
-        let (e, c) = (u8::from(energy_done), u8::from(charge_done));
-        let _ = writeln!(lines, "ec cc fc and str_conv {e} {c} 1 1");
+        let (e, c, f) = (u8::from(energy_done), u8::from(charge_done), u8::from(force_done));
+        let _ = writeln!(lines, "ec cc fc and str_conv {e} {c} {f} 1");
+        settled = energy_done && charge_done;
+        let scfm = wienx_core::files::read_to_string(format!("{case}.scfm"))?;
         append(&dayfile, &lines)?;
         iterations.push(Iteration {
             number,
@@ -645,6 +731,9 @@ pub fn run(
             distance: charge_test.last.clone(),
             energy_test,
             charge_test,
+            force_test,
+            total_forces,
+            forces: convergence::printed_forces(&scfm),
             times: std::mem::take(&mut run.times),
         });
         (run.observe)(&Event::Iteration(&iterations[iterations.len() - 1]));
@@ -655,14 +744,16 @@ pub fn run(
             append(&dayfile, "\n>   stop due to .stop file\n")?;
             break End::Stopped;
         }
-        if energy_done && charge_done {
+        if energy_done && charge_done && force_done {
             break End::Converged;
         }
         if left == 0 {
-            let (end, what) = if energy_done {
+            let (end, what) = if !energy_done {
+                (End::EnergyNotConverged, "energy")
+            } else if !charge_done {
                 (End::ChargeNotConverged, "charge")
             } else {
-                (End::EnergyNotConverged, "energy")
+                (End::ForceNotConverged, "forces")
             };
             append(&dayfile, &format!("\n>   {what} in SCF NOT CONVERGED\n"))?;
             break end;
@@ -707,10 +798,13 @@ mod tests {
 
     #[test]
     fn limits_follow_the_options_of_the_original() {
-        assert_eq!(Settings::with_limits(None, None).energy.as_deref(), Some("0.0001"));
-        let s = Settings::with_limits(None, Some("0.001".into()));
+        assert_eq!(
+            Settings::with_limits(None, None, None).energy.as_deref(),
+            Some("0.0001")
+        );
+        let s = Settings::with_limits(None, Some("0.001".into()), None);
         assert!(s.energy.is_none() && s.charge.is_some());
-        let s = Settings::with_limits(Some("0.00001".into()), Some("0.001".into()));
+        let s = Settings::with_limits(Some("0.00001".into()), Some("0.001".into()), None);
         assert!(s.energy.is_some() && s.charge.is_some());
     }
 }

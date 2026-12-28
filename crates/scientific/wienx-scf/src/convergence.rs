@@ -165,9 +165,184 @@ pub fn charge(scf: &str, limit: &str) -> Result<Test> {
     })
 }
 
+/// The test of the forces (`testconv -p :FORnnn` for every atom, as `run_lapw -fc` asks it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForceTest {
+    /// Whether every component of the force on every atom has settled within the limit.
+    pub converged: bool,
+    /// The limit in mRy/bohr, as given.
+    pub limit: String,
+    /// Per atom the difference that was compared with the limit, as `bc` prints it, and the component it
+    /// belongs to (`XCO`, `YCO` or `ZCO`): the one that has not settled, if there is one.
+    pub atoms: Vec<(String, &'static str)>,
+}
+
+impl ForceTest {
+    /// The words as they stand in the day file: the verdict, the limit, and per atom the first four characters
+    /// of its difference and its component.
+    #[must_use]
+    pub fn words(&self) -> String {
+        let mut out = format!("{} {}", u8::from(self.converged), self.limit);
+        for (difference, component) in &self.atoms {
+            let short: String = difference.chars().take(4).collect();
+            out.push_str(&format!(" {short} {component}"));
+        }
+        out
+    }
+}
+
+/// The test of the forces: for every atom and each of the three components in the lines `:FORnnn` of the
+/// record (columns 33 to 47, 48 to 62 and 63 to 77), half the sum of the distances of the last value from the
+/// two before it must be below the limit. The lines of partial and of total forces are not told apart, as in
+/// the original. An atom with fewer than three lines has not settled.
+///
+/// # Errors
+/// If the limit is not a decimal number.
+pub fn forces(scf: &str, limit: &str, atoms: usize) -> Result<ForceTest> {
+    let cut = Decimal::parse(limit)?;
+    let unit = 10i128.pow(DIGITS - 16);
+    let lines: Vec<&str> = scf.lines().filter(|l| l.contains(":FOR")).collect();
+    let mut all = true;
+    let mut of_atoms = Vec::with_capacity(atoms);
+    for atom in 1..=atoms {
+        let label = format!(":FOR{atom:03}");
+        let own: Vec<&&str> = lines.iter().filter(|l| l.contains(&label)).collect();
+        let component = |from: usize| -> (bool, String) {
+            let values: Vec<&str> = own
+                .iter()
+                .map(|l| l.get(from..(from + 15).min(l.len())).unwrap_or("").trim())
+                .collect();
+            let [.., v3, v2, v1] = values[..] else {
+                return (false, "0".into());
+            };
+            let (Ok(v1), Ok(v2), Ok(v3)) = (Decimal::parse(v1), Decimal::parse(v2), Decimal::parse(v3)) else {
+                return (false, "0".into());
+            };
+            let (d1, d2) = (Decimal(v3.0 - v1.0).abs(), Decimal(v2.0 - v1.0).abs());
+            let difference = Decimal((d1.0 + d2.0) / 2 / unit * unit);
+            (difference < cut, difference.bc(16))
+        };
+        let (x, y, z) = (component(32), component(47), component(62));
+        // the component that is named: y if it has not settled, else z if that has not, else x
+        let (settled, difference, name) = if !y.0 {
+            (false, y.1, "YCO")
+        } else if !z.0 {
+            (false, z.1, "ZCO")
+        } else {
+            (x.0, x.1, "XCO")
+        };
+        all &= settled;
+        of_atoms.push((difference, name));
+    }
+    Ok(ForceTest {
+        converged: all,
+        limit: limit.to_string(),
+        atoms: of_atoms,
+    })
+}
+
+/// The force on one atom as the mixer prints it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AtomForce {
+    /// Number of the inequivalent atom, from one.
+    pub atom: usize,
+    /// `|F|` and the components in the local coordinates of the atom, mRy/bohr.
+    pub local: [f64; 4],
+    /// The components along the axes of the lattice (`:FGL`), mRy/bohr, if they are printed.
+    pub lattice: Option<[f64; 3]>,
+    /// True for a total force (with the part of the valence states), false for a partial one.
+    pub total: bool,
+}
+
+/// The forces in the lines `:FORnnn` and `:FGLnnn` of the record of one iteration (`case.scfm`).
+#[must_use]
+pub fn printed_forces(scfm: &str) -> Vec<AtomForce> {
+    let number = |l: &str, from: usize, width: usize| -> Option<f64> {
+        l.get(from..(from + width).min(l.len()))?.trim().parse().ok()
+    };
+    let mut list: Vec<AtomForce> = Vec::new();
+    for l in scfm.lines() {
+        let Some(atom) = l.get(4..7).and_then(|t| t.trim().parse::<usize>().ok()) else {
+            continue;
+        };
+        if l.starts_with(":FOR") {
+            if let (Some(f), Some(x), Some(y), Some(z)) = (
+                number(l, 17, 15),
+                number(l, 32, 15),
+                number(l, 47, 15),
+                number(l, 62, 15),
+            ) {
+                list.push(AtomForce {
+                    atom,
+                    local: [f, x, y, z],
+                    lattice: None,
+                    total: l.contains("total forces"),
+                });
+            }
+        } else if l.starts_with(":FGL") {
+            if let (Some(x), Some(y), Some(z), Some(of)) = (
+                number(l, 29, 16),
+                number(l, 45, 16),
+                number(l, 61, 16),
+                list.iter_mut().find(|f| f.atom == atom),
+            ) {
+                of.lattice = Some([x, y, z]);
+            }
+        }
+    }
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forces_settle_component_by_component() {
+        let line = |atom: usize, f: [&str; 3], kind: &str| {
+            format!(
+                ":FOR{atom:03}: {atom:3}.ATOM{:>15}{:>15}{:>15}{:>15} {kind} forces\n",
+                "9.000", f[0], f[1], f[2]
+            )
+        };
+        let mut scf = String::new();
+        for z in ["10.000", "10.400", "10.500"] {
+            scf.push_str(&line(1, ["0.000", "0.000", z], "partial"));
+            scf.push_str(&line(2, ["1.000", "-2.000", "0.000"], "partial"));
+        }
+        // atom 1: (|10.0 - 10.5| + |10.4 - 10.5|) / 2 = 0.3
+        let t = forces(&scf, "0.5", 2).unwrap();
+        assert!(t.converged);
+        assert_eq!(t.words(), "1 0.5 0 XCO 0 XCO");
+        let t = forces(&scf, "0.3", 2).unwrap();
+        assert!(!t.converged);
+        assert_eq!(t.atoms[0], (".3000000000000000".to_string(), "ZCO"));
+        assert_eq!(t.words(), "0 0.3 .300 ZCO 0 XCO");
+        // a total force with six decimals is compared with the partial ones before it
+        scf.push_str(&line(1, ["0.000000", "0.000000", "12.500000"], "total"));
+        scf.push_str(&line(2, ["1.000000", "-2.000000", "0.000000"], "total"));
+        let t = forces(&scf, "0.5", 2).unwrap();
+        assert_eq!(t.atoms[0], ("2.0500000000000000".to_string(), "ZCO"));
+        // an atom without three lines, or with stars, has not settled
+        assert!(!forces(&scf, "0.5", 3).unwrap().converged);
+        assert!(
+            !forces(&line(1, ["0.0", "0.0", "0.0"], "partial").repeat(2), "0.5", 1)
+                .unwrap()
+                .converged
+        );
+        assert!(forces(&scf, "x", 1).is_err());
+        let printed = printed_forces(&format!(
+            "{}:FGL001:   1.ATOM            {:>16}{:>16}{:>16} total forces\n",
+            line(1, ["0.000000", "0.000000", "12.500000"], "total"),
+            "0.000000000",
+            "0.000000000",
+            "12.500000000"
+        ));
+        assert_eq!(printed.len(), 1);
+        assert_eq!(printed[0].local, [9.0, 0.0, 0.0, 12.5]);
+        assert_eq!(printed[0].lattice, Some([0.0, 0.0, 12.5]));
+        assert!(printed[0].total);
+    }
 
     fn energies(values: &[&str]) -> String {
         let line = |v: &&str| format!(":ENE  : ********** TOTAL ENERGY IN Ry =        {v}\n");

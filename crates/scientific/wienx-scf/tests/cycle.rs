@@ -13,6 +13,10 @@ struct Fake {
     mixed: usize,
     fail_at: Option<(usize, Step)>,
     stop_after: Option<usize>,
+    /// If set: `lapw0` prints a force, and `mixer` prints for the one atom the z component of this list; the
+    /// modes of `case.in2` that `lapw2` found are recorded.
+    forces: Option<Vec<&'static str>>,
+    modes: Vec<String>,
 }
 
 impl Fake {
@@ -25,6 +29,8 @@ impl Fake {
             mixed: 0,
             fail_at: None,
             stop_after: None,
+            forces: None,
+            modes: Vec::new(),
         }
     }
 }
@@ -42,7 +48,12 @@ impl Programs for Fake {
         let n = self.mixed + 1;
         match step {
             Step::Lapw0 => {
-                write("scf0", format!(":ITE{n:03}: {n}. ITERATION\n"))?;
+                let force = if self.forces.is_some() {
+                    ":FHF001:   1.ATOM   1.0  0.0 0.0 1.0\n"
+                } else {
+                    ""
+                };
+                write("scf0", format!(":ITE{n:03}: {n}. ITERATION\n{force}"))?;
                 write("vsp", format!("potential {n}\n"))?;
                 write("vspup", format!("potential up {n}\n"))?;
             }
@@ -50,14 +61,20 @@ impl Programs for Fake {
                 write(&format!("scf1{s}"), format!("lapw1{tag} {n}\n"))?;
                 write(&format!("energy{s}"), format!("eigenvalues{tag} {n}\n"))?;
             }
-            Step::Lapw2 => write(
-                &format!("scf2{s}"),
-                // spin down prints another Fermi energy here, to show which one the cycle takes
-                format!(
-                    "lapw2{tag} {n}\n:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.{}000000000\n",
-                    if spin == Some(Spin::Down) { 9 } else { n }
-                ),
-            )?,
+            Step::Lapw2 => {
+                if self.forces.is_some() {
+                    let in2 = std::fs::read_to_string(format!("{case}.in2"))?;
+                    self.modes.push(in2[..3].to_string());
+                }
+                write(
+                    &format!("scf2{s}"),
+                    // spin down prints another Fermi energy here, to show which one the cycle takes
+                    format!(
+                        "lapw2{tag} {n}\n:FER  : F E R M I - ENERGY(TETRAH.M.)=   0.{}000000000\n",
+                        if spin == Some(Spin::Down) { 9 } else { n }
+                    ),
+                )?
+            }
             Step::Lcore => {
                 write(&format!("scfc{s}"), format!("lcore{tag} {n}\n"))?;
                 write(&format!("clmcor{s}"), "core in its sphere\n".into())?;
@@ -74,10 +91,18 @@ impl Programs for Fake {
                     "the density before is kept for mixer"
                 );
                 let (e, d) = (self.energies[self.mixed], self.distances[self.mixed]);
-                let text = format!(
+                let mut text = format!(
                     ":DIS  :  CHARGE DISTANCE      (  {d} for atom    1 spin 1)      {d}\n\
                      :ENE  : ********** TOTAL ENERGY IN Ry =        {e}\n"
                 );
+                if let Some(forces) = &self.forces {
+                    let total = self.modes.last().is_some_and(|m| m == "FOR");
+                    let (z, kind) = (forces[self.mixed], if total { "total" } else { "partial" });
+                    text.push_str(&format!(
+                        ":FOR001:   1.ATOM{z:>15}{:>15}{:>15}{z:>15} {kind} forces\n",
+                        "0.000", "0.000"
+                    ));
+                }
                 write("scfm", text)?;
                 write("clmsum", format!("density {n}\n"))?;
                 self.mixed = n;
@@ -118,7 +143,7 @@ fn settings(energy: Option<&str>, charge: Option<&str>, iterations: u32) -> Sett
         iterations,
         command: "test".into(),
         version: "WienX test".into(),
-        ..Settings::with_limits(energy.map(String::from), charge.map(String::from))
+        ..Settings::with_limits(energy.map(String::from), charge.map(String::from), None)
     }
 }
 
@@ -496,4 +521,77 @@ fn an_antiferromagnet_runs_lapw1_and_lapw2_for_one_spin() {
         dayfile.contains(">   clmcopy\t(") && dayfile.contains(">   clmcopy -sum\t("),
         "{dayfile}"
     );
+}
+
+#[test]
+fn forces_are_tested_before_a_cycle_and_then_made_total() {
+    let case = case("forces", false);
+    std::fs::write(format!("{case}.struct"), "title\nP   LATTICE,NONEQUIV.ATOMS:  1\n").unwrap();
+    // an earlier run left the mode FOR: a run with a test of the forces starts without it
+    std::fs::write(format!("{case}.in2"), "FOR             (TOT,FOR,QTL,EFG,FERMI)\nrest\n").unwrap();
+    let energies = [
+        "-10.00000000",
+        "-10.10000000",
+        "-10.10000100",
+        "-10.10000100",
+        "-10.10000100",
+        "-10.10000100",
+    ];
+    let mut fake = Fake::new(&energies, &DISTANCES);
+    fake.forces = Some(vec!["30.000", "12.000", "11.500", "11.900", "11.800", "11.812345"]);
+    let settings = Settings {
+        iterations: 10,
+        command: "test".into(),
+        version: "WienX test".into(),
+        ..Settings::with_limits(Some("0.0001".into()), None, Some("0.5".into()))
+    };
+    let summary = run(&case, &settings, &mut fake, &mut |_| {}).expect("cycle");
+    // the energy has settled after the fourth cycle; before the fifth the forces 12, 11.5, 11.9 are tested:
+    // (0.1 + 0.4) / 2 = 0.25 is below the limit, and the fifth cycle runs with total forces
+    assert_eq!(fake.modes, ["TOT", "TOT", "TOT", "TOT", "FOR"]);
+    assert_eq!((summary.end, summary.iterations.len()), (End::Converged, 5));
+    let tests: Vec<Option<bool>> = summary
+        .iterations
+        .iter()
+        .map(|i| i.force_test.as_ref().map(|t| t.converged))
+        .collect();
+    assert_eq!(tests, [None, None, None, None, Some(true)]);
+    assert!(summary.iterations[4].total_forces && !summary.iterations[3].total_forces);
+    assert!(summary.iterations[4].forces[0].total);
+    assert_eq!(summary.iterations[4].forces[0].local[3], 11.8);
+    assert!(std::fs::read_to_string(format!("{case}.in2"))
+        .unwrap()
+        .starts_with("FOR "));
+    let dayfile = std::fs::read_to_string(format!("{case}.dayfile")).unwrap();
+    assert!(dayfile.contains(":FORCE convergence: 1 0.5 0 XCO"), "{dayfile}");
+    assert!(dayfile.contains("ec cc fc and str_conv 1 1 0 1"), "{dayfile}");
+
+    // too few iterations for the forces: the end says so
+    let case = self::case("forces_short", false);
+    std::fs::write(format!("{case}.struct"), "title\nP   LATTICE,NONEQUIV.ATOMS:  1\n").unwrap();
+    std::fs::write(format!("{case}.in2"), "TOT             (TOT,FOR,QTL,EFG,FERMI)\nrest\n").unwrap();
+    let mut fake = Fake::new(&energies, &DISTANCES);
+    fake.forces = Some(vec!["30.000", "12.000", "11.500", "11.900", "11.800", "11.812345"]);
+    let short = Settings {
+        force: Some("0.2".into()),
+        iterations: 5,
+        ..settings.clone()
+    };
+    let summary = run(&case, &short, &mut fake, &mut |_| {}).expect("cycle");
+    assert_eq!(summary.end, End::ForceNotConverged);
+    assert_eq!(
+        summary.iterations[4].force_test.as_ref().map(|t| t.words()).as_deref(),
+        Some("0 0.2 .250 ZCO")
+    );
+    assert!(std::fs::read_to_string(format!("{case}.in2"))
+        .unwrap()
+        .starts_with("TOT "));
+
+    // no force from lapw0: the test cannot be made
+    let case = self::case("forces_none", false);
+    std::fs::write(format!("{case}.struct"), "title\nP   LATTICE,NONEQUIV.ATOMS:  1\n").unwrap();
+    std::fs::write(format!("{case}.in2"), "TOT             (TOT,FOR,QTL,EFG,FERMI)\nrest\n").unwrap();
+    let mut fake = Fake::new(&energies, &DISTANCES);
+    let error = run(&case, &settings, &mut fake, &mut |_| {}).expect_err("no forces");
+    assert!(error.to_string().contains("Forces not present"), "{error}");
 }

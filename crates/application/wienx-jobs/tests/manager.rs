@@ -35,6 +35,17 @@ esac
 test -s case.struct || { echo "no struct file" >&2; exit 2; }
 echo '{"event":"stage","stage":"init"}' >> "$events"
 echo '{"event":"stage","stage":"scf"}' >> "$events"
+case "$*" in *" -positions bfgs -fmax 1.5 -fix 2 -init "*)
+  echo "positions: $*"
+  echo '{"event":"geometry","state":"started","number":1,"of":40,"displacement":0.0}' >> "$events"
+  echo '{"event":"iteration","number":1,"energy":"-1.5","distance":"0.1","geometry":1,"largest_force":30.5,"total_forces":true}' >> "$events"
+  echo '{"event":"geometry","state":"finished","number":1,"of":40,"energy":-1.5,"largest_force":30.5,"converged":false}' >> "$events"
+  echo '{"event":"geometry","state":"started","number":2,"of":40,"displacement":0.1}' >> "$events"
+  echo '{"event":"continued","iterations_before":1}' >> "$events"
+  echo '{"event":"geometry","state":"started","number":2,"of":40,"displacement":0.1}' >> "$events"
+  echo '{"event":"geometry","state":"finished","number":2,"of":40,"energy":-1.6,"largest_force":0.5,"converged":true}' >> "$events"
+  echo '{"event":"relaxation","converged":true,"geometries":2,"method":"bfgs","largest_force":0.5}' >> "$events";;
+esac
 case "$*" in *" -volumes -3,0,3,6 -eos 3 -init "*)
   echo "a series of volumes: $*"
   echo '{"event":"volume","state":"started","number":1,"of":4,"change_percent":-3.0,"refinement":false}' >> "$events"
@@ -137,6 +148,7 @@ fn request(name: &str, what: &str) -> Request {
         bands_options: None,
         dos_options: None,
         volume_options: None,
+        position_options: None,
     }
 }
 
@@ -158,6 +170,43 @@ fn alive(pid: u32) -> bool {
         Ok(stat) => !stat.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'),
         Err(_) => false,
     }
+}
+
+#[test]
+fn an_optimization_of_positions_reaches_the_engine_and_its_record_is_read() {
+    let f = Fixture::new("positions");
+    let m = f.manager(1);
+    let options = ["-positions", "bfgs", "-fmax", "1.5", "-fix", "2"];
+    let asked = Request {
+        position_options: Some(options.iter().map(|o| (*o).to_string()).collect()),
+        ..request("relax", "ok")
+    };
+    let job = m.submit(&asked).unwrap();
+    assert_eq!(wait(&m, &job.id, State::is_final), State::Completed);
+    assert!(m
+        .log(&job.id, 10_000)
+        .unwrap()
+        .contains("-positions bfgs -fmax 1.5 -fix 2 -init -numk 10 -scf ok"));
+    assert_eq!(
+        m.get(&job.id).unwrap().position_options.as_deref().map(<[String]>::len),
+        Some(6)
+    );
+    let p = m.progress(&job.id).unwrap();
+    // of every geometry the last word, also of one that was begun twice
+    let geometries: Vec<(u64, &str)> = p
+        .geometries
+        .iter()
+        .map(|g| (g["number"].as_u64().unwrap(), g["state"].as_str().unwrap()))
+        .collect();
+    assert_eq!(geometries, [(1, "finished"), (2, "finished")]);
+    assert_eq!(p.geometries[1]["largest_force"], 0.5);
+    assert_eq!(p.relaxation.unwrap()["geometries"], 2);
+    assert_eq!(p.iterations[0]["geometry"], 1);
+    // another job has neither
+    let plain = m.submit(&request("plain", "ok")).unwrap();
+    wait(&m, &plain.id, State::is_final);
+    let p = m.progress(&plain.id).unwrap();
+    assert!(p.geometries.is_empty() && p.relaxation.is_none() && m.get(&plain.id).unwrap().position_options.is_none());
 }
 
 #[test]

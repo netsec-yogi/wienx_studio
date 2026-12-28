@@ -80,6 +80,7 @@ fn main() {
                 1,
                 false,
                 None,
+                None,
             )?),
             _ => None,
         };
@@ -125,6 +126,7 @@ fn main() {
                         &point,
                         &bessel,
                         window.clone(),
+                        false,
                     );
                     let _ = writeln!(
                         w,
@@ -209,7 +211,9 @@ fn main() {
                     bands,
                     occupation,
                     *emin,
-                )?;
+                    false,
+                )?
+                .coefficients;
                 w.push_str(&interstitial::text(&stars, &coefficients));
             }
         }

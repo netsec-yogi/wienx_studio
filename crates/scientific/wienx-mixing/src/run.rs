@@ -857,6 +857,9 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     );
     let brat = cell.force_matrix();
     let mut lattice_forces = Vec::new();
+    // with the forces of the valence states (:FVA) the sums are total forces
+    let total = summary.valence_forces;
+    let kind = if total { " total forces\n" } else { " partial forces\n" };
     for (jatom, (site, force)) in structure.sites.iter().zip(&summary.forces).enumerate() {
         let Some(mut f) = *force else { continue };
         // A component whose lattice harmonic the atom does not have must vanish.
@@ -869,9 +872,9 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
         f[0] = (f[1].powi(2) + f[2].powi(2) + f[3].powi(2)).sqrt();
         let _ = write!(w, ":FOR{:03}: {:3}.ATOM", jatom + 1, jatom + 1);
         for v in f {
-            w.push_str(&fixed_or_stars(v, 15, 3));
+            w.push_str(&fixed_or_stars(v, 15, if total { 6 } else { 3 }));
         }
-        w.push_str(" partial forces\n");
+        w.push_str(kind);
         let mut local = site.local_rotation;
         positions::snap(&mut local);
         let inverse = cell::invert(&local)?;
@@ -892,12 +895,54 @@ pub fn run(files: &Files<'_>) -> Result<Output> {
     if !lattice_forces.is_empty() {
         w.push_str("       TOTAL FORCE WITH RESPECT TO THE GLOBAL COORDINATE SYSTEM:\n");
     }
-    for (number, f) in lattice_forces {
+    // the sum over all atoms of the cell, each force turned to its atom; as in the original the count of the
+    // atoms goes on only over those that have a force
+    let rotations = if total {
+        cell::equivalent_rotations(&structure)?
+    } else {
+        Vec::new()
+    };
+    let (mut sum, mut index) = ([0.0; 3], 0);
+    for (number, f) in &lattice_forces {
+        let (number, f) = (*number, *f);
         let _ = write!(w, ":FGL{number:03}: {number:3}.ATOM            ");
         for v in f {
             w.push_str(&fixed_or_stars(v, 16, 9));
         }
-        w.push_str(" partial forces\n");
+        w.push_str(kind);
+        if total {
+            for _ in 0..structure.sites[number - 1].positions.len() {
+                let rotation = rotations
+                    .get(index)
+                    .copied()
+                    .unwrap_or([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+                index += 1;
+                for (j, s) in sum.iter_mut().enumerate() {
+                    let mut dot = 0.0;
+                    for i in 0..3 {
+                        dot += f[i] * f64::from(rotation[j][i]);
+                    }
+                    *s += dot;
+                }
+            }
+        }
+    }
+    if total {
+        if inversion {
+            if sum.iter().any(|s| s.abs() > 1e-8) {
+                w.push_str(":FCHECK: Non Zero Sum !!!    ");
+                for s in sum {
+                    w.push_str(&wienx_core::fortran::scientific(s, 16, 5));
+                }
+                w.push('\n');
+            }
+        } else {
+            let _ = writeln!(
+                w,
+                ":FCHECK:   Sum of forces     {:16.9}{:16.9}{:16.9}",
+                sum[0], sum[1], sum[2]
+            );
+        }
     }
 
     Ok(Output {

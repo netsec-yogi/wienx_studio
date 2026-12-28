@@ -9,6 +9,7 @@ mod calculate;
 mod dos;
 mod estimate;
 mod init;
+mod positions;
 mod programs;
 mod volume;
 
@@ -243,11 +244,18 @@ const USAGE: &str = "usage:
                                     CASE.in2c, CASE.energyso, CASE.vectorso (with -up or -dn: energysoup,
                                     vectorsoup and normsoup, or dn), CASE.energydum; without spin
                                     polarization one spin component stands for both; not with -qtl or -band
-                                    not available: GAUSS, ROOT, ALL; EFG, forces (FOR), CASE.output2, ISPLIT
-                                    15, 88 and 99
+                                    FOR in CASE.in2 instead of TOT: also the valence part of the forces on
+                                    the atoms, lines :FVA and :FSU of CASE.scf2 (mRy/bohr, in the local
+                                    coordinates of the atoms); reads also CASE.vns and CASE.nsh, the
+                                    matrix elements that lapw1 leaves; not with -so
+                                    not available: GAUSS, ROOT, ALL; EFG, CASE.output2, ISPLIT 15, 88 and 99
   wienx mixer CASE                  the density for the next iteration and the total energy, by straight
                                     mixing (PRATT in CASE.inm) or the multisecant scheme MSR1 with the
                                     settings of the template (factor 0.20)
+                                    the forces on the atoms, if lapw0 printed its part (:FHF): lines :FOR
+                                    (local coordinates), :FGL (those of the cell) and :FCHECK (their sum
+                                    over the cell), mRy/bohr; total forces if lapw2 ran with FOR, else
+                                    partial ones without the valence part
                                     reads CASE.struct, CASE.inm, CASE.inc, CASE.scf, CASE.clmval, and if present
                                     CASE.clmcor, CASE.clmsc (added to the valence density; with the file
                                     .lcore it holds the superposed core densities), CASE.clmsum_old; for MSR1 also
@@ -319,7 +327,7 @@ const USAGE: &str = "usage:
                                     touching spheres, or with X = Si:2.0,O:1.6 the radii named
                                     not available: sgroup (it changes no file in batch mode), -nodstart,
                                     the day file
-  wienx scf CASE [-ec RY] [-cc E] [-i N] [-NI] [-sp] [-fsm M | -afm]
+  wienx scf CASE [-ec RY] [-cc E] [-fc MRY] [-i N] [-NI] [-sp] [-fsm M | -afm]
                                     the self-consistent field cycle (run_lapw): lapw0, lapw1, lapw2, lcore and
                                     mixer in turn (with the file .lcore, which the initialisation leaves when
                                     core charge leaks out of a sphere, also dstart -lcore after lcore) until the total energy (-ec, default 0.0001 Ry; not tested
@@ -327,6 +335,13 @@ const USAGE: &str = "usage:
                                     have settled, at most N iterations (default 40); a file .stop next to
                                     the case ends the run after the current iteration
                                     CASE.broyd* of an earlier run are removed first, unless -NI is given
+                                    -fc MRY: also the forces have to settle (run_lapw -fc), in mRy/bohr:
+                                    once energy and charge have converged, the partial forces of the last
+                                    three iterations are compared; when they agree within MRY, lapw2
+                                    calculates the valence part (FOR in CASE.in2) and the run ends with
+                                    total forces in CASE.scf. With -fc and without -ec the energy is not
+                                    tested (-ec 0.0001 beside it tests it). Needs an atom with a free
+                                    coordinate; not with spin-orbit coupling
                                     spin-polarized (runsp_lapw) if CASE.clmup and CASE.clmdn are there and
                                     not empty: lapw1, lapw2 and lcore run for each spin; -sp insists on it
                                     and stops if the two densities are missing
@@ -343,9 +358,11 @@ const USAGE: &str = "usage:
                                     not available: everything the five programs refuse (mixing schemes
                                     other than PRATT and MSR1, ...), spin-orbit coupling,
                                     orbital potentials, k-points in
-                                    parallel, forces, the other options of run_lapw
+                                    parallel, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-afm OPERATION]
                   [-volumes P1,P2,... [-eos 2|3] [-refine N] [-vtol PERCENT]]
+                  [-positions bfgs|lbfgs|cg [-fmax MRY] [-steps N] [-maxstep BOHR] [-fix A1,A2,...]
+                   [-fixz Z1,Z2]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
   wienx calculate CASE [-events FILE] -post [-bands OPTIONS...] [-dos OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
@@ -383,6 +400,24 @@ const USAGE: &str = "usage:
                                     the volume calculated last, where -bands and -dos then apply. Spheres
                                     that would overlap at the smallest volume are refused before the first
                                     cycle; a cycle that does not converge ends the series
+                                    -positions: the atomic positions are optimized at fixed cell (in place
+                                    of min_lapw and mini of WIEN2k, with steps of its own). Every geometry
+                                    is a cycle that ends with total forces (wienx scf -fc, with half of
+                                    -fmax and 1 mRy/bohr at most, and -ec 0.0001, unless -scf names
+                                    -fc, -ec or -cc), from a new starting density (dstart) after the
+                                    first. The atoms then move by the method named, BFGS, L-BFGS or
+                                    conjugate gradients, no atom farther than -maxstep (default 0.2 bohr;
+                                    a step that would let spheres overlap is halved), until the largest
+                                    force on an atom is below -fmax (default 2 mRy/bohr = 0.0514 eV/A) or
+                                    -steps geometries (default 40) are used up. The symmetry is kept:
+                                    equivalent atoms move together. -fix: inequivalent atoms that stay,
+                                    numbers from 1; -fixz: every atom with z of the struct file between
+                                    Z1 and Z2. Writes CASE_start.struct (the positions given),
+                                    CASE.scf_geometries (CASE.scf of the geometries before the last) and
+                                    CASE.outputmin (a table); CASE.struct holds the last geometry.
+                                    With -volumes the positions are optimized at every volume, each time
+                                    from the positions given. -continue goes on behind the geometries
+                                    that had finished. Not with -afm, -fsm, -post or spin-orbit coupling
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
                                     initialisation: the Fourier mesh of lapw0, the matrix size and the
                                     eigenvectors of lapw1 (an estimate; see validation/validate_memory.py).

@@ -12,8 +12,11 @@ pub struct Summary {
     /// Kinetic energy, Ry, if the cycle printed its ingredients (`:INTRV`).
     pub kinetic: Option<f64>,
     /// Per atom, the sum of the force contributions printed (`|F|`, then the components in the local frame),
-    /// mRy/bohr; `None` for atoms without such lines.
+    /// mRy/bohr; `None` for atoms for which `lapw0` printed no force (`:FHF`), as in the original.
     pub forces: Vec<Option<[f64; 4]>>,
+    /// True if the iteration has the forces of the valence states (`:FVA`): the sums are then total forces,
+    /// otherwise partial ones.
+    pub valence_forces: bool,
     /// True if a line of the iteration carries a warning.
     pub warning: bool,
     /// True if a line of the iteration carries a note (`:INFO`).
@@ -182,7 +185,9 @@ pub fn read(
     let (mut sum, mut density, mut kinetic) = (0.0, 0.0, 0.0);
     let (mut warning, mut info) = (false, false);
     let mut core = vec![[0.0; 26]; atoms];
-    let mut forces: Vec<Option<[f64; 4]>> = vec![None; atoms];
+    let mut sums = vec![[0.0; 4]; atoms];
+    let mut with_force = vec![false; atoms];
+    let mut valence_forces = false;
     let mut first_state_seen = false;
     for line in &lines[start + 1..] {
         if line.starts_with(":INFO") {
@@ -207,12 +212,7 @@ pub fn read(
         match label(line, 1, 4).as_str() {
             "DEN" => density = value(line, 30)?,
             "SUM" => sum += value(line, 30)?,
-            "FVA" => {
-                return Err(bad(
-                    "the iteration has valence forces (:FVA), which are not available".into()
-                ))
-            }
-            part @ ("FHF" | "FSU" | "FCO") => {
+            part @ ("FHF" | "FVA" | "FSU" | "FCO") => {
                 let j = atom(line)?;
                 let fields: Vec<f64> = line
                     .get(17..)
@@ -223,7 +223,9 @@ pub fn read(
                 let [_, x, y, z, ..] = fields[..] else {
                     return Err(bad(format!("cannot read a force from '{line}'")));
                 };
-                let f = forces[j].get_or_insert([0.0; 4]);
+                with_force[j] |= part == "FHF";
+                valence_forces |= part == "FVA";
+                let f = &mut sums[j];
                 if part == "FCO" {
                     // the core forces of both spins are listed
                     f[1] += x / spins as f64;
@@ -274,7 +276,12 @@ pub fn read(
         iteration,
         total,
         kinetic: has_kinetic.then_some(kinetic),
-        forces,
+        forces: sums
+            .into_iter()
+            .zip(with_force)
+            .map(|(f, there)| there.then_some(f))
+            .collect(),
+        valence_forces,
         warning,
         info,
         pseudo_charge,
@@ -314,7 +321,12 @@ mod tests {
         let s = read(scf, INC, None, 2, &[1, 1]).expect("scf");
         // -100 + 1.5 + 2 electrons × half of (-10 - 2 - 11 - 3)
         assert_eq!(s.total, -124.5);
-        assert_eq!(s.forces[0], Some([0.0, 2.0, -1.0, 0.5]));
+        // without a force of lapw0 the original prints none for the atom
+        assert_eq!(s.forces[0], None);
+        let with = format!("{scf}:FHF001:   1.ATOM   1.0  1.0 0.0 0.0\n:FVA001:   1.ATOM  1.0  0.0 0.0 1.0\n");
+        let s = read(&with, INC, None, 2, &[1, 1]).expect("scf");
+        assert_eq!(s.forces[0], Some([0.0, 3.0, -1.0, 1.5]));
+        assert!(s.valence_forces);
         // With case.incup and case.incdn the occupation numbers are those of each spin.
         let up = " 2 0.00  0  NUMBER OF ORBITALS\n1,-1,2   ( N,KAPPA,OCCUP)\n2,-1,2   ( N,KAPPA,OCCUP)\n 0\n";
         let down = " 2 0.00  0  NUMBER OF ORBITALS\n1,-1,2   ( N,KAPPA,OCCUP)\n2,-1,0   ( N,KAPPA,OCCUP)\n 0\n";
@@ -332,6 +344,7 @@ mod tests {
         assert!(s.warning && s.info);
         assert_eq!(s.forces[0], Some([0.0, 1.0, -1.0, 0.5]));
         assert_eq!(s.forces[1], None);
+        assert!(!s.valence_forces);
         assert!(read(":ITE001:  1. ITERATION\n:EORB:  1.0\n", INC, None, 1, &[1, 1]).is_err());
         assert!(read("no iteration\n", INC, None, 1, &[1, 1]).is_err());
     }

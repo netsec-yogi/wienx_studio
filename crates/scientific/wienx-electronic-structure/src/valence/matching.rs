@@ -89,10 +89,26 @@ pub struct Coefficients {
     pub blm: Vec<Vec<Complex64>>,
     /// `C_lm` per local-orbital place and band.
     pub clm: Vec<Vec<Vec<Complex64>>>,
+    /// If asked for: the same sums with every basis function multiplied by its reciprocal lattice vector.
+    pub gradient: Option<Gradient>,
+}
+
+/// The coefficients with every basis function multiplied by its reciprocal lattice vector `K` (without the
+/// k-point), in the local Cartesian coordinates of the atom: what the force on the atom needs (`aalm`, `bblm`,
+/// `cclm` of the original).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gradient {
+    /// Per band and `(l, m)` the three components that belong to `A_lm`.
+    pub a: Vec<Vec<[Complex64; 3]>>,
+    /// Those that belong to `B_lm`.
+    pub b: Vec<Vec<[Complex64; 3]>>,
+    /// Those that belong to `C_lm`, per local-orbital place and band.
+    pub c: Vec<Vec<Vec<[Complex64; 3]>>>,
 }
 
 /// Matches the bands `bands` of a k-point to the radial functions of atom `latom` of the cell, which belongs to
-/// the inequivalent atom `jatom` (both counted from zero). `lmax` is the largest angular momentum used.
+/// the inequivalent atom `jatom` (both counted from zero). `lmax` is the largest angular momentum used. With
+/// `gradient` the sums for the force are formed as well.
 #[allow(clippy::too_many_arguments)]
 pub fn coefficients(
     geometry: &Geometry,
@@ -104,6 +120,7 @@ pub fn coefficients(
     point: &KPoint,
     bessel: &Bessel,
     bands: std::ops::Range<usize>,
+    gradient: bool,
 ) -> Coefficients {
     let atom = &system.atoms[jatom];
     let first = system.positions[atom.first];
@@ -132,7 +149,22 @@ pub fn coefficients(
             hyl[i * count + index] = yl[index].conj() * phase;
         }
     }
+    // the reciprocal lattice vector of a basis function in the local coordinates of the atom
+    let lattice_vector = |i: usize| -> [f64; 3] {
+        let g = point.indices[i];
+        let k = [f64::from(g[0]), f64::from(g[1]), f64::from(g[2])];
+        rotate(cartesian(rotate(k, rotij), &geometry.br1), &atom.rotation)
+    };
+    let hk: Vec<[f64; 3]> = if gradient {
+        (0..waves).map(lattice_vector).collect()
+    } else {
+        Vec::new()
+    };
     let size = bands.len();
+    let zero3 = [Complex64::default(); 3];
+    let wanted = if gradient { size } else { 0 };
+    let mut ga = vec![vec![zero3; LM]; wanted];
+    let mut gb = vec![vec![zero3; LM]; wanted];
     let mut alm = vec![vec![Complex64::default(); LM]; size];
     let mut blm = vec![vec![Complex64::default(); LM]; size];
     let (mut al, mut bl) = (vec![0.0; waves], vec![0.0; waves]);
@@ -162,6 +194,19 @@ pub fn coefficients(
                 }
                 alm[slot][index] = a;
                 blm[slot][index] = b;
+                if gradient {
+                    let (mut da, mut db) = (zero3, zero3);
+                    for i in 0..waves {
+                        let t = column[i] * vector[i];
+                        let (ta, tb) = (al[i] * t, bl[i] * t);
+                        for ik in 0..3 {
+                            da[ik] += ta * hk[i][ik];
+                            db[ik] += tb * hk[i][ik];
+                        }
+                    }
+                    ga[slot][index] = da;
+                    gb[slot][index] = db;
+                }
             }
             index += 1;
         }
@@ -170,6 +215,7 @@ pub fn coefficients(
     // Local orbitals (`lomain`): their basis functions follow the plane waves, atom by atom.
     let places = sphere.local.iter().map(Vec::len).max().unwrap_or(0);
     let mut clm = vec![vec![vec![Complex64::default(); LM]; size]; places];
+    let mut gc = vec![vec![vec![zero3; LM]; wanted]; places];
     let mut i = waves + sphere.orbitals[1];
     let mut yl = vec![Complex64::default(); (LOMAX + 1) * (LOMAX + 1)];
     for l in 0..=LOMAX {
@@ -186,6 +232,7 @@ pub fn coefficients(
                     let argt = (bk[0] * tauij[0] + bk[1] * tauij[1] + bk[2] * tauij[2]) * twopi;
                     let angle = arg1 + arg2 + arg3 + argt;
                     let phase = Complex64::new(angle.cos(), angle.sin());
+                    let k = if gradient { lattice_vector(i) } else { [0.0; 3] };
                     for m in 0..2 * l + 1 {
                         let index = l * l + m;
                         let y = yl[index].conj();
@@ -194,6 +241,14 @@ pub fn coefficients(
                             alm[slot][index] += lo.a * y * phs;
                             blm[slot][index] += lo.b * y * phs;
                             clm[jlo][slot][index] += lo.c * y * phs;
+                            if gradient {
+                                let (ayp, byp, cyp) = (lo.a * y * phs, lo.b * y * phs, lo.c * y * phs);
+                                for ik in 0..3 {
+                                    ga[slot][index][ik] += ayp * k[ik];
+                                    gb[slot][index][ik] += byp * k[ik];
+                                    gc[jlo][slot][index][ik] += cyp * k[ik];
+                                }
+                            }
                         }
                     }
                     i += 1;
@@ -214,10 +269,21 @@ pub fn coefficients(
                 alm[slot][index] *= cfac;
                 blm[slot][index] *= cfac;
             }
+            for slot in 0..wanted {
+                for ik in 0..3 {
+                    ga[slot][index][ik] *= cfac;
+                    gb[slot][index][ik] *= cfac;
+                }
+            }
             if l <= LOMAX {
                 for jlo in 0..sphere.local[l].len() {
                     for slot in 0..size {
                         clm[jlo][slot][index] *= cfac;
+                    }
+                    for slot in 0..wanted {
+                        for ik in 0..3 {
+                            gc[jlo][slot][index][ik] *= cfac;
+                        }
                     }
                 }
             }
@@ -225,5 +291,10 @@ pub fn coefficients(
         }
         power *= imag;
     }
-    Coefficients { alm, blm, clm }
+    Coefficients {
+        alm,
+        blm,
+        clm,
+        gradient: gradient.then_some(Gradient { a: ga, b: gb, c: gc }),
+    }
 }

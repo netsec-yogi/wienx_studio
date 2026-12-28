@@ -56,8 +56,24 @@ const PRECISIONS = [
 
 const KINDS = [
   { value: "scf", label: "Self-consistent field: one structure" },
+  { value: "positions", label: "Atomic position optimization: forces below a threshold" },
   { value: "volume", label: "Volume optimization: equation of state" },
+  { value: "volume_positions", label: "Volume optimization with the positions optimized at every volume" },
 ] as const;
+
+type Kind = (typeof KINDS)[number]["value"];
+
+const METHODS = [
+  { value: "bfgs", label: "BFGS (quasi-Newton, the usual choice)" },
+  { value: "lbfgs", label: "L-BFGS (limited memory: many atoms)" },
+  { value: "cg", label: "Conjugate gradients (Polak–Ribière)" },
+] as const;
+
+/** Numbers of atoms from one, with commas; empty: none. */
+function fixedAtomsError(text: string): string | null {
+  if (text.trim() === "") return null;
+  return text.split(",").every((word) => /^\d+$/.test(word.trim()) && Number(word) >= 1 && Number(word) <= 9999) ? null : "The atoms held in place are whole numbers from 1 with commas, such as 1,3.";
+}
 
 const EOS_ORDERS = [
   { value: "3", label: "Third order: V0, E0, B0 and B0′ fitted" },
@@ -130,7 +146,14 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [energyLimit, setEnergyLimit] = useState("0.0001");
   const [chargeLimit, setChargeLimit] = useState("");
   const [iterations, setIterations] = useState("40");
-  const [kind, setKind] = useState<"scf" | "volume">("scf");
+  const [kind, setKind] = useState<Kind>("scf");
+  const [method, setMethod] = useState<"bfgs" | "lbfgs" | "cg">("bfgs");
+  const [forceLimit, setForceLimit] = useState("0.05");
+  const [geometries, setGeometries] = useState("40");
+  const [largestStep, setLargestStep] = useState("0.2");
+  const [fixedAtoms, setFixedAtoms] = useState("");
+  const [layerLow, setLayerLow] = useState("");
+  const [layerHigh, setLayerHigh] = useState("");
   const [volumeRange, setVolumeRange] = useState("10");
   const [volumePoints, setVolumePoints] = useState("5");
   const [eosOrder, setEosOrder] = useState<"3" | "2">("3");
@@ -146,7 +169,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     broadening.trim() !== "" && !(Number(broadening) > 0 && Number(broadening) <= 0.02) ? "The broadening must be above 0 and at most 0.02 Ry." : null;
   const required = (text: string, what: string) => (text.trim() === "" ? `${what} is needed.` : null);
   const within = (text: string, low: number, high: number, message: string) => (text.trim() !== "" && !(Number(text) >= low && Number(text) <= high) ? message : null);
-  const series = kind === "volume";
+  const series = kind === "volume" || kind === "volume_positions";
+  const relaxing = kind === "positions" || kind === "volume_positions";
+  const layerGiven = layerLow.trim() !== "" || layerHigh.trim() !== "";
   const errors = {
     name: name.trim() === "" ? "A calculation needs a name." : null,
     volumeRange: series ? (required(volumeRange, "The range") ?? decimalError(volumeRange, "The range") ?? within(volumeRange, 0.5, 30, "The range must be between 0.5 and 30 per cent.")) : null,
@@ -157,6 +182,26 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       : null,
     reduction: decimalError(reduction, "The reduction") ?? within(reduction, 0, 50, "The reduction must be between 0 and 50 per cent."),
     series: series && spin === "yes" && spinOperation.trim() !== "" ? "A volume optimization is not available yet with an operation between the spins." : null,
+    forceLimit: relaxing
+      ? (required(forceLimit, "The force threshold") ?? decimalError(forceLimit, "The force threshold") ?? within(forceLimit, 0.001, 1, "The force threshold must be between 0.001 and 1 eV/Å."))
+      : null,
+    geometries: relaxing ? (required(geometries, "The number of geometries") ?? integerError(geometries, "The number of geometries", 1, 500)) : null,
+    largestStep: relaxing
+      ? (required(largestStep, "The largest step") ?? decimalError(largestStep, "The largest step") ?? within(largestStep, 0.01, 1, "The largest step must be between 0.01 and 1 bohr."))
+      : null,
+    fixedAtoms: relaxing ? fixedAtomsError(fixedAtoms) : null,
+    layer:
+      relaxing && layerGiven
+        ? layerLow.trim() === "" || layerHigh.trim() === ""
+          ? "Give both bounds of the layer, or none."
+          : [layerLow, layerHigh].every((text) => /^(\d+\.?\d*|\.\d+)$/.test(text.trim())) && Number(layerHigh) <= 1 && Number(layerLow) <= Number(layerHigh)
+            ? null
+            : "The layer lies between 0 and 1 in z, the lower bound first."
+        : null,
+    relaxing:
+      relaxing && spin === "yes" && (spinOperation.trim() !== "" || fixedMoment.trim() !== "")
+        ? "The positions are not optimized yet with a fixed spin moment or an operation between the spins: the forces are not validated for them."
+        : null,
     file: source === "file" && file === null ? "Choose the struct file of the structure." : null,
     structure:
       source === "project" && projects.find((entry) => entry.id === project)?.has_structure !== true
@@ -263,6 +308,11 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         tolerance_percent: Number(volumeTolerance),
       };
     }
+    if (relaxing) {
+      settings.position_optimization = { method, force_threshold_ev_angstrom: Number(forceLimit), max_steps: Number(geometries), max_displacement_bohr: Number(largestStep) };
+      if (fixedAtoms.trim() !== "") settings.position_optimization.fixed_atoms = fixedAtoms.split(",").map((word) => Number(word.trim()));
+      if (layerGiven) settings.position_optimization.fixed_layer = [Number(layerLow), Number(layerHigh)];
+    }
     Object.assign(settings, symmetrySettings());
     setBusy(true);
     try {
@@ -339,8 +389,91 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
           value={kind}
           options={KINDS}
           onChange={setKind}
-          hint="A volume optimization runs the cycle at several volumes around the one given, at constant ratios a:b:c, and fits the Birch–Murnaghan equation of state to the total energies (x optimize, run_lapw and eosfit of WIEN2k). Atomic positions are not relaxed."
+          hint="A position optimization moves the atoms along the forces, at fixed cell, until the largest force is below a threshold. A volume optimization runs the cycle at several volumes around the one given, at constant ratios a:b:c, and fits the Birch–Murnaghan equation of state to the total energies (x optimize, run_lapw and eosfit of WIEN2k); the positions stay as given unless the kind with positions is chosen, which optimizes them at every volume before its energy is used."
         />
+        {relaxing && (
+          <fieldset className="stack">
+            <legend>Position optimization</legend>
+            <div className="grid grid--2">
+              <SelectField
+                label="Method"
+                value={method}
+                options={METHODS}
+                onChange={setMethod}
+                hint="All three use only the forces of the geometries calculated so far and start with a careful step along the forces."
+              />
+              <TextField
+                label="Force threshold"
+                value={forceLimit}
+                onChange={setForceLimit}
+                error={shown(errors.forceLimit)}
+                unit="eV/Å"
+                hint="The positions count as optimized when the largest force on an atom that may move is below this. 0.05 eV/Å (about 2 mRy/bohr) suits most purposes; phonons need 0.005 or below. This test is separate from the energy and charge convergence of the cycles below."
+                numeric
+                required
+              />
+              <TextField
+                label="Largest number of geometries"
+                value={geometries}
+                onChange={setGeometries}
+                error={shown(errors.geometries)}
+                hint="Each geometry is a whole cycle from a new starting density. The calculation ends as not converged when they are used up, and can be continued."
+                numeric
+                required
+              />
+              <TextField
+                label="Largest step of an atom"
+                value={largestStep}
+                onChange={setLargestStep}
+                error={shown(errors.largestStep)}
+                unit="bohr"
+                hint="No atom moves farther than this from one geometry to the next. A step that would let spheres overlap is shortened; spheres that nearly touch leave the atoms little room (see the reduction of the sphere radii)."
+                numeric
+                required
+              />
+              <TextField
+                label="Atoms held in place"
+                value={fixedAtoms}
+                onChange={setFixedAtoms}
+                error={shown(errors.fixedAtoms)}
+                hint="Empty: every atom may move as far as its site symmetry allows. Numbers of inequivalent atoms, counted from 1 in the order of the struct file the calculation works on, such as 1,3. With the symmetry search that order is the one of its result."
+              />
+              <fieldset className="stack">
+                <legend>Layer held in place</legend>
+                <div className="triple">
+                  <TextField label="From z" value={layerLow} onChange={setLayerLow} numeric />
+                  <TextField label="To z" value={layerHigh} onChange={setLayerHigh} numeric />
+                </div>
+                {shown(errors.layer) !== null && (
+                  <p className="field__error" role="alert">
+                    {errors.layer}
+                  </p>
+                )}
+                <p className="muted">Empty: none. Every atom whose coordinate z in the cell (0 to 1) lies between the two is held, such as the bottom layers of a slab: 0 to 0.25.</p>
+              </fieldset>
+            </div>
+            {!series && (
+              <TextField
+                label="Reduction of the sphere radii"
+                value={reduction}
+                onChange={setReduction}
+                error={shown(errors.reduction)}
+                unit="%"
+                hint="Empty: the radii as they are. The spheres stay the same in all geometries; with touching spheres the atoms cannot approach each other. The radii are then set as setrmt does, this much below touching spheres (init_lapw -red); 3 to 5 % is usual for an optimization."
+                numeric
+              />
+            )}
+            {shown(errors.relaxing) !== null && (
+              <p className="field__error" role="alert">
+                {errors.relaxing}
+              </p>
+            )}
+            <p className="muted">
+              The symmetry of the structure is kept: atoms on sites without a free coordinate do not move, and equivalent atoms move together. Each cycle first converges energy and
+              charge, then calculates the total forces; only those are compared with the threshold. Not available with spin-orbit coupling.
+            </p>
+          </fieldset>
+        )}
         {series && (
           <fieldset className="stack">
             <legend>Volume optimization</legend>

@@ -232,7 +232,7 @@ Everything around the mixing scheme is reproduced to the byte, with straight mix
 - **Total energy.** Read from the printed lines of the current iteration in `case.scf`: `:SUM` + `:DEN` + core eigenvalues (lines `:1S 001:` and so on) times the occupations of `case.inc` times the multiplicity. The precision of `:ENE` is therefore the precision of those printed lines.
 - **Output.** `case.clmsum` with the residue and the change of each plane wave in two more columns, and the lines of `case.scfm` (`:CINT`, `:RTO`, `:K-LIST`, `:NEC`, the charges of the new, old and mixed density `:NTO`/`:NPC`, `:OTO`/`:OPC`, `:CTO`/`:CPC`, `:DTO`, `:DIS`, `:MIX`, `:PTO`, `:ENE`).
 
-Not there yet: a change of the lists of harmonics or plane waves between iterations, spin, density matrices and orbital potentials, the force terms that need `FOR` lines of `lapw2`, moving atoms.
+Not there yet: a change of the lists of harmonics or plane waves between iterations, spin, density matrices and orbital potentials, moving atoms inside the mixer (MSR1a). The total force is printed since 2026-12-28 (next section).
 
 ### The multisecant scheme MSR1 (`qmix9.f` and its helpers; `wienx-mixing::multisecant`)
 
@@ -261,6 +261,54 @@ The cycle of WIEN2k is a shell script. What it does to the numbers, as migrated 
 - **End.** All tests that were asked for met, or the iterations used up (`-i`, default 40), or a file `.stop`.
 
 Not migrated: everything else of `run_lapw` (spin, spin-orbit coupling, hybrid functionals, forces and the switch of `case.in2` to `FOR`, moving atoms, `-p`, iterative diagonalization, `-in1new`, restart of the mixer after `riter` iterations, removal of `case.broyd*`).
+
+## Forces and the optimization of positions
+
+**Forces as migrated** (`wienx-electronic-structure::valence::force`, `wienx-mixing`, `wienx-scf`). All in
+mRy/bohr; per inequivalent atom in its local coordinates until the mixer turns them.
+
+- Total force `F = F_HF + F_core + F_val`: `:FHF` from `lapw0` (the `L = 1` part of the Coulomb potential at
+  the nucleus), `:FCO` from `lcore` (core density times the gradient of the potential), `:FVA` and `:FSU`
+  from `lapw2` in mode `FOR`.
+- `:FVA` (`fomai1`, `fomai2`, `fomai3`, `vdrho`): the integral of the valence density with the gradient of
+  the potential (the `L = 1` components of the density against `dV/dr` and `V/r` of the spherical and
+  non-spherical potential, radial derivative by spline), plus the incomplete-basis-set correction: the
+  sums over states of matching coefficients and their derivatives with respect to the atom, `i(k+K)` times
+  the coefficients, with the matrix elements of `lapw1` (`case.nsh`: radial integrals of the spherical and
+  non-spherical Hamiltonian between `u`, `u̇` and the local orbitals), divided by the multiplicity.
+  `K` enters as the integer vector, turned by `rotij`, `BR1` and the local rotation. Components that the
+  site symmetry forbids are not computed: an atom has a force component only if the `LM` list of
+  `case.in2` holds the `L = 1` harmonic for it.
+- `:FSU` (`fsumai1`): the discontinuity of the kinetic energy at the sphere surface, a sum over stars of
+  `Σ_w (|(k+K)ψ|² − ε|ψ|²)` in the interstitial against `j_1(|K|R)` with the phase of the atom.
+- Mixer: sum of the parts; `:FOR` (F15.3 as "partial forces" while `lapw2` has not printed `:FVA`, F15.6 as
+  "total forces" after), `:FGL` in the coordinates of the cell (inverse of the local rotation, transposed),
+  `:FCHECK` the sum over all atoms of the cell with the operations that make the equivalent atoms.
+  `lapw0` prints no `:FHF` when no atom has a free coordinate; then there are no force lines.
+- `run_lapw -fc` (`wienx scf -fc`): after `lapw0`, if energy and charge had converged in the iteration
+  before, the last three `:FOR` lines of every atom are compared, `(|F₃−F₁| + |F₂−F₁|)/2 < limit` for each
+  component; then the first line of `case.in2` becomes `FOR`, and the run ends after the iterations that
+  follow have converged again. With `-fc` and no `-ec` the energy is not tested.
+
+**Optimization of positions** (`wienx-scf::relax`, `wienx-workflow::positions`; WienX's own, D-061).
+
+- Variables: the Cartesian coordinates (bohr) of the first atom of every set of equivalent atoms, each
+  scaled by `√mult`; gradient `−√mult · F/1000` (Ry/bohr), so that the scalar product is the change of the
+  energy of the cell. Cartesian from the coordinates of the struct file: `r = 2π (BR1⁻¹)ᵀ x`. The equivalent
+  atoms follow by `Δx(a) = R_a Δx(first)` with the rotations of `ROTDEF`. Because the forces have the
+  symmetry of the site, so has every step: the space group is kept without projection.
+- BFGS: inverse Hessian started at `1/k` with `k = 0.5 Ry/bohr²`, updated with every pair
+  `s = x_{i+1} − x_i`, `y = g_{i+1} − g_i` for which `s·y > 0` (others are skipped), step `−H g`. L-BFGS: the
+  two-loop recursion over the last 8 pairs with the scaling `s·y / y·y`. Conjugate gradients:
+  Polak-Ribière with restart at negative `β`, step length from the secant of the last two gradients along
+  the last direction, `1/k` at the start.
+- No line search: every step is taken, shortened so that no atom moves farther than `-maxstep` (default
+  0.2 bohr), and halved (up to 5 times) while `nn` finds overlapping spheres. Atoms held in place have
+  zero gradient and zero step.
+- A geometry is one cycle to total forces (`-fc` at half the threshold and at most 1 mRy/bohr, `-ec 1e-4`
+  unless given); from the second geometry on the density starts from `dstart`. Converged when the largest
+  `|F|` over the atoms that may move is below the threshold (default 2 mRy/bohr; 1 mRy/bohr =
+  0.025711 eV/Å).
 
 ## Volume series and equation of state (`optimize`, `optimize.job`, `eosfit`)
 

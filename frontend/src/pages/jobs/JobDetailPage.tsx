@@ -14,6 +14,7 @@ import type { IterationRecord, JobDetail } from "../../types/api";
 import { BandPlot } from "./BandPlot";
 import { DosPlot } from "./DosPlot";
 import { EosPanel } from "./EosPlot";
+import { EV_ANGSTROM_PER_MRY_BOHR, PositionsPanel } from "./ForcePlot";
 import { JobActionDialog, JobStateBadge } from "./JobsPage";
 import { PostProcessDialog } from "./PostProcessDialog";
 
@@ -89,6 +90,9 @@ function Convergence({ detail }: { detail: JobDetail }) {
   const magnetic = records.some((record) => record.moment != null);
   // only a series of volumes says which volume an iteration belongs to
   const volumes = records.some((record) => record.volume !== undefined);
+  // only an optimization of positions says which geometry, and only a calculation with free coordinates has forces
+  const geometries = records.some((record) => record.geometry !== undefined);
+  const forces = records.some((record) => record.largest_force !== undefined);
   return (
     <div className="stack">
       <DistanceChart records={records} />
@@ -105,6 +109,11 @@ function Convergence({ detail }: { detail: JobDetail }) {
                   Volume
                 </th>
               )}
+              {geometries && (
+                <th scope="col" className="table__num">
+                  Geometry
+                </th>
+              )}
               <th scope="col" className="table__num">
                 Total energy (Ry)
               </th>
@@ -119,8 +128,14 @@ function Convergence({ detail }: { detail: JobDetail }) {
                   Spin moment (μB)
                 </th>
               )}
+              {forces && (
+                <th scope="col" className="table__num">
+                  Largest force (eV/Å)
+                </th>
+              )}
               <th scope="col">Energy converged</th>
               <th scope="col">Charge converged</th>
+              {forces && <th scope="col">Forces settled</th>}
               <th scope="col" className="table__num">
                 Time
               </th>
@@ -133,16 +148,27 @@ function Convergence({ detail }: { detail: JobDetail }) {
                   {record.number}
                 </th>
                 {volumes && <td className="table__num num">{record.volume ?? "–"}</td>}
+                {geometries && <td className="table__num num">{record.geometry ?? "–"}</td>}
                 <td className="table__num num">{record.energy ?? "–"}</td>
                 <td className="table__num num">{record.distance ?? "–"}</td>
                 <td className="table__num num">{record.fermi_energy ?? "–"}</td>
                 {magnetic && <td className="table__num num">{record.moment ?? "–"}</td>}
+                {forces && (
+                  <td className="table__num num">
+                    {record.largest_force === undefined ? "–" : `${(record.largest_force * EV_ANGSTROM_PER_MRY_BOHR).toFixed(4)}${record.total_forces === true ? "" : " (partial)"}`}
+                  </td>
+                )}
                 <td>
                   <Flag value={record.energy_converged} />
                 </td>
                 <td>
                   <Flag value={record.charge_converged} />
                 </td>
+                {forces && (
+                  <td>
+                    <Flag value={record.force_converged} />
+                  </td>
+                )}
                 <td className="table__num num">{record.seconds === undefined ? "–" : `${record.seconds.toFixed(1)} s`}</td>
               </tr>
             ))}
@@ -150,6 +176,12 @@ function Convergence({ detail }: { detail: JobDetail }) {
         </table>
       </div>
       <p className="muted">Numbers are shown as the engine printed them into case.scf. The count of iterations a cycle needs is not known in advance.</p>
+      {forces && (
+        <p className="muted">
+          Forces: the largest on an atom in this iteration. They are partial (without the valence part, and no measure of the force) until energy and charge have converged and the
+          forces of three iterations agree; the iterations after that print total forces.
+        </p>
+      )}
     </div>
   );
 }
@@ -218,9 +250,10 @@ function Files({ jobId, live }: { jobId: string; live: boolean }) {
   );
 }
 
-type Tab = "eos" | "convergence" | "bands" | "dos" | "output" | "files";
+type Tab = "eos" | "positions" | "convergence" | "bands" | "dos" | "output" | "files";
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: "eos", label: "Equation of state" },
+  { id: "positions", label: "Position optimization" },
   { id: "convergence", label: "Convergence" },
   { id: "bands", label: "Band structure" },
   { id: "dos", label: "Densities of states" },
@@ -287,7 +320,8 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   const dosOptions = job.post?.dos_options ?? job.dos_options ?? null;
   // a series of volumes opens on its equation of state
   const series = job.volume_options != null;
-  const shownTab: Tab = tab ?? (series ? "eos" : "convergence");
+  const relaxed = job.position_options != null;
+  const shownTab: Tab = tab ?? (series ? "eos" : relaxed ? "positions" : "convergence");
   const usage = job.usage;
   const busy = usage !== null && data.elapsed_seconds !== null && data.elapsed_seconds >= 1 ? usage.cpu_seconds / data.elapsed_seconds : null;
   return (
@@ -435,7 +469,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
       </div>
       <Panel title="Details">
         <div className="tabs" role="tablist" aria-label="Details of the calculation">
-          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null) && (entry.id !== "eos" || series)).map((entry) => (
+          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null) && (entry.id !== "eos" || series) && (entry.id !== "positions" || relaxed)).map((entry) => (
             <button
               key={entry.id}
               type="button"
@@ -452,6 +486,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
         </div>
         <div role="tabpanel" id="job-tabpanel" aria-labelledby={`job-tab-${shownTab}`} className="tabs__panel">
           {shownTab === "eos" && <EosPanel detail={data} live={live} />}
+          {shownTab === "positions" && <PositionsPanel detail={data} live={live} />}
           {shownTab === "convergence" && <Convergence detail={data} />}
           {shownTab === "bands" && <BandPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
           {shownTab === "dos" && <DosPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}

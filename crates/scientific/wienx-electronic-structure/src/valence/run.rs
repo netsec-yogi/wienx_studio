@@ -9,7 +9,7 @@ use super::lattice::Geometry;
 use super::output::{self, Linearization};
 use super::{bands, density, tetrahedron};
 use crate::lapw;
-use wienx_core::radial_file::read_spherical;
+use wienx_core::radial_file::{read_nonspherical, read_spherical};
 use wienx_core::{Error, Result};
 use wienx_crystal::Structure;
 use wienx_potential::System;
@@ -35,6 +35,10 @@ pub struct Files<'a> {
     /// Threads for the density in the spheres, where the inequivalent atoms are worked on side by side; the
     /// result does not depend on it. 0 counts as 1.
     pub threads: usize,
+    /// For mode `FOR` of `case.in2`: the non-spherical potential `case.vns` and the radial integrals of it that
+    /// `lapw1` wrote, `case.nsh`. If one of them is missing or empty there is no force of the valence states,
+    /// as in the original; the term on the surfaces of the spheres is given all the same.
+    pub forces: Option<(&'a str, &'a [u8])>,
     /// For eigenvectors of `lapwso` (`lapw2 -so`): `vector` is then one spin component of the states
     /// (`case.vectorso`, `case.vectorsoup` or `case.vectorsodn`, always complex), `energy` their eigenvalues
     /// (`case.energyso` and so on) and `energy_other` the file of `lapwso` that stands for an empty second spin
@@ -63,6 +67,8 @@ pub struct Output {
     pub linearization: Linearization,
     /// That share in percent.
     pub derivative_share: f64,
+    /// In mode `FOR`: the force of the valence states.
+    pub forces: Option<super::force::Forces>,
 }
 
 /// The charges of every state in the spheres, split by angular momentum (mode `QTL` of the original): the
@@ -122,6 +128,7 @@ pub fn partial_charges(
         files.threads,
         true,
         files.spin_orbit.as_ref(),
+        None,
     )?;
     // the smallest and the largest matrix of the k-points, of both spins as the Fermi part reads both
     let sizes = |text: &str| -> Vec<usize> {
@@ -154,17 +161,23 @@ pub fn partial_charges(
     )
 }
 
-/// The valence density of mode `TOT`.
+/// The valence density of mode `TOT`, and with mode `FOR` the force of the valence states as well.
 ///
 /// # Errors
 /// If a file cannot be read, the files do not fit together, or `case.in2` asks for something that is not
 /// available.
 pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<Output> {
-    if input.mode != "TOT" {
+    let force = input.mode == "FOR";
+    if input.mode != "TOT" && !force {
         return Err(Error::Invalid(format!(
-            "case.in2: mode {} is not available, only TOT and FERMI",
+            "case.in2: mode {} is not available, only TOT, FOR, FERMI and QTL",
             input.mode
         )));
+    }
+    if force && files.spin_orbit.is_some() {
+        return Err(Error::Invalid(
+            "case.in2: forces (mode FOR) are not available with spin-orbit coupling".into(),
+        ));
     }
     if !input.selection.trim().is_empty() {
         return Err(Error::Invalid(format!(
@@ -186,6 +199,18 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
     let basis = Basis::new(&lapw::input::read(files.in1, atoms)?)?;
     let (_, vsp) = read_spherical(files.vsp, &points)?;
     let geometry = Geometry::new(structure, &system)?;
+    // the force of the valence states needs both files, as the original has it
+    let (terms, potential) = match files
+        .forces
+        .filter(|(vns, nsh)| force && !nsh.is_empty() && vns.lines().count() > 2)
+    {
+        Some((vns, nsh)) => (
+            Some(super::force::matrix_elements(nsh, atoms)?),
+            read_nonspherical(vns, &points)?,
+        ),
+        None => (None, None),
+    };
+    let terms = terms.filter(|_| potential.is_some());
     let spheres = density::spheres(
         structure,
         &system,
@@ -199,6 +224,7 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         files.threads,
         false,
         files.spin_orbit.as_ref(),
+        terms.as_deref(),
     )?;
 
     let mut scf = occupation.scf.clone();
@@ -233,7 +259,38 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
     // with a broadening the original adds the entropy term of the Fermi routine to the sum that it prints
     let eigenvalue_sum = spheres.eigenvalue_sum + occupation.entropy_term;
     let (text, linearization) = output::summary(spheres.electrons, eigenvalue_sum, share);
-    scf.push_str(&text);
+    // the lines of the force follow the sum of the eigenvalues, before what the original says about QTL-B
+    let cut = text.find("\n\n\n\n   QTL-B").map_or(text.len(), |i| i + 2);
+    let (text, about_share) = text.split_at(cut);
+    scf.push_str(text);
+    let mut valence_force = None;
+    if let (Some(sums), Some(potential)) = (&spheres.forces, &potential) {
+        let sqfp = (4.0 * std::f64::consts::PI).sqrt();
+        let mut gradient = Vec::with_capacity(atoms);
+        for (jatom, c) in spheres.charges.iter().enumerate() {
+            let r = &spheres.functions[jatom].r;
+            // the spherical potential in the normalisation of the others, then those of case.vns in the order
+            // of the file, which the original takes for the order of the harmonics of case.in2
+            let mut vlm = vec![vsp[jatom]
+                .iter()
+                .zip(r)
+                .map(|(v, r)| v * sqfp / r)
+                .collect::<Vec<f64>>()];
+            vlm.extend(potential[jatom].iter().map(|c| c.values.clone()));
+            vlm.resize(c.lm.len().max(vlm.len()), vec![0.0; r.len()]);
+            gradient.push(super::force::potential_gradient(
+                &c.lm,
+                r,
+                system.atoms[jatom].dx,
+                &vlm,
+                &c.density,
+            ));
+        }
+        let (values, lines) = super::force::valence(sums, &gradient);
+        scf.push_str(&lines);
+        valence_force = Some(values);
+    }
+    scf.push_str(about_share);
     if linearization != Linearization::Good {
         scf.push_str(&output::warning(share));
     }
@@ -255,7 +312,7 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         .ok_or_else(|| Error::Invalid("case.in2 has no line with GMAX".into()))?;
     let stars = Stars::new(structure, &geometry, gmax, files.complex)?;
     let orbitals: usize = spheres.functions.first().map_or(0, |s| s.orbitals.iter().sum());
-    let coefficients = interstitial::density(
+    let between = interstitial::density(
         &geometry,
         &stars,
         files.vector,
@@ -265,8 +322,21 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         &band_list,
         &occupation,
         input.emin,
+        force,
     )?;
-    text.push_str(&interstitial::text(&stars, &coefficients));
+    text.push_str(&interstitial::text(&stars, &between.coefficients));
+    let forces = match &between.kinetic {
+        Some(sums) => {
+            let (surface, lines) =
+                super::force::surface(&system, &geometry, &stars, sums, between.scale, files.complex)?;
+            scf.push_str(&lines);
+            Some(super::force::Forces {
+                valence: valence_force,
+                surface,
+            })
+        }
+        None => None,
+    };
     Ok(Output {
         scf,
         density: text,
@@ -276,5 +346,6 @@ pub fn total(structure: &Structure, input: &Input, files: &Files<'_>) -> Result<
         linearization,
         derivative_share: share.0,
         occupation,
+        forces,
     })
 }

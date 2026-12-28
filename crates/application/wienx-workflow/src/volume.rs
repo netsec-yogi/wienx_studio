@@ -264,7 +264,7 @@ fn padded(row: &str) -> String {
 
 /// A struct file as text with one character per byte: titles and labels in an old encoding pass through
 /// unchanged, as through the original.
-fn read_bytewise(path: &str) -> Result<String> {
+pub(crate) fn read_bytewise(path: &str) -> Result<String> {
     Ok(wienx_core::files::read(path)?.iter().map(|b| char::from(*b)).collect())
 }
 

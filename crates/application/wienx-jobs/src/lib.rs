@@ -131,6 +131,11 @@ pub struct Request {
     /// `-volumes …` of `wienx calculate`, with `-eos`, `-refine` and `-vtol` if given.
     #[serde(default)]
     pub volume_options: Option<Vec<String>>,
+    /// With it the atomic positions are optimized, at every volume if the calculation is a series: the
+    /// options `-positions …` of `wienx calculate`, with `-fmax`, `-steps`, `-maxstep`, `-fix` and `-fixz` if
+    /// given.
+    #[serde(default)]
+    pub position_options: Option<Vec<String>>,
 }
 
 /// What a calculation that has converged is asked to do afterwards.
@@ -204,6 +209,10 @@ pub struct Job {
     /// The options of the series of volumes, if the calculation is one (`wienx calculate -volumes …`).
     #[serde(default)]
     pub volume_options: Option<Vec<String>>,
+    /// The options of the optimization of the atomic positions, if the calculation does one
+    /// (`wienx calculate -positions …`).
+    #[serde(default)]
+    pub position_options: Option<Vec<String>>,
     /// While the job is queued or running only for what follows a converged calculation: what was asked for.
     #[serde(default)]
     pub post: Option<Post>,
@@ -387,6 +396,12 @@ pub struct Progress {
     pub volumes: Vec<Value>,
     /// Of a series of volumes: the last fit of the equation of state, as the engine recorded it.
     pub eos: Option<Value>,
+    /// Of an optimization of the atomic positions: every geometry that was begun, as the engine recorded it
+    /// last (`started`, or `finished` with energy, positions and forces), in the order of the calculation; in
+    /// a series of volumes each with the number of its volume.
+    pub geometries: Vec<Value>,
+    /// Of an optimization of the atomic positions: how the last one ended, as the engine recorded it.
+    pub relaxation: Option<Value>,
 }
 
 /// A file of a calculation.
@@ -904,6 +919,7 @@ fn whole(command: &mut Command, job: &Job) {
                 .flat_map(|operation| ["-afm", operation.as_str()]),
         )
         .args(job.volume_options.iter().flatten())
+        .args(job.position_options.iter().flatten())
         .arg("-init")
         .args(&job.init_options)
         .arg("-scf")
@@ -971,6 +987,13 @@ fn progress_of(dir: &Path) -> Progress {
                 progress.volumes.push(event);
             }
             Some("eos") => progress.eos = Some(event),
+            Some("geometry") => {
+                // as for a volume: the geometry that was begun again replaces its earlier record
+                let same = |g: &Value| g.get("number") == event.get("number") && g.get("volume") == event.get("volume");
+                progress.geometries.retain(|g| !same(g));
+                progress.geometries.push(event);
+            }
+            Some("relaxation") => progress.relaxation = Some(event),
             Some("end") => {
                 progress.program = None;
                 progress.end = Some(event);
@@ -1155,6 +1178,7 @@ impl Manager {
             bands_options: request.bands_options.clone(),
             dos_options: request.dos_options.clone(),
             volume_options: request.volume_options.clone(),
+            position_options: request.position_options.clone(),
             post: None,
             post_runs: 0,
             pid: None,

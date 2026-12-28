@@ -122,6 +122,108 @@ pub struct CalculationSettings {
     /// (`wienx calculate -volumes`), not one cycle.
     #[serde(default)]
     pub volume_optimization: Option<VolumeOptimization>,
+    /// With it the atomic positions are optimized until the forces are below a threshold
+    /// (`wienx calculate -positions`); together with `volume_optimization` at every volume of the series.
+    #[serde(default)]
+    pub position_optimization: Option<PositionOptimization>,
+}
+
+/// One mRy/bohr in eV/Å (1 Ry = 13.605693123 eV, 1 bohr = 0.529177210903 Å).
+pub const EV_ANGSTROM_PER_MRY_BOHR: f64 = 0.025_711_034;
+
+/// An optimization of the atomic positions at fixed cell: cycles with total forces, and between them steps
+/// of the atoms along the forces. The symmetry of the structure is kept.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PositionOptimization {
+    /// How the steps are chosen: `bfgs` (default), `lbfgs` or `cg` (conjugate gradients).
+    #[serde(default)]
+    pub method: Option<String>,
+    /// The positions count as optimized when the largest force on an atom that may move is below this, in
+    /// eV/Å: 0.001 to 1 (default 0.05, which is 1.94 mRy/bohr). It is a test of its own, next to those of the
+    /// cycle for energy and charge.
+    #[serde(default)]
+    pub force_threshold_ev_angstrom: Option<f64>,
+    /// The largest number of geometries: 1 to 500 (default 40).
+    #[serde(default)]
+    pub max_steps: Option<u32>,
+    /// The farthest an atom may move in one step, in bohr: 0.01 to 1 (default 0.2).
+    #[serde(default)]
+    pub max_displacement_bohr: Option<f64>,
+    /// Inequivalent atoms that stay where they are, counted from one in the order of the struct file the
+    /// calculation works on (where the symmetry is looked for first, that order can differ from the one of
+    /// the structure given).
+    #[serde(default)]
+    pub fixed_atoms: Vec<u32>,
+    /// A layer whose atoms stay where they are: the lower and the upper coordinate z of the struct file, 0 to
+    /// 1. Every set of equivalent atoms with an atom in it is held.
+    #[serde(default)]
+    pub fixed_layer: Option<[f64; 2]>,
+}
+
+/// The options `-positions …` of `wienx calculate` for an optimization of the atomic positions.
+///
+/// # Errors
+/// A message for the first value out of range, or if the calculation is one the forces are not validated for
+/// (an operation between the spins, a fixed spin moment).
+pub fn position_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
+    let Some((s, p)) = settings.and_then(|s| s.position_optimization.as_ref().map(|p| (s, p))) else {
+        return Ok(None);
+    };
+    if s.spin_operation.is_some() || s.fixed_moment.is_some() {
+        return Err(
+            "the atomic positions are not optimized with an operation between the spins or a fixed spin moment yet"
+                .into(),
+        );
+    }
+    let method = match p.method.as_deref() {
+        None => "bfgs",
+        Some(m @ ("bfgs" | "lbfgs" | "cg")) => m,
+        Some(other) => return Err(format!("the method is bfgs, lbfgs or cg, got '{other}'")),
+    };
+    let threshold = p.force_threshold_ev_angstrom.unwrap_or(0.05);
+    if !(0.001..=1.0).contains(&threshold) {
+        return Err(format!(
+            "the force threshold must be between 0.001 and 1 eV/Å, got {threshold}"
+        ));
+    }
+    let mut out = vec![
+        "-positions".to_string(),
+        method.to_string(),
+        "-fmax".to_string(),
+        format!("{:.4}", threshold / EV_ANGSTROM_PER_MRY_BOHR),
+    ];
+    match p.max_steps {
+        None => {}
+        Some(n @ 1..=500) => out.extend(["-steps".to_string(), n.to_string()]),
+        Some(n) => return Err(format!("the number of geometries is 1 to 500, got {n}")),
+    }
+    match p.max_displacement_bohr {
+        None => {}
+        Some(d) if (0.01..=1.0).contains(&d) => out.extend(["-maxstep".to_string(), d.to_string()]),
+        Some(d) => return Err(format!("the largest step must be between 0.01 and 1 bohr, got {d}")),
+    }
+    if !p.fixed_atoms.is_empty() {
+        if p.fixed_atoms.contains(&0) {
+            return Err("the fixed atoms are counted from one".into());
+        }
+        let mut atoms = p.fixed_atoms.clone();
+        atoms.sort_unstable();
+        atoms.dedup();
+        out.extend([
+            "-fix".to_string(),
+            atoms.iter().map(u32::to_string).collect::<Vec<_>>().join(","),
+        ]);
+    }
+    if let Some([low, high]) = p.fixed_layer {
+        if !((0.0..=1.0).contains(&low) && (0.0..=1.0).contains(&high) && low <= high) {
+            return Err(format!(
+                "the fixed layer needs two coordinates z between 0 and 1, the lower first, got {low} and {high}"
+            ));
+        }
+        out.extend(["-fixz".to_string(), format!("{low},{high}")]);
+    }
+    Ok(Some(out))
 }
 
 /// A series of volumes around the volume of the structure, at constant ratios a:b:c, and the Birch-Murnaghan
@@ -604,6 +706,7 @@ pub fn request(
     let bands_options = band_options(new.settings.as_ref())?;
     let dos_options = dos_options(new.settings.as_ref())?;
     let volume_options = volume_options(new.settings.as_ref())?;
+    let position_options = position_options(new.settings.as_ref())?;
     let symmetry_tolerance = match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
         None => None,
         Some(_) if !finds_symmetry(&new) => {
@@ -634,6 +737,7 @@ pub fn request(
         bands_options,
         dos_options,
         volume_options,
+        position_options,
     })
 }
 
@@ -653,6 +757,8 @@ pub fn summary(job: &Job, progress: &Progress) -> Value {
         "cycle": progress.cycle,
         "iterations": progress.iterations.len(),
         "volumes": job.volume_options.as_ref().map(|_| progress.volumes.iter().filter(|v| v["state"] == "finished").count()),
+        "geometries": job.position_options.as_ref().map(|_| progress.geometries.iter().filter(|g| g["state"] == "finished").count()),
+        "largest_force": field("largest_force"),
         "energy": field("energy"),
         "distance": field("distance"),
         "result": progress.end.as_ref().and_then(|e| e.get("result")).cloned().unwrap_or(Value::Null),
@@ -712,6 +818,58 @@ mod tests {
         );
         assert!(kmesh_options(&new(json!({ "project_id": "p", "name": "n" }))).is_err());
         assert!(kmesh_options(&new(json!({ "project_id": "p", "name": "n", "settings": {} }))).is_err());
+    }
+
+    #[test]
+    fn an_optimization_of_positions_becomes_the_options_of_calculate() {
+        let of = |body: Value| position_options(Some(&settings(body)));
+        assert_eq!(of(json!({})).unwrap(), None);
+        // the defaults: BFGS and 0.05 eV/Å, which the engine takes in mRy/bohr
+        assert_eq!(
+            of(json!({ "position_optimization": {} })).unwrap().unwrap(),
+            ["-positions", "bfgs", "-fmax", "1.9447"]
+        );
+        let all = of(
+            json!({ "position_optimization": { "method": "cg", "force_threshold_ev_angstrom": 0.01,
+            "max_steps": 25, "max_displacement_bohr": 0.1, "fixed_atoms": [3, 1, 3], "fixed_layer": [0, 0.25] } }),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            all,
+            [
+                "-positions",
+                "cg",
+                "-fmax",
+                "0.3889",
+                "-steps",
+                "25",
+                "-maxstep",
+                "0.1",
+                "-fix",
+                "1,3",
+                "-fixz",
+                "0,0.25"
+            ]
+        );
+        for (body, word) in [
+            (json!({ "method": "newton" }), "method"),
+            (json!({ "force_threshold_ev_angstrom": 0.0 }), "threshold"),
+            (json!({ "force_threshold_ev_angstrom": 2.0 }), "threshold"),
+            (json!({ "max_steps": 0 }), "geometries"),
+            (json!({ "max_displacement_bohr": 1.5 }), "largest step"),
+            (json!({ "fixed_atoms": [0] }), "from one"),
+            (json!({ "fixed_layer": [0.5, 0.2] }), "layer"),
+        ] {
+            let message = of(json!({ "position_optimization": body })).unwrap_err();
+            assert!(message.contains(word), "{message}");
+        }
+        let message =
+            of(json!({ "spin_polarized": true, "fixed_moment": "2", "position_optimization": {} })).unwrap_err();
+        assert!(message.contains("fixed spin moment"), "{message}");
+        assert!(
+            serde_json::from_value::<CalculationSettings>(json!({ "position_optimization": { "steps": 3 } })).is_err()
+        );
     }
 
     #[test]

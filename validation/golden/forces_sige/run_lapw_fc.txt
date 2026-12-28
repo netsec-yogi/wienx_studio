@@ -1,0 +1,7 @@
+iterations 12
+:ENE  : ********** TOTAL ENERGY IN Ry =        -4778.18738151
+:FOR001:   1.ATOM     124.205825       0.000000       0.000000     124.205825 total forces
+:FOR002:   2.ATOM     124.731654       0.000000       0.000000    -124.731654 total forces
+:FGL001:   1.ATOM                71.710266298    71.710266298    71.710266298 total forces
+:FGL002:   2.ATOM               -72.013854092   -72.013854092   -72.013854092 total forces
+:FCHECK:   Sum of forces         -0.303587794    -0.303587794    -0.303587794

@@ -753,6 +753,82 @@ try {
     await page.getByLabel("Content of case.outputeos").getByText(/Equation of state: Birch-Murnaghan, order 3/).waitFor();
   });
 
+  await step("a position optimization: the real engine moves two atoms until the forces are below the threshold, and the page shows every geometry", async () => {
+    await api("POST", "/projects", { name: "SiGe positions" });
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "SiGe positions" });
+    // zincblende SiGe with both atoms moved along the diagonal: forces of 125 mRy/bohr at the start
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/golden/forces_sige/sige.struct"));
+    await dialog.getByText(/sige\.struct \(/).waitFor();
+    await dialog.getByLabel("Name").fill("sige positions");
+    await dialog.getByLabel("Kind of calculation").selectOption({ label: "Atomic position optimization: forces below a threshold" });
+    assert.equal(await dialog.getByLabel("Force threshold (eV/Å)").inputValue(), "0.05");
+    await dialog.getByLabel("Force threshold (eV/Å)").fill("0.03");
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("60");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "sige positions" }).waitFor();
+    // a job of this kind opens on its geometries, also while it runs
+    await page.getByRole("tab", { name: "Position optimization", selected: true }).waitFor();
+    const job = (await api("GET", "/jobs")).body.find((j) => j.job.name === "sige positions");
+    let done = null;
+    for (let n = 0; n < 2400 && done === null; n += 1) {
+      const now = (await api("GET", `/jobs/${job.job.id}`)).body;
+      if (now.job.state !== "running" && now.job.state !== "queued") done = now;
+      else await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.ok(done !== null, "the optimization does not end");
+    assert.deepEqual([done.job.state, done.result], ["completed", "converged"], done.job.message);
+    // 0.03 eV/Å reach the engine as 1.1668 mRy/bohr
+    assert.deepEqual(done.job.position_options, ["-positions", "bfgs", "-fmax", "1.1668", "-steps", "40", "-maxstep", "0.2"]);
+    const geometries = done.geometry_records;
+    assert.ok(geometries.length >= 3 && geometries.length <= 8 && done.geometries === geometries.length, JSON.stringify(geometries.map((g) => g.largest_force)));
+    assert.ok(geometries.every((g) => g.state === "finished"));
+    assert.ok(Math.abs(geometries[0].largest_force - 124.731654) < 1e-4 && geometries[0].converged === false);
+    const last = geometries.at(-1);
+    assert.ok(last.converged && last.largest_force_ev_angstrom < 0.03 && last.energy < geometries[0].energy - 0.019);
+    const relaxation = done.relaxation;
+    assert.deepEqual([relaxation.converged, relaxation.geometries, relaxation.method, relaxation.fixed], [true, geometries.length, "bfgs", []]);
+    // the minimum is zincblende: the atoms a quarter of the diagonal apart
+    for (const axis of [0, 1, 2]) {
+      const apart = (((relaxation.positions[0][axis] - relaxation.positions[1][axis]) % 1) + 1) % 1;
+      assert.ok(Math.abs(apart - 0.25) < 5e-4, JSON.stringify(relaxation.positions));
+    }
+    // every iteration belongs to a geometry; the last one of each printed total forces
+    assert.ok(done.iteration_records.every((r) => r.geometry >= 1 && r.geometry <= geometries.length));
+    assert.equal(done.iteration_records.at(-1).total_forces, true);
+    assert.equal(done.iteration_records[0].total_forces, false);
+    assert.equal(done.end.energy, last.energy_text);
+    // the page: force history, facts, the table, the positions
+    await page.reload();
+    await page.getByRole("tab", { name: "Position optimization", selected: true }).waitFor();
+    await page.getByRole("img", { name: new RegExp(`Largest force per geometry, logarithmic scale: ${geometries.length} geometries, the last at ${last.largest_force_ev_angstrom.toFixed(4).replace(".", "\\.")} eV/Å, threshold 0\\.0300 eV/Å`) }).waitFor();
+    await page.getByText("The forces are below the threshold: the positions are optimized.").waitFor();
+    assert.equal(await page.locator(".eos__point").count(), geometries.length);
+    const rows = page.getByRole("table", { name: "Geometries of the optimization" }).getByRole("row");
+    assert.equal(await rows.count(), geometries.length + 1);
+    await rows.nth(1).getByText("-4778.18738151").waitFor();
+    await rows.nth(geometries.length).getByText("forces below the threshold").waitFor();
+    assert.equal(await page.getByRole("table", { name: "Atomic positions of the last geometry" }).getByRole("row").count(), 3);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export geometries (CSV)" }).click()]);
+    const csv = readFileSync(await download.path(), "utf8").split("\n");
+    assert.equal(csv[1], "geometry,energy_Ry,largest_force_mRy_per_bohr,largest_force_eV_per_angstrom,largest_step_bohr,below_threshold");
+    assert.equal(csv.length, geometries.length + 3);
+    assert.ok(csv[2].startsWith("1,-4778.18738151,") && csv[geometries.length + 1].endsWith(",yes"));
+    // the iterations show the forces and say which are partial
+    await page.getByRole("tab", { name: "Convergence" }).click();
+    const iterations = page.getByRole("table", { name: "SCF iterations" });
+    await iterations.getByRole("columnheader", { name: "Largest force (eV/Å)" }).waitFor();
+    assert.ok((await iterations.getByText("(partial)").count()) > 0);
+    // the table of the engine and the struct file it started from are among the files
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "case.outputmin", exact: true }).click();
+    await page.getByLabel("Content of case.outputmin").getByText(/the forces are below the threshold/).waitFor();
+    await page.getByRole("button", { name: "case_start.struct", exact: true }).waitFor();
+  });
+
   assert.deepEqual(errors, [], "uncaught errors in the page");
   console.log(`\n${steps.length} steps passed`);
 } catch (e) {

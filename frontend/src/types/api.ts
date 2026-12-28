@@ -314,6 +314,8 @@ export interface Job {
   dos_options?: string[] | null;
   /** Options of the series of volumes, if the calculation is one (equation of state); null or absent otherwise. */
   volume_options?: string[] | null;
+  /** Options of the optimization of the atomic positions, if the calculation does one; null or absent otherwise. */
+  position_options?: string[] | null;
   /** While the job is queued or running only for a band structure or densities of states asked for afterwards: their options. */
   post?: { bands_options: string[] | null; dos_options: string[] | null } | null;
   /** How many times the engine was started only for what follows the calculation. */
@@ -370,6 +372,10 @@ export interface JobSummary {
   iterations: number;
   /** Of a series of volumes: how many volumes have converged; null for other calculations. */
   volumes?: number | null;
+  /** Of an optimization of the atomic positions: how many geometries are finished; null for other calculations. */
+  geometries?: number | null;
+  /** The largest force of the last iteration that printed forces, mRy/bohr, in the local coordinates of the atoms. */
+  largest_force?: number | null;
   energy: string | null;
   distance: string | null;
   result: JobResult | null;
@@ -388,6 +394,58 @@ export interface IterationRecord {
   energy_change?: string;
   seconds?: number;
   /** Of a series of volumes: the number of the volume the iteration belongs to. */
+  volume?: number;
+  /** Of an optimization of the atomic positions: the number of the geometry the iteration belongs to. */
+  geometry?: number;
+  /** The largest force the iteration printed, mRy/bohr; absent if no atom has a free coordinate. */
+  largest_force?: number;
+  /** Whether these forces contain the valence part: before that they are partial and no measure of anything. */
+  total_forces?: boolean;
+  /** Only when the forces were tested (a limit for them was given); null: not tested in this iteration. */
+  force_converged?: boolean | null;
+}
+
+/** A geometry of an optimization of the atomic positions, as the engine recorded it last. */
+export interface GeometryRecord {
+  state: "started" | "finished";
+  /** Counted from one. */
+  number: number;
+  /** The largest number of geometries. */
+  of: number;
+  /** In a series of volumes: the number of the volume. */
+  volume?: number;
+  /** The farthest an atom moved in the step to this geometry, bohr. */
+  displacement: number;
+  energy?: number;
+  energy_text?: string | null;
+  /** The largest total force on an atom that may move, mRy/bohr and eV/Å. */
+  largest_force?: number;
+  largest_force_ev_angstrom?: number;
+  /** Whether that force is below the threshold. */
+  converged?: boolean;
+  /** The first atom of every set of equivalent atoms, in the coordinates of the struct file. */
+  positions?: [number, number, number][];
+  /** The total force on it, Cartesian, mRy/bohr. */
+  forces?: [number, number, number][];
+}
+
+/** How an optimization of the atomic positions ended, as the engine recorded it. */
+export interface RelaxationRecord {
+  converged: boolean;
+  geometries: number;
+  method: "bfgs" | "lbfgs" | "cg";
+  /** mRy/bohr. */
+  threshold: number;
+  threshold_ev_angstrom: number;
+  largest_force: number;
+  largest_force_ev_angstrom: number;
+  /** Total energy of the last geometry and its difference from the first, Ry. */
+  energy: number;
+  energy_change: number;
+  /** Inequivalent atoms that were held in place, counted from one. */
+  fixed: number[];
+  /** Every atom of the cell in the last geometry, in the coordinates of the struct file. */
+  positions: [number, number, number][];
   volume?: number;
 }
 
@@ -451,6 +509,24 @@ export interface JobDetail extends JobSummary {
   /** Of a series of volumes: every volume begun, in the order of the calculation. */
   volume_records?: VolumeRecord[];
   eos?: EquationOfState | null;
+  /** Of an optimization of the atomic positions: every geometry begun, in the order of the calculation. */
+  geometry_records?: GeometryRecord[];
+  relaxation?: RelaxationRecord | null;
+}
+
+/** An optimization of the atomic positions at fixed cell, until the forces are below a threshold. */
+export interface PositionOptimization {
+  method?: "bfgs" | "lbfgs" | "cg";
+  /** The largest force on an atom that may move at which the positions count as optimized. */
+  force_threshold_ev_angstrom?: number;
+  /** The largest number of geometries. */
+  max_steps?: number;
+  /** The farthest an atom may move in one step. */
+  max_displacement_bohr?: number;
+  /** Inequivalent atoms that stay in place, counted from one in the order of the struct file. */
+  fixed_atoms?: number[];
+  /** A layer whose atoms stay in place: lower and upper coordinate z of the struct file. */
+  fixed_layer?: [number, number];
 }
 
 /** A series of volumes around the volume of the structure and the Birch-Murnaghan fit of its energies. */
@@ -475,6 +551,8 @@ export interface CalculationSettings {
   radius_reduction?: string;
   /** With it the calculation is a series of volumes with the fit of the equation of state. */
   volume_optimization?: VolumeOptimization;
+  /** With it the atomic positions are optimized; with a series of volumes, at every volume. */
+  position_optimization?: PositionOptimization;
   functional?: "PBE" | "LDA" | "PBESOL";
   rkmax?: string;
   broadening?: string;

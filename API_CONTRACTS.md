@@ -193,6 +193,10 @@ CalculationSettings   all optional; unknown entries are refused
   volume_optimization: VolumeOptimization
                                    with it the calculation is a series of volumes and the fit of the equation
                                    of state, not one cycle (see "Volume optimization"); not with spin_operation
+  position_optimization: PositionOptimization
+                                   with it the atomic positions are optimized until the forces are below a
+                                   threshold (see "Position optimization"); with volume_optimization at every
+                                   volume of the series; not with spin_operation or fixed_moment
   functional: "PBE" | "LDA" | "PBESOL"   (default PBE)
   rkmax: string                    decimal number between 2 and 12 (default: chosen by the initialisation)
   broadening: string               decimal number in Ry above 0 and at most 0.02: the states are occupied by a
@@ -290,11 +294,14 @@ JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or
               stage?: "init" | "scf", program?: string (the program of the cycle that runs now),
               cycle?: int (iteration that began last), iterations: int (finished iterations),
               volumes?: int (of a series of volumes: how many have converged),
+              geometries?: int (of an optimization of positions: how many geometries are finished),
+              largest_force?: number (mRy/bohr, of the last finished iteration, if it printed forces),
               energy?: string, distance?: string (of the last finished iteration, as printed by the engine),
               result?: "converged" | "not_converged" | "stopped" | "failed",
               estimated_memory_bytes: int | null (what the engine expects the cycle to hold at most) }
 JobDetail   JobSummary and { iteration_records: [Iteration], end?: End,
-              volume_records: [Volume] (empty unless the job is a series of volumes), eos?: EquationOfState }
+              volume_records: [Volume] (empty unless the job is a series of volumes), eos?: EquationOfState,
+              geometry_records: [Geometry] (empty unless the positions are optimized), relaxation?: Relaxation }
 KMeshPreview  { divisions: [int; 3], points: int (k-points of the whole Brillouin zone, the product of the
               divisions), irreducible: int (k-points of the irreducible wedge, those of case.klist), shifted: bool,
               shift_allowed: bool, lattice: string (lattice type of the cell after the symmetry search),
@@ -363,6 +370,51 @@ starts the one that was cut off again from its starting density. A band structur
 asked for with the job or afterwards, are made at the volume calculated last. The files `case.vol` (volumes and
 energies, the input of `eosfit`), `case.outputeos` (the fit in words) and, for every volume,
 `case_vol_<change>.struct`, `.scf` and `.clmsum` are among the files of the job.
+
+### Position optimization
+
+```
+PositionOptimization {             all optional
+  method: "bfgs" | "lbfgs" | "cg"  how the steps are chosen (default bfgs; cg: conjugate gradients)
+  force_threshold_ev_angstrom: number 0.001..1
+                                   the positions count as optimized when the largest force on an atom that may
+                                   move is below this (default 0.05); the engine takes it in mRy/bohr
+                                   (1 mRy/bohr = 0.025711034 eV/Å). A test of its own, next to energy_limit and
+                                   charge_limit of the cycles
+  max_steps: int 1..500            largest number of geometries (default 40)
+  max_displacement_bohr: number 0.01..1
+                                   the farthest an atom may move in one step (default 0.2)
+  fixed_atoms: [int >= 1]          inequivalent atoms that stay in place, counted from one in the order of the
+                                   struct file the calculation works on (after a symmetry search: its result)
+  fixed_layer: [number; 2]         lower and upper coordinate z of the struct file, 0..1: every set of
+                                   equivalent atoms with an atom in between stays in place
+}
+Geometry  { state: "started" | "finished", number: int (from one), of: int (max_steps), volume?: int (in a
+          series of volumes), displacement: number (the farthest an atom moved in the step to it, bohr),
+          energy?: number (Ry), energy_text?: string, largest_force?: number (mRy/bohr, over the atoms that may
+          move), largest_force_ev_angstrom?: number, converged?: bool (that force is below the threshold),
+          positions?: [[number; 3]] (first atom of every set, coordinates of the struct file),
+          forces?: [[number; 3]] (the total force on it, Cartesian, mRy/bohr) }
+Relaxation  { converged: bool, geometries: int, method, threshold: number (mRy/bohr), threshold_ev_angstrom,
+          largest_force, largest_force_ev_angstrom, energy: number (Ry, last geometry), energy_change: number
+          (last minus first), fixed: [int] (atoms held, from one, with those of the layer),
+          positions: [[number; 3]] (every atom of the cell), volume?: int }
+```
+
+The engine is started with `calculate case -positions METHOD -fmax F [-steps N] [-maxstep D] [-fix A,…]
+[-fixz Z1,Z2] -init … -scf …` (`job.position_options`). Every geometry is one cycle that first converges
+energy and charge and then calculates total forces (`wienx scf -fc`); from the second geometry on it starts
+from superposed atomic densities. The symmetry of the structure is kept. The record of events gets
+`{ event: "geometry", … }` at the beginning and the end of every geometry and `{ event: "relaxation", … }` when
+the optimization ends; the event `iteration` carries `geometry: int` and, whenever the iteration printed
+forces, `forces: [{ atom, magnitude, local: [number; 3], lattice }]`, `largest_force`, `total_forces: bool`
+(false: partial forces without the valence part, no measure of the force) and, when the forces were tested,
+`force_converged: bool | null`. A job whose geometries are used up ends as `not_converged` and can be continued:
+the geometries that finished are kept and the one cut off starts again. The files `case_start.struct` (the
+positions given), `case.struct` (the last geometry), `case.outputmin` (a table) and `case.scf_geometries`
+(the records of the cycles before the last) are among the files of the job. Refused before anything runs: an
+atom number beyond the atoms of the structure, every atom held (both after the initialisation, as `failed`),
+spin-orbit coupling.
 
 ### After a calculation has converged
 

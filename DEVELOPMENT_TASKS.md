@@ -49,7 +49,7 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | `lapw2` speed: the inequivalent atoms of a k-point side by side | done (D-041): files byte-identical for every number of threads; YBa2Cu3O7 10.6 s with one thread, 3.4 s with eight |
 | `lapw2` speed: the sums over plane waves use complex arithmetic also in the real version; one FFT plan per run; a cell with one inequivalent atom gains nothing from threads | – |
 | `lapw2`: the methods `TEMP` and `TEMPS` (Fermi function), with the broadening as a setting of a calculation in the application | done: 83 cases × 19 variants byte-identical to the original; three whole cycles (bcc Fe, hcp Mg) within 1e-8 Ry of `run_lapw` |
-| `lapw2`: the other integration methods (`GAUSS`, `ROOT`, `ALL`), spin polarization, forces (`FOR`), modes `QTL` and `EFG`, `case.output2`, `ISPLIT` 88/99, `OCTAH`/`TRIGO`, density matrices | – |
+| `lapw2`: the other integration methods (`GAUSS`, `ROOT`, `ALL`), spin polarization, modes `EFG`, `case.output2`, `ISPLIT` 88/99, `OCTAH`/`TRIGO`, density matrices | – |
 | `mixer` stage 2: multisecant scheme `MSR1` with the template settings (`qmix9.f` and its helpers, GPL, see D-024): first step, steps with history, rejection and step back, restart from a converged density, state files in the binary layout of the original | Done and compared (D-026): first step byte-identical on 100 cases; 62 recorded calls and 156 stress calls on Si, GaAs, MoS2, Te; Si and GaAs cycles by WienX alone take the same iterations as unmodified WIEN2k |
 | Initialisation: `wienx init` (`init_lapw -b` with `instgen_lapw`; crate `wienx-init`; `case.struct_nn` and `case.struct_st` written as the originals do) | done: 139 of 162 cases byte-identical to `init_lapw -b` (`validation/compare_init.py`); Si and GaAs run from the struct file alone |
 | Initialisation: `-nodstart`, day file | `-sp`, `-moments`, `-prec 2`/`3`, `-red` done |
@@ -88,7 +88,7 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Enhancement stage A (docs/ENHANCEMENT_PLAN.md): Structure Studio with vacuum, selection of several atoms and layers, bulk operations (D-058) | done |
 | Enhancement stage B: k-mesh by divisions with the numbers of k-points shown (D-059) | done; the mesh of the densities of states is still a number of k-points only |
 | Enhancement stage C: volume optimization with the Birch-Murnaghan fit (D-060) | done for the volume at constant a:b:c. Open: c/a and the other choices of `x optimize`; the density extrapolated from the volume before (`clmextrapol_lapw`); a whole series compared with the original for a metal and a spin-polarized case; the series for antiferromagnets |
-| Enhancement stage D: valence forces (`lapw2` FOR), total force, optimization of atomic positions | – |
+| Enhancement stage D: valence forces (`lapw2` FOR), total force, `scf -fc`, optimization of atomic positions, combined with the volume series (D-061) | done (`compare_forces.py`, `compare_relax.py`). Open: forces with spin-orbit coupling, fixed moment and `-afm`; a second and a magnetic material optimized as a whole; density extrapolated between geometries; start a volume from the positions of the volume before; relaxation of the cell shape; removal of the drift of the whole crystal |
 | Enhancement stage E: orbital potentials (`orb`, `lapwdm`, `lapw1 -orb`) and Hubbard U in a calculation | – |
 | Enhancement stage F: phonons with Phonopy (needs stage D); infrared and Raman intensities need Born charges and Raman tensors, which do not exist | – |
 | Spin-orbit coupling: relativistic p 1/2 local orbitals, `-orb`, partial charges and densities of states of spin-orbit states (`lapw2 -so -qtl`, `tetra`) | – |
@@ -98,7 +98,7 @@ State: `done` (with evidence in STATUS.md), `doing`, `todo`, `blocked`.
 | Densities of states: `lapw2 -qtl`, `tetra`, the whole after a converged cycle (`wienx dos`, `wienx calculate -dos`, setting `density_of_states`, plot on the page of a job; D-045) | done: 68 `case.qtl` and 244 files of `tetra` byte-identical to WIEN2k on 8 cases, 24 more but for defect D-30 |
 | Densities of states on a k-mesh of their own (`wienx dos -numk`, `wienx tetra -mesh`, setting `dos_kpoints`) | done: 78 of 78 files identical to the original's chain on the same mesh, 8 cases |
 | Densities of states: several columns in one plot, sums of columns from the application, `ISPLIT` 15/88/99 and cross terms | – |
-| SCF cycle: restart of the mixer, forces and `FOR` switch, k-points in parallel | spin done |
+| SCF cycle: restart of the mixer, k-points in parallel | spin done; forces and the `FOR` switch done (D-061) |
 | Repeat the backend comparison on real LAPW matrices and partial spectra (matrices are available through `dump_hs`) | – |
 | Report the `dstart` defects, D-20 (`sphbes` in `lapw0`) and D-21 (Bessel reuse in `hamilt.F`) to the WIEN2k authors (DECISIONS open questions 3, 4) | – |
 | Job manager, checkpoints, HDF5 results | SCF driver |
