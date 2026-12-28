@@ -88,7 +88,7 @@ export function PostProcessDialog({ job, onClose, onAsked }: Props) {
               value={bandPath}
               onChange={setBandPath}
               error={shown(errors.bandPath)}
-              hint="Empty: the usual path of the lattice (for most lattices its corners follow the cell). Corners as in case.klist: name and three coordinates, commas between corners, | where the path jumps, such as GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0."
+              hint="Empty: the usual path of the lattice (for most lattices its corners follow the cell), and for a crystal of lower symmetry than its lattice the lines it needs besides. Corners as in case.klist: name and three coordinates, commas between corners, | where the path jumps, such as GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0."
             />
           )}
           {bands === "yes" && (

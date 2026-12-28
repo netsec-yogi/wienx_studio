@@ -17,11 +17,29 @@ fn filled(case: &str, extension: &str) -> bool {
     std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0)
 }
 
-/// The text of `case.klist_band` for the corners given, or for the usual path of the lattice.
-fn path_of(structure: &str, given: Option<&str>, points: usize) -> Result<String> {
+/// The text of `case.klist_band` for the corners given, or for the usual path: that of the lattice, with the
+/// lines that a crystal of lower symmetry than its lattice needs besides unless `lattice_only` is set. Also
+/// the names of the lines that were added.
+fn path_of(structure: &str, given: Option<&str>, points: usize, lattice_only: bool) -> Result<(String, Vec<String>)> {
+    let mut added = Vec::new();
     let pieces = match given {
         Some(text) => bands::corners(text)?,
-        None => bands::standard(structure)?.ok_or_else(|| {
+        None => {
+            let of_lattice = bands::standard(structure)?;
+            let path = if lattice_only {
+                of_lattice.clone()
+            } else {
+                bands::usual(structure)?
+            };
+            if let (Some(all), Some(lattice)) = (&path, &of_lattice) {
+                added = all[lattice.len().min(all.len())..]
+                    .iter()
+                    .map(|piece| piece.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" - "))
+                    .collect();
+            }
+            path
+        }
+        .ok_or_else(|| {
             Error::Invalid(
                 "there is no usual path for this lattice (WienX knows those of the lattices P, F, B, CXY, CXZ, \
                  CYZ, H and R of WIEN2k): give the corners, such as 'GAMMA 0 0 0, X 1/2 0 0 | Z 0 0 1/2, GAMMA 0 0 0'"
@@ -34,12 +52,25 @@ fn path_of(structure: &str, given: Option<&str>, points: usize) -> Result<String
             "-points: between 2 and 5000 k-points on the path".into(),
         ));
     }
-    bands::klist(structure, &pieces, points)
+    Ok((bands::klist(structure, &pieces, points)?, added))
 }
 
-fn write_path(case: &str, given: Option<&str>, points: usize) -> Result<usize> {
-    let text = path_of(&read(case, "struct")?, given, points)?;
+fn write_path(case: &str, given: Option<&str>, points: usize, lattice_only: bool) -> Result<usize> {
+    let (text, added) = path_of(&read(case, "struct")?, given, points, lattice_only)?;
     write(case, "klist_band", &text)?;
+    if !added.is_empty() {
+        println!(
+            "the crystal has less symmetry than its lattice: after the usual path of the lattice come {}, which \
+             the lattice does not tell from lines of that path but which {} for this crystal (' marks a corner \
+             that is such an image; -lattice leaves them out)",
+            added.join(", "),
+            if added.len() == 1 {
+                "is another line"
+            } else {
+                "are other lines"
+            }
+        );
+    }
     Ok(text.lines().count() - 1)
 }
 
@@ -48,8 +79,14 @@ pub fn kpath(case: &str, options: &[&str]) -> Result<bool> {
     let mut flags = Flags(options.to_vec());
     let points: usize = flags.value("-points")?.unwrap_or(100);
     let given: Option<String> = flags.value("-corners")?;
+    let lattice_only = flags.switch("-lattice");
     flags.finish()?;
-    let n = write_path(case, given.as_deref(), points)?;
+    if lattice_only && given.is_some() {
+        return Err(Error::Invalid(
+            "-lattice is for the usual path; do not give -corners as well".into(),
+        ));
+    }
+    let n = write_path(case, given.as_deref(), points, lattice_only)?;
     println!("kpath: {n} k-points in {case}.klist_band");
     Ok(true)
 }
@@ -228,6 +265,7 @@ struct Asked {
     points: usize,
     corners: Option<String>,
     keep_path: bool,
+    lattice_only: bool,
     keep_insp: bool,
     window: (f64, f64),
     weight: Option<Weight>,
@@ -238,6 +276,7 @@ fn asked(options: &[&str]) -> Result<Asked> {
     let points: usize = flags.value("-points")?.unwrap_or(100);
     let corners: Option<String> = flags.value("-corners")?;
     let keep_path = flags.switch("-klist");
+    let lattice_only = flags.switch("-lattice");
     let keep_insp = flags.switch("-insp");
     let low: f64 = flags.value("-emin")?.unwrap_or(-14.0);
     let high: f64 = flags.value("-emax")?.unwrap_or(8.0);
@@ -274,6 +313,11 @@ fn asked(options: &[&str]) -> Result<Asked> {
             })
         }
     };
+    if lattice_only && (keep_path || corners.is_some()) {
+        return Err(Error::Invalid(
+            "-lattice is for the usual path; do not give -corners or -klist as well".into(),
+        ));
+    }
     if keep_path && corners.is_some() {
         return Err(Error::Invalid(
             "-klist keeps the path of the file; do not give -corners as well".into(),
@@ -293,6 +337,7 @@ fn asked(options: &[&str]) -> Result<Asked> {
         points,
         corners,
         keep_path,
+        lattice_only,
         keep_insp,
         window: (low, high),
         weight,
@@ -303,7 +348,12 @@ fn asked(options: &[&str]) -> Result<Asked> {
 pub(crate) fn check(case: &str, options: &[&str]) -> Result<()> {
     let asked = asked(options)?;
     if !asked.keep_path {
-        path_of(&read(case, "struct")?, asked.corners.as_deref(), asked.points)?;
+        path_of(
+            &read(case, "struct")?,
+            asked.corners.as_deref(),
+            asked.points,
+            asked.lattice_only,
+        )?;
     }
     if let Some(weight) = &asked.weight {
         column_of(&crate::load(&format!("{case}.struct"))?, weight)?;
@@ -361,6 +411,7 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
         points,
         corners: given,
         keep_path,
+        lattice_only,
         keep_insp,
         window: (low, high),
         weight,
@@ -385,7 +436,7 @@ pub fn bands(case: &str, options: &[&str]) -> Result<bool> {
             return Err(Error::Invalid(format!("-klist: {case}.klist_band is not there")));
         }
     } else {
-        let n = write_path(case, given.as_deref(), points)?;
+        let n = write_path(case, given.as_deref(), points, lattice_only)?;
         println!("bands: {n} k-points on the path ({case}.klist_band)");
     }
     if keep_insp {

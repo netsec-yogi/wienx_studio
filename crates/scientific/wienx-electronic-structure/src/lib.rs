@@ -8,4 +8,5 @@ pub mod kmesh;
 pub mod kmesh_files;
 mod kpath;
 pub mod lapw;
+mod path_symmetry;
 pub mod valence;

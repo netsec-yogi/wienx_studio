@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { formatBytes } from "./lib/format";
+import { cornerName } from "./pages/jobs/BandPlot";
 import { JOB, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
 import type { BandStructure, DensityOfStates } from "./types/api";
 
@@ -495,6 +496,10 @@ describe("calculations", () => {
     expect(screen.getByText("Irreducible representations at the corners of the path")).toBeTruthy();
     expect(screen.getByRole("row", { name: "Γ Oh -11.20 G1+, -0.60 G5+" })).toBeTruthy();
     expect(screen.getByRole("row", { name: "X D4h -11.90 G1+, 0.00 –" })).toBeTruthy();
+    // the image of a corner on a line that a crystal of lower symmetry needs keeps its mark
+    expect(cornerName("GAMMA")).toBe("Γ");
+    expect(cornerName("SIGMA''")).toBe("Σ''");
+    expect(cornerName("M'")).toBe("M'");
 
     // a calculation for which none was asked has no such tab
     cleanup();

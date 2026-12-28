@@ -155,6 +155,13 @@ fn translations(text: &str, structure: &Structure) -> Result<Vec<[f64; 3]>> {
         .collect()
 }
 
+/// The matrix that turns the units of `case.klist` of a lattice into the primitive vectors of its reciprocal
+/// lattice (`DB1` of the original).
+pub(crate) fn to_primitive(lattice: &str, angles: [f64; 3]) -> Result<operations::M3> {
+    let (br1, br2) = operations::lattice(&format!("{lattice:<4.4}"), angles)?;
+    Ok(operations::product(&operations::inverse(&br2)?, &br1))
+}
+
 /// The irreducible representations of all k-points of a file of eigenvectors.
 ///
 /// `complex` tells whether `lapw1c` wrote the file, `spin_polarized` whether it is the file of one of two spins

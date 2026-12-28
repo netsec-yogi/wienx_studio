@@ -82,6 +82,7 @@ wienx lapw0 CASE                                       # x lapw0 (LDA, PBE, PBEs
 # band structure of a converged calculation: wienx bands CASE [-points N] [-corners 'GAMMA 0 0 0, X 1/2 0 0 | ...']
 # (path, case.insp, lapw1 -band, spaghetti; writes CASE.spaghetti_ene, CASE.bands.agr, CASE.bands.json);
 # single steps: wienx kpath CASE, wienx lapw1 CASE -band, wienx spaghetti CASE [-up|-dn]
+# (the path is that of the lattice and, for a crystal of lower symmetry, the lines it needs besides; -lattice: the first alone)
 # irreducible representations of the states (also part of wienx bands): wienx irrep CASE [-up|-dn]
 # (writes CASE.irrep and CASE.outputir; wienx spaghetti then also writes CASE.spaghetti_links)
 # weighted by a partial charge ("fat bands"): wienx bands CASE -atom 1 -part p (also runs wienx lapw2 CASE -band)
@@ -120,6 +121,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/compare_bands.py WORKDIR [CASEDIR...]` | `wienx lapw1 -band`, `wienx spaghetti` and `wienx bands` against `x lapw1 -band` and `x spaghetti` on crystals of all lattice types and on converged calculations |
 | `validation/compare_kpath.py WORKDIR [SEED]` | the usual paths of `wienx kpath` on about 400 cells drawn at random: every corner in the first Brillouin zone of its lattice, and names and lines as the tables of the Atomic Simulation Environment (needs the Python packages `ase` and `numpy`, which are no part of WienX) |
 | `validation/compare_irrep.py WORKDIR [CASEDIR ...]` | `wienx irrep` against `x irrep` on the same eigenvectors (files identical but for the date), after `wienx lapw1`, and the lines that `wienx spaghetti` draws with `case.irrep` against a copy of the original that reports its lines (`.reference/SRC_spaghetti_links`) |
+| `validation/validate_kpath_symmetry.py WORKDIR` | the lines `wienx kpath` adds for a crystal of lower symmetry than its lattice, by eigenvalues of `wienx lapw1` on all images of every line of the lattice's path: every kind of line must be on the path, no added line may equal another |
 | `validation/compare_instgen.py WORKDIR` | `wienx instgen` against `instgen_lapw` for every element with `-up`, `-dn`, `-nm` and `-ask` |
 | `validation/compare_clmcopy.sh WORKDIR [-golden]` | `wienx clmcopy` against the original on the test cases of `afminput` (NiO, CuO, Cr) and on a small case with a record of `lapw2` and forces; the original is also built with double-precision phases for it |
 | `validation/compare_afminput.sh WORKDIR [-golden]` | `wienx afminput` against the original (unchanged, and with its defect D-33 mended) on its three test cases and on Cr, FeF2 in two cells and MnTe; the rules of both are also tested on the densities of `dstart` (`afminput_density.py`) |

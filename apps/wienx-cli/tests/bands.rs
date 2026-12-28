@@ -256,6 +256,46 @@ fn usual_paths_whose_corners_follow_the_cell() {
             "{name}"
         );
     }
+    // pyrite (Pa-3): cubic without fourfold axes; the line from X to the M of another face is no line of the
+    // lattice's path for this crystal (the same line is X1 - M of Hinuma et al. for these space groups)
+    std::fs::copy(golden.join("pyrite.struct"), work.join("pyrite.struct")).unwrap();
+    let kpath = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_wienx"))
+            .args([&["kpath", "pyrite", "-points", "40"], args].concat())
+            .current_dir(&work)
+            .output()
+            .unwrap()
+    };
+    let corners = || -> Vec<String> {
+        std::fs::read_to_string(work.join("pyrite.klist_band"))
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with(' ') && *l != "END")
+            .map(|l| l[..30].split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
+    };
+    let run = kpath(&[]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(String::from_utf8_lossy(&run.stdout).contains("X - M'"));
+    assert_eq!(
+        corners(),
+        [
+            "R 11 11 11 22",
+            "GAMMA 0 0 0 22",
+            "X 7 0 0 14",
+            "M 7 7 0 14",
+            "GAMMA 0 0 0 18",
+            "X 7 0 0 14",
+            "M' 7 0 7 14"
+        ]
+    );
+    let run = kpath(&["-lattice"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(!String::from_utf8_lossy(&run.stdout).contains("less symmetry"));
+    assert_eq!(corners().len(), 5);
+    assert!(!kpath(&["-lattice", "-corners", "GAMMA 0 0 0, X 1/2 0 0"])
+        .status
+        .success());
     // 2000 k-points: more on a line than the columns hold exactly between corners in 1/1000
     let run = Command::new(env!("CARGO_BIN_EXE_wienx"))
         .args(["kpath", "mclc", "-points", "2000"])

@@ -952,6 +952,37 @@ pub fn standard(structure: &str) -> Result<Option<Vec<Vec<Corner>>>> {
     Ok(Some(vec![path]))
 }
 
+/// The usual path for the crystal of a struct file: that of its lattice ([`standard`]), and for a crystal of
+/// lower symmetry than its lattice also the lines that the lattice takes for lines of the path but that are
+/// other lines for this crystal (see the module `path_symmetry`). The corners of such lines bear the name of
+/// the corner they are an image of, marked with `'`.
+///
+/// # Errors
+/// If the struct file has no line of lattice parameters.
+pub fn usual(structure: &str) -> Result<Option<Vec<Vec<Corner>>>> {
+    let Some(path) = standard(structure)? else {
+        return Ok(None);
+    };
+    let (lattice, lengths, angles) = cell_of(structure)?;
+    // a file that holds the cell but no atoms and operations (or none yet, before the initialisation) says
+    // nothing about the symmetry of the crystal: its path is that of the lattice
+    let Ok(parsed) = structure.parse::<wienx_crystal::Structure>() else {
+        return Ok(Some(path));
+    };
+    let rotations: Vec<[[i32; 3]; 3]> = parsed.operations.iter().map(|o| o.rotation).collect();
+    let mut units = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    cartesian(&mut units, &lattice, lengths, angles);
+    // the three vectors are the rows; the columns are wanted
+    let basis = [0, 1, 2].map(|r| [0, 1, 2].map(|c| units[c][r]));
+    let to_primitive = crate::irreps::to_primitive(&lattice, angles)?;
+    Ok(Some(crate::path_symmetry::with_lines_of_the_crystal(
+        &path,
+        &basis,
+        &to_primitive,
+        &rotations,
+    )))
+}
+
 fn gcd(a: i64, b: i64) -> i64 {
     if b == 0 {
         a.abs()

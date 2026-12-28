@@ -8,6 +8,13 @@ const WIDTH = 600;
 const HEIGHT = 380;
 const GREEK: Record<string, string> = { GAMMA: "Γ", DELTA: "Δ", LAMBDA: "Λ", SIGMA: "Σ" };
 
+/** The name of a corner as it is shown: Greek letters for their names; the marks ' of an image of a corner are kept. */
+export function cornerName(label: string): string {
+  const marks = /'*$/.exec(label)?.[0] ?? "";
+  const base = label.slice(0, label.length - marks.length);
+  return (GREEK[base.toUpperCase()] ?? base) + marks;
+}
+
 /** Round steps of the energy axis: 1, 2 or 5 times a power of ten, about six of them. */
 export function energyTicks(low: number, high: number): number[] {
   const span = high - low;
@@ -68,7 +75,7 @@ export function cornerSymmetry(spin: BandsOfSpin, window: readonly [number, numb
       if (last !== undefined && last.name === name && Math.abs(last.energy - energy) < 1e-3) last.bands += 1;
       else levels.push({ energy, name, bands: 1 });
     });
-    rows.push({ label: GREEK[tick.label.toUpperCase()] ?? tick.label, group: at.group, levels });
+    rows.push({ label: cornerName(tick.label), group: at.group, levels });
   });
   return rows;
 }
@@ -109,7 +116,7 @@ export function weightLabel(weight: { atoms: number[]; part: string }): string {
 export function cornerLabels(spin: BandsOfSpin): { distance: number; label: string }[] {
   const jumpEnds = new Set(spin.jumps.map((index) => spin.distance[index]));
   const labels: { distance: number; label: string }[] = [];
-  const name = (label: string) => GREEK[label.toUpperCase()] ?? label;
+  const name = cornerName;
   for (let i = 0; i < spin.ticks.length; i += 1) {
     const tick = spin.ticks[i];
     const next = spin.ticks[i + 1];

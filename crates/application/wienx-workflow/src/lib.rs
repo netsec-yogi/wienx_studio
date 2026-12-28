@@ -129,7 +129,7 @@ const USAGE: &str = "usage:
                                     -mesh NAME: CASE.kgen_NAME, CASE.klist_NAME and CASE.qtl_NAME instead
                                     (wienx dos -numk leaves them with the name dos)
                                     not available: CASE.outputt, -enefile, -rxes, cross terms (xdos)
-  wienx kpath CASE [-points N] [-corners 'NAME x y z, NAME x y z | NAME x y z, ...']
+  wienx kpath CASE [-points N] [-lattice] [-corners 'NAME x y z, NAME x y z | NAME x y z, ...']
                                     writes CASE.klist_band: about N k-points (100) on a path through the
                                     Brillouin zone, with steps of about the same length on every line
                                     without -corners the usual path of the lattice: cubic F (W L GAMMA X W K),
@@ -141,10 +141,17 @@ const USAGE: &str = "usage:
                                     corners follow the cell and are rounded to 1/1000 of a reciprocal
                                     vector; for a triclinic cell the lines from GAMMA to the seven other
                                     points that are their own inverse, named by the axes of the file
+                                    for a crystal of lower symmetry than its lattice (a cubic one without
+                                    fourfold axes such as pyrite, a cell with lengths that happen to be
+                                    equal) the lines follow that the
+                                    lattice does not tell from lines of the path but that are other lines
+                                    for the crystal, by the operations of CASE.struct and E(k) = E(-k); a
+                                    corner of them that is an image of a corner bears its name with a ';
+                                    -lattice leaves them out
                                     -corners: coordinates as in CASE.klist (fractions such as 1/3 or 0.25;
                                     for F, B and C lattices in the reciprocal vectors of the conventional
                                     cell); '|' where the path jumps
-  wienx bands CASE [-points N] [-corners '...'] [-klist] [-insp] [-emin E] [-emax E]
+  wienx bands CASE [-points N] [-lattice] [-corners '...'] [-klist] [-insp] [-emin E] [-emax E]
                    [-atom N[,M...] [-part total|s|p|d|f|HEADING] [-size S]]
                                     the band structure of a converged calculation in one step: the path (as
                                     kpath; -klist keeps CASE.klist_band), CASE.insp with the Fermi energy of

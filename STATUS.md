@@ -24,7 +24,7 @@ WienX runs a self-consistent calculation on its own from a struct file alone (`w
 
 | Suite | Result |
 |---|---|
-| `cargo test --workspace` | 371 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput`, the search for the operation between the spins and the usual paths of all lattices, and the irreducible representations) |
+| `cargo test --workspace` | 376 passed, 0 failed (2026-12-28, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput`, the search for the operation between the spins and the usual paths of all lattices, and the irreducible representations, and the lines of the path for crystals of lower symmetry) |
 | `npm test` (frontend unit tests) | 69 passed, 0 failed (2026-12-26) |
 | `tools/e2e/run.mjs` (headless Chromium against a real `wienx-server`) | 19 steps passed (2026-12-26; one spin-polarized calculation of bcc Fe, one antiferromagnetic of Cr and eight silicon calculations in the real engine, three of them under a memory limit, one cancelled and continued, two at the same time of which one stopped and continued; one from a struct file and one from the structure of a project) |
 | `validation/compare_atoms.py` (after the reorganisation) | `lstart` 519 of 519 identical, `lcore` 517 of 517 identical |
@@ -191,8 +191,21 @@ without symmetry, 7 in which the original fails.
       WIEN2k measures the lengths of the lines with the reciprocal vectors of the conventional cell, though
       the k-points are in those of the primitive cell; the axis of its plot is therefore not true to
       length for this lattice. WienX writes the same files.
-    - Not done: a path that follows the space group of the crystal, not only its lattice (a crystal of
-      lower symmetry than its lattice has more lines that are not equivalent).
+    - **Lines for a crystal of lower symmetry than its lattice** (DECISIONS D-056): after the path of the
+      lattice `wienx kpath` and `wienx bands` add the lines that the lattice does not tell from lines of
+      the path but that are other lines for the crystal (pyrite, cubic without fourfold axes: X - M'; the
+      same in the face-centred lattice: X - W' - K; a cell whose lengths happen to be equal), found from the
+      operations of the struct file and E(k) = E(-k); `-lattice` leaves them out. Tested by eigenvalues,
+      without the reasoning of WienX (`validation/validate_kpath_symmetry.py`, run on 2026-12-28): 15
+      crystals, 86 lines of the usual paths turned by every operation of their lattices, 1736 k-points
+      by `wienx lapw1`. **Every kind of line that the eigenvalues tell apart is on the path of its crystal,
+      and no added line has the eigenvalues of another** (8 lines added in all; lines taken for the
+      same differ by at most 1.1e-8 Ry, others by at least 2.1e-2 Ry). Nothing is added for the 6
+      crystals with the symmetry of their lattice, nor for 4/m, for -3 (rhombohedral and hexagonal) and for
+      Th in the body-centred lattice, where the eigenvalues confirm that no line of the path differs from
+      its images.
+    - Not done: lines that no line of the lattice's path stands for (the edge K - H of the hexagonal zone,
+      which a trigonal crystal would need); states with spin-orbit coupling.
   - **Irreducible representations** (DECISIONS D-055; `wienx irrep`, `wienx spaghetti` with `case.irrep`,
     `wienx bands`, the plot). `irrep` names the states of every k-point by the representations of its point
     group, as the program of WIEN2k; `spaghetti` joins the eigenvalues of neighbouring k-points by them

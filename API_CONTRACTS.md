@@ -218,7 +218,9 @@ CalculationSettings   all optional; unknown entries are refused
                                    by commas, "|" where the path jumps; coordinates as in case.klist, as
                                    fractions (1/3) or decimals. Default: the usual path of the lattice, which
                                    every lattice of WIEN2k has (for most its corners follow the cell and are
-                                   rounded to 1/1000 of a reciprocal vector; DECISIONS D-054)
+                                   rounded to 1/1000 of a reciprocal vector; DECISIONS D-054), followed for a
+                                   crystal of lower symmetry than its lattice by the lines that are other lines
+                                   for this crystal (D-056)
   band_points: int 10..2000        only with band_structure: about how many k-points the path has (default 100)
   set_radii: bool                  set the sphere radii from the neighbour distances first, as setrmt_lapw
                                    (default false: the radii of the struct file)
@@ -412,6 +414,7 @@ spins: [{
   distance: [number]               of every k-point from the first one along the path, 1/bohr; a jump counts as
                                    three steps, as spaghetti of WIEN2k draws it
   ticks: [{ distance, label }]     the ends of the straight lines of the path; label is the name of the k-point
+                                   (with ' for the image of a corner on a line added for the crystal, D-056)
   jumps: [int]                     indices (from 0) of the k-points after which the path jumps
   first_band: int                  number of the first band given, counted from 1
   bands: [[number]]                energy of every band at every k-point; bands are numbered by energy at each
