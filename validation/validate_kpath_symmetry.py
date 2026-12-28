@@ -16,7 +16,7 @@ every crystal (initialised by init_lapw of WIEN2k, potential of the starting den
      Not more than needed: no added line may have the eigenvalues of another line of the path.
 
 Crystals: cubic P, F and B with the point groups Th and T (no fourfold axes), rhombohedral with -3, hexagonal
-with -3 and 6/m, tetragonal P and B with 4/m, an orthorhombic crystal in a cell with two equal lengths, and
+with -3, -3m1, -31m and 6/m, tetragonal P and B with 4/m, an orthorhombic crystal in a cell with two equal lengths, and
 crystals with the symmetry of their lattice (nothing may be added, and nothing must be missing).
 
 JOBS in the environment: cases at the same time (3); each program runs with 2 threads.
@@ -63,6 +63,9 @@ CRYSTALS = {
     "b_th": ("B", (14.0, 14.0, 14.0) + CUBE, al(orbit((0, .17, .29), TH, BODY))),
     "r_3": ("R", (13.0, 13.0, 15.0, 90, 90, 120), al(orbit((.08, .30, .58), [three, inv]))),
     "h_3": ("H", (10.0, 10.0, 8.0, 90, 90, 120), al(orbit((.15, .38, .27), [hex3, inv]))),
+    "h_3m1": ("H", (14.0, 14.0, 10.0, 90, 90, 120), al(orbit((.32, .32, .27), [hex3, inv, lambda x, y, z: (x - y, -y, -z)]))),
+    "h_31m": ("H", (14.0, 14.0, 10.0, 90, 90, 120), al(orbit((.2, .44, .27), [hex3, inv, lambda x, y, z: (-y, -x, -z)]))),
+    "h_6m": ("H", (14.0, 14.0, 6.0, 90, 90, 120), al(orbit((.35, .12, 0), [lambda x, y, z: (x - y, x, z), inv]))),
     "t_4m": ("P", (11.0, 11.0, 9.0) + CUBE, al(orbit((.14, .31, .27), [four, inv]))),
     "bt_4m": ("B", (15.5, 15.5, 12.0) + CUBE, al(orbit((.13, .29, .2), [four, inv], BODY))),
     "o_in_t": ("P", (7.6, 7.6, 6.0) + CUBE, [("Al", 13, 2.0, 1e-4, [(0, 0, 0)]), ("Si", 14, 1.7, 1e-4, [(.5, 0, 0)])]),
@@ -72,7 +75,7 @@ CRYSTALS = {
 }
 # whether lines must be added (None: either is right, the eigenvalues decide)
 EXPECTED = dict(p_th=True, p_t=True, o_in_t=True, cscl=False, rutile=False, nacl=False, fe_bcc=False, mg_hcp=False, bi_a7=False,
-                t_4m=False, h_3=False)
+                t_4m=False, h_3=True, h_6m=False)
 
 def basis(lattice, cell):
     """The Cartesian vectors of the three units of case.klist, as rows (lengths in 1/bohr over 2 pi)."""

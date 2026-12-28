@@ -133,9 +133,10 @@ const USAGE: &str = "usage:
                                     writes CASE.klist_band: about N k-points (100) on a path through the
                                     Brillouin zone, with steps of about the same length on every line
                                     without -corners the usual path of the lattice: cubic F (W L GAMMA X W K),
-                                    cubic B (GAMMA H N GAMMA P), H (GAMMA M K GAMMA A), cubic P (R GAMMA X M
-                                    GAMMA), tetragonal P (GAMMA X M GAMMA Z R A Z), orthorhombic P (GAMMA X S
-                                    Y GAMMA Z U R T Z | Y T | U X | S R; X, Y, Z on the axes of the file);
+                                    cubic B (GAMMA H N GAMMA P), H (GAMMA M K GAMMA A L H A | L M | K H),
+                                    cubic P (R GAMMA X M GAMMA), tetragonal P (GAMMA X M GAMMA Z R A Z),
+                                    orthorhombic P (GAMMA X S Y GAMMA Z U R T Z | Y T | U X | S R; X, Y, Z
+                                    on the axes of the file);
                                     for the other lattices (B and F that are not cubic, CXY, CXZ, CYZ, R,
                                     monoclinic P and CXZ) the paths of Setyawan and Curtarolo (2010), whose
                                     corners follow the cell and are rounded to 1/1000 of a reciprocal

@@ -871,7 +871,8 @@ fn corner(name: &str, k: [(i64, i64); 3]) -> Corner {
 }
 
 /// The usual path for the lattice of a struct file, where WienX knows one: face-centred and body-centred
-/// cubic, hexagonal, simple cubic (the corners of the templates of WIEN2k), simple tetragonal and simple
+/// cubic and simple cubic (the corners of the templates of WIEN2k), hexagonal (the template and then the
+/// upper face of the zone and the edges L - M and K - H), simple tetragonal and simple
 /// orthorhombic (there the names follow the axes of the struct file: X on the first, Y on the second, Z on
 /// the third reciprocal axis, whichever is the longest), and for the other lattices the paths of Setyawan and
 /// Curtarolo (see the module `kpath`), whose corners follow the cell and are rounded to 1/1000. `None` for a
@@ -907,6 +908,26 @@ pub fn standard(structure: &str) -> Result<Option<Vec<Vec<Corner>>>> {
             vec![at("S", h, h, o), at("R", h, h, h)],
         ]));
     }
+    if lattice.trim() == "H" {
+        // the template of WIEN2k (GAMMA M K GAMMA A) and beyond it the upper face of the zone and the two
+        // edges between the faces, as most programs draw the hexagonal lattice; a trigonal crystal needs the
+        // edge K - H to show where it differs from a hexagonal one
+        let t = (1, 3);
+        return Ok(Some(vec![
+            vec![
+                gamma(),
+                at("M", h, o, o),
+                at("K", t, t, o),
+                gamma(),
+                at("A", o, o, h),
+                at("L", h, o, h),
+                at("H", t, t, h),
+                at("A", o, o, h),
+            ],
+            vec![at("L", h, o, h), at("M", h, o, o)],
+            vec![at("K", t, t, o), at("H", t, t, h)],
+        ]));
+    }
     let path = match lattice.trim() {
         "F" if cubic => vec![
             corner("W", [one, h, o]),
@@ -922,13 +943,6 @@ pub fn standard(structure: &str) -> Result<Option<Vec<Vec<Corner>>>> {
             corner("N", [h, h, o]),
             gamma(),
             corner("P", [h, h, h]),
-        ],
-        "H" => vec![
-            gamma(),
-            corner("M", [h, o, o]),
-            corner("K", [(1, 3), (1, 3), o]),
-            gamma(),
-            corner("A", [o, o, h]),
         ],
         "P" if cubic => vec![
             corner("R", [h, h, h]),
