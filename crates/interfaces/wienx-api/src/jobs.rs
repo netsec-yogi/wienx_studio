@@ -153,6 +153,24 @@ pub struct Phonons {
     /// The highest temperature of the thermal properties in K: 10 to 5000 (default 1000).
     #[serde(default)]
     pub max_temperature: Option<f64>,
+    /// With it the Born effective charges are calculated as well (`-born`).
+    #[serde(default)]
+    pub born_charges: Option<BornCharges>,
+}
+
+/// Born effective charges of an insulator from Berry phases: the unit cell with every independent atom moved
+/// forth and back.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BornCharges {
+    /// The k-points of the Berry phases along the reciprocal vectors of the cell that the positions refer to:
+    /// each 1 to 24.
+    pub k_mesh: [u32; 3],
+    /// The dielectric tensor of the electrons, which is not calculated: one number, the three of the diagonal,
+    /// or the nine of the symmetric tensor row by row (Cartesian). With it the longitudinal modes are split
+    /// from the transverse ones; without it the charges are reported and the frequencies stay unsplit.
+    #[serde(default)]
+    pub dielectric: Option<Vec<f64>>,
 }
 
 /// The options `-phonons …` of `wienx calculate` for a phonon calculation.
@@ -223,6 +241,42 @@ pub fn phonon_options(settings: Option<&CalculationSettings>) -> Result<Option<V
             return Err(format!(
                 "the highest temperature must be between 10 and 5000 K, got {t}"
             ))
+        }
+    }
+    if let Some(born) = &p.born_charges {
+        if !born.k_mesh.iter().all(|n| (1..=24).contains(n)) {
+            return Err(format!(
+                "the k-mesh of the Born charges has 1 to 24 points along every axis, got {}",
+                join(born.k_mesh)
+            ));
+        }
+        out.extend(["-born".to_string(), join(born.k_mesh)]);
+        if let Some(e) = &born.dielectric {
+            let diagonal: &[usize] = match e.len() {
+                1 => &[0],
+                3 => &[0, 1, 2],
+                9 => &[0, 4, 8],
+                _ => &[],
+            };
+            let symmetric = e.len() != 9
+                || [(1, 3), (2, 6), (5, 7)]
+                    .iter()
+                    .all(|(a, b)| (e[*a] - e[*b]).abs() < 1e-9);
+            if diagonal.is_empty()
+                || !symmetric
+                || !e.iter().all(|x| x.is_finite())
+                || !diagonal.iter().all(|i| (1.0..=1000.0).contains(&e[*i]))
+            {
+                return Err(
+                    "the dielectric tensor of the electrons is one number, the three of the diagonal or the nine \
+                     of the symmetric tensor, on the diagonal from 1 to 1000"
+                        .to_string(),
+                );
+            }
+            out.extend([
+                "-epsilon".to_string(),
+                e.iter().map(f64::to_string).collect::<Vec<_>>().join(","),
+            ]);
         }
     }
     Ok(Some(out))
@@ -1101,7 +1155,34 @@ mod tests {
                 "600"
             ]
         );
+        assert_eq!(
+            of(json!({ "phonons": { "supercell": [2, 2, 2], "born_charges": { "k_mesh": [4, 4, 6] } } }))
+                .unwrap()
+                .unwrap(),
+            ["-phonons", "2,2,2", "-born", "4,4,6"]
+        );
+        assert_eq!(
+            of(json!({ "phonons": { "supercell": [2, 2, 2],
+                "born_charges": { "k_mesh": [4, 4, 4], "dielectric": [10.9] } } }))
+            .unwrap()
+            .unwrap(),
+            ["-phonons", "2,2,2", "-born", "4,4,4", "-epsilon", "10.9"]
+        );
         for (body, word) in [
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2], "born_charges": { "k_mesh": [4, 4, 0] } } }),
+                "1 to 24",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2],
+                    "born_charges": { "k_mesh": [4, 4, 4], "dielectric": [0.5] } } }),
+                "dielectric tensor",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2],
+                    "born_charges": { "k_mesh": [4, 4, 4], "dielectric": [5.0, 6.0] } } }),
+                "dielectric tensor",
+            ),
             (json!({ "phonons": { "supercell": [0, 2, 2] } }), "1 to 6"),
             (
                 json!({ "phonons": { "supercell": [2, 2, 2], "displacement_angstrom": 1.0 } }),

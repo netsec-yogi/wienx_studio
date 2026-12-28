@@ -53,6 +53,7 @@ Practical consequences now:
 |---|---|---|
 | GPL version 3 or later, L. D. Marks | Most `SRC_mixer` algorithm files | A Rust translation would carry the same terms, or need a separate grant |
 | GPL | `nlvdw` kernel generators (Quantum ESPRESSO), `SRC_mstar`, `SRC_BerryPI`, `SRC_w2w`, some helpers | Same |
+| GPL version 3, wien2wannier (J. Kuneš, P. Wissgott and others) and BerryPI (O. Rubel and others) | `overlap.rs` and `berry.rs` of `wienx-electronic-structure` follow the formulation of `SRC_w2w` (mode MMN) and the procedure of `SRC_BerryPI`; written anew, marked in their heads (D-066) | Same |
 | Numerical Recipes | `matinv.f`, `indexx.f`, spline code in `nlvdw`, others | Restrictive. Replace with independent implementations |
 | PORT | `SRC_mini` | Replace or confirm terms |
 | LINPACK, LAPACK | Several | Permissive; replaced by libraries |

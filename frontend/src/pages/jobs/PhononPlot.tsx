@@ -178,6 +178,8 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
   const quantityUnit = result.units[quantity];
   const quantityLabel = THERMAL.find((entry) => entry.value === quantity)?.label ?? "";
   const gamma = result.gamma;
+  const charges = result.born_charges;
+  const split = result.lo_to ?? null;
   return (
     <div className="stack">
       {result.imaginary && (
@@ -261,9 +263,89 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
           </div>
           <p className="muted">
             {gamma.point_group === null ? "" : `Point group ${gamma.point_group}. `}“Allowed” says only that the symmetry of the mode permits it in such a spectrum. This is not an
-            infrared or Raman spectrum: no intensities are calculated (they need Born effective charges and the change of the polarizability, which are not available), so an allowed
-            mode can be too weak to see. For the same reason the frequencies of a polar crystal are those without the electric field of the vibration: the splitting of longitudinal
-            and transverse optical modes (LO–TO) at the zone centre is missing.
+            infrared or Raman spectrum: no intensities are calculated, so an allowed mode can be too weak to see.{" "}
+            {split === null
+              ? "The frequencies are those without the electric field of the vibration: the splitting of longitudinal and transverse optical modes (LO–TO) of a polar crystal is missing. It needs Born effective charges and the dielectric constant of the electrons."
+              : "The frequencies of this table are those without the electric field of the vibration (transverse); with the field they depend on the direction from which the zone centre is approached, see below."}
+          </p>
+        </div>
+      )}
+      {charges !== false && (
+        <div className="stack">
+          <h3>Born effective charges</h3>
+          <div className="table-wrap">
+            <table className="table table--dense">
+              <caption className="sr-only">Born effective charges</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Atom</th>
+                  <th scope="col">Polarization along</th>
+                  <th scope="col" className="table__num">
+                    moved along x
+                  </th>
+                  <th scope="col" className="table__num">
+                    y
+                  </th>
+                  <th scope="col" className="table__num">
+                    z
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {charges.atoms.flatMap((atom) =>
+                  (["x", "y", "z"] as const).map((axis, row) => (
+                    <tr key={`${atom.atom}-${axis}`}>
+                      <th scope="row">{row === 0 ? `${atom.atom} ${atom.name}` : ""}</th>
+                      <td>{axis}</td>
+                      {[0, 1, 2].map((column) => (
+                        <td key={column} className="table__num num">
+                          {(atom.charge[row]?.[column] ?? 0).toFixed(3)}
+                        </td>
+                      ))}
+                    </tr>
+                  )),
+                )}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted">
+            In units of the elementary charge, Cartesian axes: the change of the polarization times the volume when the atom is moved, from Berry phases on a{" "}
+            {charges.mesh.join(" × ")} k-mesh in {charges.cells} displaced cells (atoms moved forth and back by {result.distance_angstrom} Å); the other atoms follow by symmetry. The
+            charges of all atoms should add up to zero (acoustic sum rule): their mean is at most <span className="num">{charges.sum_rule.largest.toFixed(4)}</span> here, a measure of
+            the convergence with the k-mesh and the cycle.{" "}
+            {split === null
+              ? "No dielectric constant of the electrons was given, so the frequencies are without the LO–TO splitting."
+              : "For the splitting this mean was taken off every atom."}
+          </p>
+        </div>
+      )}
+      {split !== null && (
+        <div className="stack">
+          <h3>Zone centre with the field of the longitudinal modes</h3>
+          <div className="table-wrap">
+            <table className="table table--dense">
+              <caption className="sr-only">Frequencies at the zone centre by direction</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Approached along</th>
+                  <th scope="col">Frequencies ({unitName(unit)})</th>
+                </tr>
+              </thead>
+              <tbody>
+                {split.limits.map((limit) => (
+                  <tr key={limit.towards}>
+                    <th scope="row">{limit.towards}</th>
+                    <td className="num">{limit.frequencies.map((value) => shown(value)).join("  ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted">
+            Phonopy adds the dipole–dipole part of the forces from the Born effective charges and the dielectric tensor of the electrons that was given
+            {result.dielectric == null ? "" : ` (diagonal ${[0, 1, 2].map((index) => String(result.dielectric?.[index]?.[index] ?? "")).join(", ")})`}; that tensor is not calculated by WienX,
+            and the splitting is only as good as it. b1 to b3 are the reciprocal vectors of the primitive cell, x, y, z the Cartesian axes. Dispersion, density of states and thermal
+            properties above include this part.
           </p>
         </div>
       )}
@@ -331,7 +413,10 @@ function Displacements({ detail }: { detail: JobDetail }) {
     <div className="stack">
       <p>
         Phonopy {phonopy.version}: a supercell of {phonopy.supercell.join(" × ")} cells with {phonopy.atoms} atoms (space group {phonopy.space_group}), {phonopy.displacements}{" "}
-        displaced cell{phonopy.displacements === 1 ? "" : "s"} with one atom moved by {phonopy.distance_angstrom} Å each. Every one is a whole calculation with forces.
+        displaced cell{phonopy.displacements === 1 ? "" : "s"} with one atom moved by {phonopy.distance_angstrom} Å each. Every one is a whole calculation
+        {(phonopy.for_born_charges ?? 0) > 0
+          ? `: ${String(phonopy.for_forces ?? "")} supercells with forces, then ${String(phonopy.for_born_charges ?? "")} unit cells for the Born effective charges, each with the Berry phases of a ${(phonopy.born_mesh ?? []).join(" × ")} k-mesh.`
+          : " with forces."}
       </p>
       {records.length > 0 && (
         <div className="table-wrap table-wrap--scroll">
@@ -356,6 +441,7 @@ function Displacements({ detail }: { detail: JobDetail }) {
                 <th scope="col" className="table__num">
                   Largest force (eV/Å)
                 </th>
+                <th scope="col">For</th>
                 <th scope="col">State</th>
               </tr>
             </thead>
@@ -371,6 +457,7 @@ function Displacements({ detail }: { detail: JobDetail }) {
                   <td className="table__num num">{record.inequivalent_atoms ?? "–"}</td>
                   <td className="table__num num">{record.energy ?? "–"}</td>
                   <td className="table__num num">{record.largest_force_ev_angstrom === undefined ? "–" : record.largest_force_ev_angstrom.toFixed(5)}</td>
+                  <td>{record.kind === "born" ? "Born charges" : "forces"}</td>
                   <td>{record.state === "finished" ? "finished" : "being calculated"}</td>
                 </tr>
               ))}

@@ -141,7 +141,7 @@ pub struct Request {
     #[serde(default)]
     pub hubbard_options: Option<Vec<String>>,
     /// With it the calculation is one of phonons: the options `-phonons …` of `wienx calculate`, with
-    /// `-displacement`, `-qmesh` and `-tmax` if given.
+    /// `-displacement`, `-qmesh`, `-tmax`, `-born` and `-epsilon` if given.
     #[serde(default)]
     pub phonon_options: Option<Vec<String>>,
 }
@@ -1028,6 +1028,8 @@ fn progress_of(dir: &Path) -> Progress {
                 let mut event = event;
                 if let Some(fields) = event.as_object_mut() {
                     fields.remove("forces");
+                    // of a cell for the Born charges: the phases of every string of k-points
+                    fields.remove("phases");
                 }
                 let number = event.get("number").cloned();
                 progress.displacements.retain(|d| d.get("number") != number.as_ref());
@@ -1583,7 +1585,7 @@ mod progress_tests {
             r#"{"event":"displacement","number":2,"of":2,"state":"started","atom":9}"#,
             r#"{"event":"continued"}"#,
             r#"{"event":"displacement","number":2,"of":2,"state":"started","atom":9}"#,
-            r#"{"event":"displacement","number":2,"of":2,"state":"finished","energy":"-1.1","forces":[[0.2,0.0,0.0]]}"#,
+            r#"{"event":"displacement","number":2,"of":2,"state":"finished","energy":"-1.1","forces":[[0.2,0.0,0.0]],"phases":{"strings":[]}}"#,
             r#"{"event":"phonons","displacements":2,"imaginary":false}"#,
         ];
         std::fs::write(dir.join("events.jsonl"), events.join("\n")).unwrap();
@@ -1597,7 +1599,7 @@ mod progress_tests {
         assert!(progress
             .displacements
             .iter()
-            .all(|d| d["state"] == "finished" && d.get("forces").is_none()));
+            .all(|d| d["state"] == "finished" && d.get("forces").is_none() && d.get("phases").is_none()));
         assert_eq!(progress.displacements[1]["energy"], "-1.1");
         assert_eq!(
             progress.phonons.as_ref().map(|p| p["imaginary"].clone()),

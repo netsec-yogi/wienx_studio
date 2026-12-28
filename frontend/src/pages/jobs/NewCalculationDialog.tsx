@@ -58,6 +58,23 @@ const SPIN = [
   { value: "yes", label: "Spin-polarized (collinear)" },
 ] as const;
 
+const BORN = [
+  { value: "no", label: "No" },
+  { value: "yes", label: "From Berry phases, in further displaced cells" },
+] as const;
+
+/** One, three or nine numbers for the dielectric tensor of the electrons, or nothing. */
+function dielectricError(text: string): string | null {
+  if (text.trim() === "") return null;
+  const values = text.split(",").map((part) => part.trim());
+  const wrong = "The dielectric constant is one number, the three of the diagonal or the nine of the symmetric tensor, separated by commas, each on the diagonal from 1 to 1000.";
+  if (![1, 3, 9].includes(values.length) || !values.every((part) => /^-?(\d+\.?\d*|\.\d+)$/.test(part))) return wrong;
+  const numbers = values.map(Number);
+  const diagonal = numbers.length === 9 ? [numbers[0], numbers[4], numbers[8]] : numbers;
+  const symmetric = numbers.length !== 9 || (numbers[1] === numbers[3] && numbers[2] === numbers[6] && numbers[5] === numbers[7]);
+  return symmetric && diagonal.every((value) => value !== undefined && value >= 1 && value <= 1000) ? null : wrong;
+}
+
 const BANDS = [
   { value: "no", label: "No" },
   { value: "yes", label: "After the cycle has converged" },
@@ -191,6 +208,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [displacement, setDisplacement] = useState("0.01");
   const [qMesh, setQMesh] = useState<[string, string, string]>(["16", "16", "16"]);
   const [highestTemperature, setHighestTemperature] = useState("1000");
+  const [born, setBorn] = useState<"no" | "yes">("no");
+  const [bornMesh, setBornMesh] = useState<[string, string, string]>(["", "", ""]);
+  const [dielectric, setDielectric] = useState("");
   const [phonopy, setPhonopy] = useState<PhonopyAvailability | null>(null);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -256,6 +276,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       ? (required(displacement, "The displacement") ?? decimalError(displacement, "The displacement") ?? within(displacement, 0.001, 0.2, "The displacement must be between 0.001 and 0.2 Å."))
       : null,
     qMesh: vibrating ? tripleError(qMesh, "The q-mesh", 1, 60) : null,
+    bornMesh: vibrating && born === "yes" ? tripleError(bornMesh, "The k-mesh of the Berry phases", 1, 24) : null,
+    dielectric: vibrating && born === "yes" ? dielectricError(dielectric) : null,
     highestTemperature: vibrating
       ? (required(highestTemperature, "The highest temperature") ??
         decimalError(highestTemperature, "The highest temperature") ??
@@ -403,6 +425,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         q_mesh: [Number(qMesh[0]), Number(qMesh[1]), Number(qMesh[2])],
         max_temperature: Number(highestTemperature),
       };
+      if (born === "yes") {
+        settings.phonons.born_charges = { k_mesh: [Number(bornMesh[0]), Number(bornMesh[1]), Number(bornMesh[2])] };
+        if (dielectric.trim() !== "") settings.phonons.born_charges.dielectric = dielectric.split(",").map((text) => Number(text.trim()));
+      }
     }
     if (relaxing) {
       settings.position_optimization = { method, force_threshold_ev_angstrom: Number(forceLimit), max_steps: Number(geometries), max_displacement_bohr: Number(largestStep) };
@@ -583,6 +609,51 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                 numeric
                 required
               />
+              <SelectField
+                label="Born effective charges"
+                value={born}
+                options={BORN}
+                onChange={setBorn}
+                hint="For an insulator whose atoms carry charge: how much the polarization changes when an atom moves. They are calculated from Berry phases (the method of BerryPI) in the cell of the struct file with every independent atom moved forth and back, which adds displaced cells to the calculation. A metal has no polarization: the calculation stops if the occupied bands are not separated from the empty ones."
+              />
+              {born === "yes" && (
+                <fieldset className="stack">
+                  <legend>k-mesh of the Berry phases</legend>
+                  <div className="triple">
+                    {(["K1", "K2", "K3"] as const).map((label, index) => (
+                      <TextField
+                        key={label}
+                        label={label}
+                        value={bornMesh[index] ?? ""}
+                        onChange={(value) => {
+                          const next: [string, string, string] = [...bornMesh];
+                          next[index] = value;
+                          setBornMesh(next);
+                        }}
+                        numeric
+                      />
+                    ))}
+                  </div>
+                  {shown(errors.bornMesh) !== null && (
+                    <p className="field__error" role="alert">
+                      {errors.bornMesh}
+                    </p>
+                  )}
+                  <p className="muted">
+                    Points along the three reciprocal vectors of the cell the positions refer to, over the whole zone and without symmetry: the states of all of them are calculated
+                    once for every displaced cell. The charges have to be tested against a denser mesh; 4 to 8 points along an axis of 5 Å are usual.
+                  </p>
+                </fieldset>
+              )}
+              {born === "yes" && (
+                <TextField
+                  label="Dielectric constant of the electrons (ε∞)"
+                  value={dielectric}
+                  onChange={setDielectric}
+                  error={shown(errors.dielectric)}
+                  hint="WienX does not calculate it and assumes nothing: give a measured or calculated value, one number for a cubic crystal, the three of the diagonal (x, y, z) or the nine of the tensor, separated by commas. With it Phonopy splits the longitudinal from the transverse optical modes (LO–TO). Empty: the charges are calculated and reported, and the frequencies stay without the splitting."
+                />
+              )}
               <TextField
                 label="Reduction of the sphere radii"
                 value={reduction}

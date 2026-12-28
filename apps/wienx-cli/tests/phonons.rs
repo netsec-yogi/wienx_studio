@@ -106,6 +106,61 @@ fn phonons_are_refused_with_what_they_do_not_go_with() {
     }
     let out = wienx(&dir, &["calculate", "case", "-phonons", "7,1,1"]);
     assert!(!out.status.success(), "a supercell of 7 cells was accepted");
+    // Born effective charges belong to phonons, and the dielectric constant to them
+    for (args, word) in [
+        (vec!["calculate", "case", "-born", "4,4,4"], "belong to -phonons"),
+        (
+            vec!["calculate", "case", "-phonons", "1,1,1", "-epsilon", "10.9"],
+            "-epsilon belongs to -born",
+        ),
+        (
+            vec!["calculate", "case", "-phonons", "1,1,1", "-born", "4,4"],
+            "-born needs three whole numbers",
+        ),
+        (
+            vec![
+                "calculate",
+                "case",
+                "-phonons",
+                "1,1,1",
+                "-born",
+                "4,4,4",
+                "-epsilon",
+                "0.5",
+            ],
+            "-epsilon needs the dielectric constant",
+        ),
+        (
+            vec![
+                "calculate",
+                "case",
+                "-phonons",
+                "1,1,1",
+                "-born",
+                "4,4,4",
+                "-epsilon",
+                "5,6",
+            ],
+            "-epsilon needs the dielectric constant",
+        ),
+        (
+            vec![
+                "calculate",
+                "case",
+                "-phonons",
+                "1,1,1",
+                "-born",
+                "4,4,4",
+                "-scf",
+                "-so",
+            ],
+            "spin-orbit",
+        ),
+    ] {
+        let out = wienx(&dir, &args);
+        let message = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success() && message.contains(word), "{word}: {message}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

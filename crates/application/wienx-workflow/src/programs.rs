@@ -690,6 +690,50 @@ pub fn orb(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
+/// `x w2w` of WIEN2k in its mode `MMN`: the overlaps of the periodic parts of the wave functions at
+/// neighbouring k-points, `case.mmn`.
+pub fn w2w(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_electronic_structure::overlap;
+    use wienx_electronic_structure::valence::vector::Source;
+    let mut flags = Flags(options.to_vec());
+    let complex = flags.switch("-c");
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    // the largest angular momentum of the wave functions in the spheres; w2w of WIEN2k has 5
+    let lmax: usize = flags.value("-lmax")?.unwrap_or(5);
+    flags.finish()?;
+    let s = load(&format!("{case}.struct"))?;
+    let window = overlap::window(&read(case, "inwf")?)?;
+    let (neighbours, pairs) = overlap::pairs(&read(case, "nnkp")?)?;
+    let vector = format!("{case}.vector{spin}");
+    let made = overlap::overlaps(
+        &s,
+        &read(case, if complex { "in1c" } else { "in1" })?,
+        &read(case, &format!("vsp{spin}"))?,
+        Source::File(Path::new(&vector)),
+        complex,
+        window,
+        lmax,
+        &pairs,
+    )
+    .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+    let points = pairs.len() / neighbours;
+    write(
+        case,
+        &format!("mmn{spin}"),
+        &overlap::mmn(&s.title, points, neighbours, &pairs, &made),
+    )?;
+    println!(
+        "{case}.mmn{spin} written: {} bands, {points} k-points, {neighbours} neighbours each",
+        window.last - window.first + 1
+    );
+    Ok(true)
+}
+
 /// The rules of `case.inclmcopy`.
 fn spin_rules(case: &str) -> Result<wienx_density::spin_copy::Rules> {
     in_file(case, "inclmcopy", read(case, "inclmcopy")?.parse())

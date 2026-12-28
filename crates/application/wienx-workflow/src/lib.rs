@@ -11,6 +11,7 @@ mod estimate;
 mod hubbard;
 mod init;
 mod phonons;
+mod polarization;
 mod positions;
 mod programs;
 mod volume;
@@ -298,6 +299,22 @@ const USAGE: &str = "usage:
                                     writes CASE.vorbup and CASE.scforbup (or dn) with the energy :EORB
                                     not available: nmod 2 and 3 (orbital polarization, external field),
                                     -ud (the part between the spins, for spin-orbit coupling)
+  wienx w2w CASE [-c] [-up|-dn] [-lmax N]
+                                    the overlaps between the states of neighbouring k-points (w2w of
+                                    wien2wannier, mode MMN): from CASE.inwf (bands and LJMAX), CASE.nnkp
+                                    (the pairs of k-points), CASE.in1, CASE.vsp and CASE.vector of a
+                                    mesh over the whole zone; writes CASE.mmn. -lmax: the largest l of
+                                    the states in the spheres (5, as w2w). Not available: the
+                                    projections CASE.amn, spin-orbit coupling
+  wienx berry CASE -k N1 N2 N3 [-c] [-sp] [-lmax N] [-ljmax N]
+                                    Berry phases of the occupied bands and the polarization (as BerryPI):
+                                    from CASE.vector (-sp: vectorup and vectordn) of the whole mesh
+                                    N1 x N2 x N3 without shift (kgen -fbz -div N1 N2 N3, then lapw1),
+                                    CASE.in1, CASE.in2, CASE.inc, CASE.vsp. Prints the phases along the
+                                    reciprocal vectors of the primitive cell and the polarization of
+                                    electrons and ions in C/m2, writes CASE.berry (JSON). Only an
+                                    insulator has a polarization, and only its change between two
+                                    structures means something. Not with spin-orbit coupling
   wienx phonopy                     whether Phonopy is found on this machine and which: one line of JSON
                                     (the Python named by WIENX_PHONOPY_PYTHON, that of the command
                                     phonopy, python3, ~/.local/phonopy-venv/bin/python, in this order)
@@ -395,7 +412,8 @@ const USAGE: &str = "usage:
                   [-positions bfgs|lbfgs|cg [-fmax MRY] [-steps N] [-maxstep BOHR] [-fix A1,A2,...]
                    [-fixz Z1,Z2]]
                   [-hubbard ATOM:L:U:J;... [-dc fll|amf|hmf]]
-                  [-phonons N1,N2,N3 [-displacement ANGSTROM] [-qmesh M1,M2,M3] [-tmax KELVIN]]
+                  [-phonons N1,N2,N3 [-displacement ANGSTROM] [-qmesh M1,M2,M3] [-tmax KELVIN]
+                   [-born K1,K2,K3 [-epsilon E | EX,EY,EZ | nine numbers]]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
   wienx calculate CASE [-events FILE] -post [-hubbard ...] [-bands OPTIONS...] [-dos OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
@@ -479,7 +497,18 @@ const USAGE: &str = "usage:
                                     phonopy_disp.yaml, phonopy_params.yaml, CASE_unit.struct and
                                     CASE_displacement_NNN.struct/.scf; -continue skips displacements
                                     that had finished. Infrared and Raman activity are those allowed by
-                                    symmetry: no intensities, no Born charges, no LO-TO splitting.
+                                    symmetry: there are no intensities.
+                                    -born: the Born effective charges of an insulator, from Berry
+                                    phases (wienx berry) on K1 x K2 x K3 k-points of the cell of
+                                    CASE.struct with every independent atom moved forth and back (more
+                                    displaced cells, each converged with -cc, default 0.0001); they are
+                                    written to CASE.phonons.json with the sum over the atoms, which
+                                    should vanish. -epsilon: the dielectric tensor of the electrons
+                                    (Cartesian), which WienX does not calculate and for which nothing is
+                                    assumed: with it Phonopy adds the dipole-dipole part, and the
+                                    longitudinal modes are split from the transverse ones; without it
+                                    the frequencies are those without that splitting. Not for a metal,
+                                    not with spin-orbit coupling
                                     Not with -volumes, -positions, -afm, -fsm, -moments, -bands, -dos
                                     or -post; with -hubbard only for shells named by element
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
@@ -574,6 +603,8 @@ pub fn run(args: &[String]) -> ExitCode {
         ["afminput", case, ref options @ ..] => programs::afminput(case, options),
         ["clmcopy", case, ref options @ ..] => programs::clmcopy(case, options),
         ["orb", case, ref options @ ..] => programs::orb(case, options),
+        ["w2w", case, ref options @ ..] => programs::w2w(case, options),
+        ["berry", case, ref options @ ..] => polarization::berry(case, options),
         ["struct_afm_check", case] => programs::struct_afm_check(case),
         ["instgen", case, ref options @ ..] => init::instgen(case, options),
         ["init", case, ref options @ ..] => init::init(case, options),

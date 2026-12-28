@@ -425,8 +425,13 @@ Phonons {
 }
 ```
 
-The job runs `wienx calculate … -phonons N1,N2,N3 [-displacement Å] [-qmesh M1,M2,M3] [-tmax K] -init … -scf …`
-(`job.phonon_options`). The engine refuses before anything runs if Phonopy is not found. The unit cell is
+`phonons.born_charges: { k_mesh: [k1, k2, k3], dielectric?: number[] }` asks for the Born effective charges as
+well (`-born K1,K2,K3`, each 1 to 24; D-066) and, with `dielectric` (one number, the three of the diagonal or the
+nine of the symmetric tensor, on the diagonal 1 to 1000; `-epsilon`), for the splitting of the longitudinal modes.
+The dielectric tensor of the electrons is not calculated and has no default.
+
+The job runs `wienx calculate … -phonons N1,N2,N3 [-displacement Å] [-qmesh M1,M2,M3] [-tmax K] [-born K1,K2,K3
+[-epsilon …]] -init … -scf …` (`job.phonon_options`). The engine refuses before anything runs if Phonopy is not found. The unit cell is
 initialised with the options given; Phonopy then names the displaced supercells
 (`{ event: "phonopy", version, python, space_group, supercell, atoms, primitive_atoms, displacements, distance_angstrom }`),
 and each is initialised (k-mesh thinned by the number of cells) and converged with forces (default energy
@@ -434,8 +439,13 @@ convergence 0.00001 Ry and `-fc 0.1` unless given):
 `{ event: "displacement", number, of, state: "started", atom, vector_angstrom, space_group, operations, inequivalent_atoms, atoms }`,
 then `state: "finished"` with `energy` (Ry, as printed), `forces` (eV/Å on every atom of the supercell, in
 Phonopy's axes and order), `largest_force_ev_angstrom` and `drift_ev_angstrom` (the mean force taken off).
-Iterations carry `displacement: number`. At the end stage `phonons` and
-`{ event: "phonons", displacements, atoms, lowest_thz, highest_thz, imaginary, dispersion }`.
+Iterations carry `displacement: number`. With Born charges the event `phonopy` also has `for_forces`,
+`for_born_charges` and `born_mesh`, and `displacements` counts both kinds; the displaced unit cells of the charges
+follow those with forces and carry `kind: "born"`: finished, they have `energy`, `occupied_bands`, `phase` (the
+whole phase along the three reciprocal vectors, wrapped), `largest_spread` and `phases` (the phase of every string
+of k-points, which a continued job reads back; left out of `displacement_records`), and no forces. Before each
+the stage `berry` is announced. Then `{ event: "born_charges", charges, dielectric }`. At the end stage `phonons` and
+`{ event: "phonons", displacements, atoms, lowest_thz, highest_thz, imaginary, dispersion, born_charges, lo_to }`.
 
 `JobSummary` of such a job has `displacements` (finished displaced cells) and `displacements_of` (how many
 Phonopy asked for; null before); `JobDetail` has `phonopy` (the event above), `displacement_records` (the last
@@ -446,7 +456,19 @@ the job ends in a displaced supercell. Continuing keeps the displaced cells that
 PhononResult {                      case.phonons.json; frequencies in THz, imaginary ones negative
   phonopy: string                   version
   supercell: [n1, n2, n3], atoms, primitive_atoms, displacements, distance_angstrom
-  born_charges: false               no Born effective charges: no LO-TO splitting
+  born_charges: false | {           the Born effective charges, if asked for (units of e, Cartesian)
+    mesh: [k1, k2, k3], cells       k-mesh of the Berry phases, displaced unit cells calculated
+    atoms: [{ atom, name, inequivalent_atom, position, charge: 3x3 }]   every atom of the cell of the struct file
+    independent_atoms: number[]     the atoms that were moved; the others follow by symmetry
+    sum_rule: { mean: 3x3, largest }   the mean of the tensors over the atoms, which should vanish
+    largest_phase_change: number    rad, between a cell forth and the cell back
+  }
+  dielectric: 3x3 | null            as given by the user; never calculated
+  dielectric_given: boolean
+  lo_to: null | {                   only with charges and dielectric tensor: the frequencies include the dipole-dipole part
+    sum_rule_removed: 3x3           the mean that was taken off every tensor before
+    limits: [{ towards: "b1" | "b2" | "b3" | "x" | "y" | "z", direction, frequencies }]   the zone centre approached from a direction
+  }
   intensities: false                no infrared or Raman intensities
   lowest, highest: number           over path and mesh
   imaginary: boolean                a frequency below imaginary_below (-0.1)

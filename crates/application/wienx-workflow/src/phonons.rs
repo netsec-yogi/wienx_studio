@@ -40,6 +40,61 @@ pub(crate) struct Phonons {
     pub mesh: [usize; 3],
     /// The highest temperature of the thermal properties in K.
     pub highest_temperature: f64,
+    /// Born effective charges, if they are asked for.
+    pub born: Option<Born>,
+}
+
+/// The settings of the Born effective charges.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Born {
+    /// The k-points of the Berry phases along the three reciprocal vectors of the cell that the positions of
+    /// the struct file refer to.
+    pub mesh: [usize; 3],
+    /// The dielectric tensor of the electrons (Cartesian, the axes of the struct file), which WienX does not
+    /// calculate: with it the frequencies get the splitting of the longitudinal modes.
+    pub dielectric: Option<M3>,
+}
+
+impl Born {
+    /// From `-born N1,N2,N3` and `-epsilon`: one number (a cubic crystal), three (the diagonal) or the nine of
+    /// the tensor, row by row.
+    pub(crate) fn new(mesh: &str, dielectric: Option<&str>) -> Result<Self> {
+        let dielectric = match dielectric {
+            None => None,
+            Some(text) => {
+                let bad = || {
+                    Error::Invalid(format!(
+                        "-epsilon needs the dielectric constant of the electrons: one number, the three of the \
+                         diagonal or the nine of the symmetric tensor, each on the diagonal from 1 to 1000; got \
+                         '{text}'"
+                    ))
+                };
+                let numbers: Vec<f64> = text
+                    .split(',')
+                    .map(|w| w.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
+                    .collect::<Option<_>>()
+                    .ok_or_else(bad)?;
+                let mut tensor = [[0.0; 3]; 3];
+                match numbers[..] {
+                    [e] => (0..3).for_each(|i| tensor[i][i] = e),
+                    [x, y, z] => tensor = [[x, 0.0, 0.0], [0.0, y, 0.0], [0.0, 0.0, z]],
+                    [..] if numbers.len() == 9 => {
+                        tensor = std::array::from_fn(|i| std::array::from_fn(|j| numbers[3 * i + j]));
+                    }
+                    _ => return Err(bad()),
+                }
+                let symmetric = (0..3).all(|i| (0..3).all(|j| (tensor[i][j] - tensor[j][i]).abs() < 1e-9));
+                if !symmetric || (0..3).any(|i| !(1.0..=1000.0).contains(&tensor[i][i])) {
+                    return Err(bad());
+                }
+                Some(tensor)
+            }
+        };
+        Ok(Self {
+            mesh: three(mesh, "-born", 24)?,
+            dielectric,
+        })
+    }
 }
 
 fn three(text: &str, option: &str, most: usize) -> Result<[usize; 3]> {
@@ -87,6 +142,7 @@ impl Phonons {
                 (10.0, 5000.0),
                 "-tmax needs a temperature in K",
             )?,
+            born: None,
         })
     }
 }
@@ -272,6 +328,19 @@ impl Unit {
             "primitive": self.primitive,
             "distance": settings.distance,
         })
+    }
+
+    /// The request for the displaced unit cells of the Born effective charges.
+    pub(crate) fn born_request(&self, settings: &Phonons) -> Value {
+        let mut request = self.request(settings);
+        request["task"] = json!("born");
+        request
+    }
+
+    /// The products of the vectors that the positions refer to, bohr²: what a cell with the same vectors in
+    /// other axes shares with this one.
+    pub(crate) fn products(&self) -> M3 {
+        std::array::from_fn(|i| std::array::from_fn(|j| dot(self.vectors[i], self.vectors[j])))
     }
 
     /// The vectors of the supercell, one per row, bohr.
@@ -526,6 +595,18 @@ pub(crate) fn finished_in(record: &str, atoms: usize) -> Vec<(usize, Vec<[f64; 3
         .collect()
 }
 
+/// The displaced cells for the Born effective charges that an earlier run finished, from its record of
+/// events: their numbers and their phases (as `Polarization::kept`).
+pub(crate) fn born_finished_in(record: &str) -> Vec<(usize, Value)> {
+    record
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|e| e["event"] == "displacement" && e["state"] == "finished" && e["kind"] == "born")
+        .filter_map(|e| Some((usize::try_from(e["number"].as_u64()?).ok()?, e.get("phases")?.clone())))
+        .filter(|(_, phases)| phases.is_object())
+        .collect()
+}
+
 /// A coordinate in the cell, from 0 up to but not including 1. A coordinate that rounding left a hair below a
 /// whole number (-1e-17) is that whole number, 0: written with 8 digits it would be 1.00000000, which the
 /// programs that look for symmetry do not take for 0.
@@ -582,6 +663,37 @@ pub(crate) fn dispersion(lines: &[Value]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dielectric_tensor_is_one_three_or_nine_numbers() {
+        let of = |text: &str| Born::new("4,4,2", Some(text)).map(|b| b.dielectric.expect("given"));
+        assert_eq!(Born::new("4,4,2", None).expect("mesh").mesh, [4, 4, 2]);
+        assert_eq!(Born::new("4,4,2", None).expect("mesh").dielectric, None);
+        assert_eq!(of("10.9").expect("one")[1][1], 10.9);
+        assert_eq!(of("3.7, 3.7,3.75").expect("three")[2], [0.0, 0.0, 3.75]);
+        assert_eq!(of("5,0.1,0,0.1,6,0,0,0,7").expect("nine")[0][1], 0.1);
+        for wrong in ["", "0.5", "5,6", "5,0.1,0,0.2,6,0,0,0,7", "x", "5,6,nan"] {
+            assert!(of(wrong).is_err(), "{wrong}");
+        }
+        assert!(Born::new("4,4,25", None).is_err());
+    }
+
+    #[test]
+    fn the_cells_of_the_born_charges_are_found_in_a_record() {
+        let record = concat!(
+            r#"{"event":"displacement","state":"finished","number":1,"forces":[[0.0,0.0,0.0]]}"#,
+            "\n",
+            r#"{"event":"displacement","state":"started","number":2,"kind":"born"}"#,
+            "\n",
+            r#"{"event":"displacement","state":"finished","number":2,"kind":"born","phases":{"bands":[4]}}"#,
+            "\n",
+        );
+        let found = born_finished_in(record);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].0, &found[0].1["bands"][0]), (2, &json!(4)));
+        // and they are not taken for cells with forces
+        assert_eq!(finished_in(record, 1).len(), 1);
+    }
 
     #[test]
     fn coordinates_are_kept_below_one() {

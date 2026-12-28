@@ -552,6 +552,11 @@ export interface PhonopyRecord {
   primitive_atoms: number;
   displacements: number;
   distance_angstrom: number;
+  /** With Born effective charges: how many of the displaced cells are supercells with forces, how many unit cells for
+   * the charges, and the k-mesh of their Berry phases. */
+  for_forces?: number;
+  for_born_charges?: number;
+  born_mesh?: [number, number, number] | null;
 }
 
 /** One displaced supercell of a phonon calculation, as the engine recorded it last. */
@@ -559,6 +564,8 @@ export interface DisplacementRecord {
   number: number;
   of: number;
   state: "started" | "finished";
+  /** "born": a displaced unit cell for the Born effective charges (Berry phases, no forces); absent for a supercell with forces. */
+  kind?: "born";
   /** The displaced atom, counted from 1 in the supercell, and its displacement along the Cartesian axes. */
   atom?: number;
   vector_angstrom?: [number, number, number];
@@ -601,8 +608,13 @@ export interface PhononResult {
   primitive_atoms: number;
   displacements: number;
   distance_angstrom: number;
-  /** Always false so far: no Born effective charges, so no LO-TO splitting; no infrared or Raman intensities. */
-  born_charges: boolean;
+  /** The Born effective charges if they were asked for, else false. */
+  born_charges: BornCharges | false;
+  /** The dielectric tensor of the electrons as the user gave it (it is not calculated), or null. */
+  dielectric?: number[][] | null;
+  /** With charges and dielectric tensor: the frequencies have the splitting of the longitudinal modes; else null. */
+  lo_to?: LoToSplitting | null;
+  /** Always false so far: no infrared or Raman intensities. */
   intensities: boolean;
   lowest: number;
   highest: number;
@@ -618,6 +630,24 @@ export interface PhononResult {
   units: { frequency: string; cm_per_thz: number; free_energy: string; entropy: string; heat_capacity: string; per: string };
 }
 
+/** Born effective charges from Berry phases; the tensors are Cartesian, in units of the elementary charge. */
+export interface BornCharges {
+  mesh: [number, number, number];
+  /** Displaced unit cells that were calculated for them. */
+  cells: number;
+  atoms: { atom: number; name: string; inequivalent_atom: number; position: number[]; charge: number[][] }[];
+  independent_atoms: number[];
+  /** The mean of the tensors over the atoms, which the acoustic sum rule wants to be zero, and its largest element. */
+  sum_rule: { mean: number[][]; largest: number };
+  largest_phase_change: number;
+}
+
+/** The zone centre with the field of the longitudinal modes, approached from several directions. THz. */
+export interface LoToSplitting {
+  sum_rule_removed: number[][];
+  limits: { towards: string; direction: number[]; frequencies: number[] }[];
+}
+
 /** Phonons by finite displacements with Phonopy. */
 export interface PhononSettings {
   /** Cells of the supercell along the three vectors the positions of the struct file refer to: each 1 to 6. */
@@ -628,6 +658,9 @@ export interface PhononSettings {
   q_mesh?: [number, number, number];
   /** Highest temperature of the thermal properties, 10 to 5000 K (default 1000). */
   max_temperature?: number;
+  /** Born effective charges as well: the k-mesh of the Berry phases (each 1 to 24) and, if known, the dielectric
+   * tensor of the electrons (one number, three, or nine), which is not calculated. */
+  born_charges?: { k_mesh: [number, number, number]; dielectric?: number[] };
 }
 
 export interface HubbardShell {

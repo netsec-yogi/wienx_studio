@@ -398,9 +398,40 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   if the representation is contained in that of a vector (x, y, z), Raman-allowed if in that of a symmetric tensor
   of rank two, both by the characters Phonopy gives for the point group. The three acoustic modes are left out. This
   is a selection rule, not an intensity.
-- **Not computed.** The non-analytical term of the dynamical matrix (Born effective charges, dielectric tensor):
-  in a polar crystal the frequencies near Γ are those without the macroscopic field, with no LO-TO splitting.
-  Intensities. Anharmonic effects. Thermal expansion.
+- **Overlaps between k-points** (`overlap.rs`; the formulation of `w2w` of wien2wannier, GPL v3, mode MMN).
+  `M_mn(k, b) = <u_mk | u_n,k+b>`. In a sphere the plane wave `exp(-i b·r)` is expanded in Bessel functions and
+  spherical harmonics up to `LJMAX` (3 in BerryPI's `case.inwf`), the states in `u_l`, `du_l/dE` and local orbitals
+  up to l = 5 (`Lmax2` of `w2w`), the radial integrals `<u|j_L|u'>` with large and small components, the angular
+  ones Gaunt numbers; the phase `exp(-i b·R)` of the sphere. In the interstitial
+  `Σ conj(c_m(G)) c_n(G') Θ(G + G0 - G')` with the step function of the spheres, `G0` the reciprocal lattice vector
+  that closes a pair across the zone boundary. Differences from `w2w` by design: the speed of light of the rest of
+  WienX (137.0359895, `w2w` has 137.0359991), all plane waves of both k-points in the interstitial sum.
+- **Berry phase and polarization** (`berry.rs`; King-Smith and Vanderbilt; the procedure of BerryPI, GPL v3). On
+  a mesh `n1 × n2 × n3` over the whole zone without shift, every k-point starts a string along each reciprocal
+  vector `b_i` of the primitive cell; its phase is `Σ arg det M(k, k + b_i/n_i)` over the occupied bands, the
+  arguments added, the last step closed with `G0 = b_i`. The phase of a direction is the mean over its strings,
+  each on the branch nearest to the first. Occupied bands: the valence electrons of `case.in2` (halved without
+  spin polarization; for two spins the split with a gap) must lie below a gap at every k-point, else the crystal
+  is a metal on this mesh and the program stops. Ions: `2π Σ_atoms (Z - core electrons of case.inc) x_i` with the
+  positions in the primitive lattice vectors. `P = (e/Ω) Σ_i (f φ_i + φ_ion,i)/2π a_i`, `f` = 2 without spin
+  polarization, with the sign convention of BerryPI (`arg det M` enters with a plus sign). `P` is defined up to
+  `e a_i/Ω`.
+- **Born effective charges** (`calculate.rs`, D-066). `Z*_ij = (Ω/e) ∂P_i/∂u_j`. Phonopy names, for the cell of
+  the struct file as a supercell of one cell, the independent atoms and directions, each forth and back
+  (`is_plusminus`). Every displaced cell is initialised and converged like those of the phonons (charge convergence
+  0.0001 unless given, no forces), then `kgen -fbz`, `lapw1` and the phases. Between a cell forth and its cell back
+  every string is compared with itself, `wrap(φ_s(+u) - φ_s(-u))`, and the mean taken afterwards: no branch of a
+  mean enters, and a change above 1 rad of any string stops the calculation. `Z* (2u) = Σ_i Δφ_i/2π a_i` with the
+  lattice vectors in the axes of Phonopy (the cell of the cycle must have the same products `a_i·a_j`, which is
+  tested). With the rotations `R` of the site (from Phonopy's symmetry) `Z* (R u) = R Z* u`: the tensor is the
+  least-squares solution over all measured displacements and their images; the tensors of the other atoms are
+  `R Z* R^T` with the operation that takes the independent atom there. Reported with the mean of the tensors over
+  the atoms (acoustic sum rule).
+- **LO-TO splitting.** Only if the user gives the dielectric tensor of the electrons: Phonopy's non-analytical
+  term correction with the Born charges (their mean taken off) and that tensor, factor e²/4πε0 = 14.39965 eV Å. It
+  enters dispersion, density of states and thermal properties; at the zone centre the frequencies are also given
+  for the limit along each reciprocal vector and each Cartesian axis.
+- **Not computed.** The dielectric tensor of the electrons. Intensities. Anharmonic effects. Thermal expansion.
 
 ## Total energy
 

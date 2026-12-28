@@ -856,6 +856,76 @@ describe("calculations", () => {
     expect(alert.textContent).toContain("dynamical instability");
   });
 
+  it("asks for Born effective charges with a k-mesh, and for the splitting only with a dielectric constant that is given", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "gaas phonons" } });
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "phonons" } });
+    expect(await dialog.findByText(/Phonopy 4\.16\.0 found/)).toBeTruthy();
+    expect(dialog.queryByLabelText("K1")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Born effective charges"), { target: { value: "yes" } });
+    // nothing is assumed: neither a mesh nor a dielectric constant
+    expect(dialog.getByLabelText<HTMLInputElement>("K1").value).toBe("");
+    expect(dialog.getByLabelText<HTMLInputElement>("Dielectric constant of the electrons (ε∞)").value).toBe("");
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("The k-mesh of the Berry phases needs all three numbers.")).toBeTruthy();
+    for (const label of ["K1", "K2", "K3"]) fireEvent.change(dialog.getByLabelText(label), { target: { value: "4" } });
+    fireEvent.change(dialog.getByLabelText("Dielectric constant of the electrons (ε∞)"), { target: { value: "10.9, 11" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText(/The dielectric constant is one number, the three of the diagonal or the nine/)).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Dielectric constant of the electrons (ε∞)"), { target: { value: "10.9" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: { phonons: Record<string, unknown> } };
+    expect(sent.settings.phonons.born_charges).toEqual({ k_mesh: [4, 4, 4], dielectric: [10.9] });
+  });
+
+  it("shows Born effective charges with their sum rule, and the longitudinal modes only where a dielectric constant was given", async () => {
+    const charges = {
+      mesh: [4, 4, 4] as [number, number, number],
+      cells: 4,
+      atoms: [
+        { atom: 1, name: "Ga", inequivalent_atom: 1, position: [0, 0, 0], charge: [[2.21, 0, 0], [0, 2.21, 0], [0, 0, 2.21]] },
+        { atom: 2, name: "As", inequivalent_atom: 2, position: [0.25, 0.25, 0.25], charge: [[-2.19, 0, 0], [0, -2.19, 0], [0, 0, -2.19]] },
+      ],
+      independent_atoms: [1, 2],
+      sum_rule: { mean: [[0.01, 0, 0], [0, 0.01, 0], [0, 0, 0.01]], largest: 0.01 },
+      largest_phase_change: 0.02,
+    };
+    const job = { ...JOB, job: { ...JOB.job, id: "j-ph", name: "gaas", phonon_options: ["-phonons", "2,2,2", "-born", "4,4,4"] }, can_post_process: false };
+    installFakeBackend({ jobs: [job], phonons: { ...PHONONS, born_charges: charges, dielectric: null, lo_to: null } });
+    window.location.hash = "#/jobs/j-ph";
+    const first = render(<App />);
+    const table = within(await screen.findByRole("table", { name: "Born effective charges" }));
+    expect(table.getByText("1 Ga")).toBeTruthy();
+    expect(table.getAllByText("-2.190")).toHaveLength(3);
+    expect(screen.getByText(/their mean is at most/).textContent).toContain("0.0100");
+    expect(screen.getByText(/No dielectric constant of the electrons was given, so the frequencies are without the LO–TO splitting/)).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Frequencies at the zone centre by direction" })).toBeNull();
+    first.unmount();
+    installFakeBackend({
+      jobs: [job],
+      phonons: {
+        ...PHONONS,
+        born_charges: charges,
+        dielectric: [[10.9, 0, 0], [0, 10.9, 0], [0, 0, 10.9]],
+        lo_to: { sum_rule_removed: charges.sum_rule.mean, limits: [{ towards: "x", direction: [0, 0.5, 0.5], frequencies: [0, 0, 0, 7.9, 7.9, 8.6] }] },
+      },
+    });
+    render(<App />);
+    const limits = within(await screen.findByRole("table", { name: "Frequencies at the zone centre by direction" }));
+    expect(limits.getByText(/8\.600/)).toBeTruthy();
+    expect(screen.getByText(/that tensor is not calculated by WienX/).textContent).toContain("diagonal 10.9, 10.9, 10.9");
+  });
+
   it("tells the Hubbard U of a calculation on its page in words", async () => {
     installFakeBackend({
       jobs: [{ ...JOB, job: { ...JOB.job, id: "j-u", name: "nio", hubbard_options: ["-hubbard", "Ni:d:8:0.95;3:f:6.5:0", "-dc", "amf"] } }],

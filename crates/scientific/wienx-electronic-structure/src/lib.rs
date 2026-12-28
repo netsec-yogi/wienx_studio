@@ -2,12 +2,14 @@
 //! and the first part of `lapw2` of WIEN2k).
 
 pub mod bands;
+pub mod berry;
 pub mod dos;
 pub mod irreps;
 pub mod kmesh;
 pub mod kmesh_files;
 mod kpath;
 pub mod lapw;
+pub mod overlap;
 mod path_symmetry;
 pub mod spin_orbit;
 pub mod valence;

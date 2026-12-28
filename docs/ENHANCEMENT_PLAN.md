@@ -152,7 +152,9 @@ Done on 2026-12-28 (DECISIONS D-063, STATUS "Phonons"). As planned, with these p
 through its Python API by one helper script, not through its command line (version 4 moved the set-up to
 `phonopy-init`, and the API gives the representations at the zone centre directly); the unit cell is the cell of
 the struct file with its primitive cell named to Phonopy; a job that is continued keeps the finished displaced
-cells. Open: Born effective charges and the LO-TO splitting, intensities, phonons with Hubbard U or magnetic order
+cells. Born effective charges were added afterwards (D-066): Berry phases of WienX's own, in displaced unit cells
+that Phonopy names; the LO-TO splitting only with a dielectric constant that the user gives. Open: the dielectric
+tensor, intensities, phonons with Hubbard U or magnetic order
 between the spins, non-diagonal supercells, displaced cells in parallel, the quasi-harmonic approximation
 (phonons at the volumes of stage C), Grüneisen parameters.
 

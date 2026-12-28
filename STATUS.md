@@ -1,6 +1,6 @@
 # Status
 
-Last update: 2026-12-26. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
+Last update: 2026-12-28. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
 WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), without spin polarization and with it (`wienx init -sp`; collinear with a ferromagnetic start, as `init_lapw -sp` and `runsp_lapw`), with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at all four precisions. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin-orbit coupling). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
@@ -1069,8 +1069,33 @@ without symmetry, 7 in which the original fails.
     with a measurement. Only the forces are checked against the original; with a supercell of one
     conventional cell the dispersion away from the zone centre is not converged.
     Gates (2026-12-28): 459 Rust tests, 94 frontend tests, 24 end-to-end steps, all passed.
-  - *Limits.* No Born effective charges: in a polar crystal the splitting of longitudinal and transverse
-    optical modes at the zone centre is missing. No infrared or Raman intensities and no spectra; "allowed" is
+  - *Born effective charges and LO-TO splitting* (2026-12-28; D-066). `-phonons … -born K1,K2,K3
+    [-epsilon E]`: after the supercells with forces, the cell of the struct file with every independent atom
+    moved forth and back (named by Phonopy with the symmetry of each site) is initialised and converged, the
+    states of a K1 x K2 x K3 mesh over the whole zone are calculated, and WienX makes the Berry phases of the
+    occupied bands from the overlaps between neighbouring k-points (`wienx w2w`, `wienx berry`: the formulation
+    of wien2wannier and the procedure of BerryPI, written anew; neither program runs). The change of the
+    polarization between forth and back gives the tensor of the atom, symmetry those of the others; they are
+    written to `case.phonons.json` with their mean over the atoms (acoustic sum rule) and shown in a table. The
+    dielectric tensor of the electrons is not calculated: only if the user gives it does Phonopy add the
+    dipole-dipole part, and the page then lists the zone-centre frequencies for each direction of approach. A
+    metal is refused. Evidence (`compare_berry.py`, all parts agree): GaAs, on the files of WIEN2k 24.1:
+    37 632 overlaps against `w2w` within 1.3e-6 (median 8e-10; the largest are not explained, D-066), Berry
+    phases against BerryPI within 5e-7 rad (the digits it prints) for the crystal, for As moved, and for the
+    same run with two spins; polarization up to quanta within 7e-7 C/m2. Wurtzite ZnO (lattice H): phases
+    within 9e-7 rad. Four displaced 8-atom cells of GaAs: phases within 4e-9 rad on the files of WIEN2k;
+    charges from cycles of WienX and from BerryPI after cycles of WIEN2k on the same cells agree to the four digits printed (2.1154 and -2.1152). The whole calculation: GaAs Z*(Ga) = 2.115, Z*(As) = -2.115, mean
+    over the atoms 1e-4 (measured about 2.2); with ε∞ = 10.9 given, transverse 8.21 and longitudinal 8.87 THz
+    in a cell of 8 atoms (measured 8.02 and 8.55). ZnO Z*(Zn) = 2.122 across and 2.176 along the axis,
+    Z*(O) = -2.108 and -2.176, mean 0.007. A golden test runs the chain on GaAs with As moved against BerryPI
+    after a cycle of WIEN2k (phases within 1e-4 rad at a charge convergence of 1e-4).
+    Gates (2026-12-28): 470 Rust tests, 96 frontend tests, 24 end-to-end steps, all passed.
+  - *Limits.* The dielectric tensor of the electrons is not calculated: without a value from the user the
+    splitting of longitudinal and transverse optical modes of a polar crystal is missing. Born charges: not
+    with spin-orbit coupling; a magnetic insulator and a rhombohedral lattice were not compared (two spins only
+    on non-magnetic GaAs); the k-mesh of the phases and the size of the displacement are the user's to test;
+    the displaced cells are those of the cell of the struct file (four primitive cells for lattice F).
+    No infrared or Raman intensities and no spectra; "allowed" is
     a selection rule. Harmonic approximation at one volume: no thermal expansion. Not with an
     operation between the spins, a fixed spin moment or starting moments atom by atom; ferromagnetic
     spin-polarized calculations run but were not compared. Supercells are multiples of the cell of the struct
