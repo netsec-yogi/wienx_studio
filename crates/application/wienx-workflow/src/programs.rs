@@ -745,12 +745,11 @@ pub fn joint(case: &str, options: &[&str]) -> Result<bool> {
         (false, true) => "dn",
         (false, false) => "",
     };
+    let as_original = flags.switch("-as-wien2k");
     flags.finish()?;
     let s = load(&format!("{case}.struct"))?;
     let volume = Geometry::new(&s, &wienx_potential::System::new(&s)?)?.volume;
     let input = in_file(case, "injoint", dielectric::JointInput::read(&read(case, "injoint")?))?;
-    let symmat = format!("symmat{spin}");
-    let products = in_file(case, &symmat, dielectric::Products::read(&read(case, &symmat)?))?;
     let weight = format!("weight{spin}");
     let occupation = in_file(case, &weight, dielectric::Occupation::read(&read(case, &weight)?))?;
     let tetrahedra = in_file(
@@ -758,6 +757,52 @@ pub fn joint(case: &str, options: &[&str]) -> Result<bool> {
         "kgen",
         tetrahedron::read(&read(case, "kgen")?, occupation.states.len()),
     )?;
+    if let Some((damping, by_band)) = &input.intraband {
+        // switch 6 or 7: the plasma frequency from the diagonal elements, and the Drude curves for the damping
+        let diagonal = format!("mat_diag{spin}");
+        let products = in_file(
+            case,
+            &diagonal,
+            dielectric::Products::read_diagonal(&read(case, &diagonal)?),
+        )?;
+        let found = dielectric::intraband(&input, &products, &occupation, &tetrahedra, volume)
+            .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+        // the damping of the components that are used: the columns of the same number
+        let used: Vec<f64> = products
+            .heads
+            .iter()
+            .zip(damping)
+            .filter(|(head, _)| matches!(head.get(4..8), Some("x><x" | "y><y" | "z><z")))
+            .map(|(_, g)| *g)
+            .collect();
+        let text = found.output(&used, *by_band, !spin.is_empty());
+        for (extension, content) in [
+            ("outputjoint", text.clone()),
+            ("joint", found.joint_file(&input, &used)),
+            ("sigma_intra", found.sigma_file(&input, &used, as_original)),
+        ] {
+            let name = format!("{case}.{extension}{spin}");
+            std::fs::write(&name, content).map_err(|e| Error::Invalid(format!("{name} cannot be written: {e}")))?;
+        }
+        print!("{text}");
+        println!(
+            "{case}.joint{spin} and {case}.sigma_intra{spin} hold the Drude term of this plasma frequency and the \
+             damping of case.injoint{}",
+            if spin.is_empty() {
+                String::new()
+            } else {
+                format!("; this is spin {spin} alone: the squares of the two spins add up")
+            }
+        );
+        return Ok(true);
+    }
+    if as_original {
+        return Err(Error::Invalid(
+            "-as-wien2k is for switch 6 or 7 of case.injoint (the conductivity of case.sigma_intra)".into(),
+        ));
+    }
+    let symmat = format!("symmat{spin}");
+    let products = in_file(case, &symmat, dielectric::Products::read(&read(case, &symmat)?))?;
     let found = dielectric::joint(&input, &products, &occupation, &tetrahedra, volume)
         .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
     let name = format!("{case}.joint{spin}");
@@ -791,8 +836,20 @@ pub fn kram(case: &str, options: &[&str]) -> Result<bool> {
         (false, true) => "dn",
         (false, false) => "",
     };
+    let as_original = flags.switch("-as-wien2k");
     flags.finish()?;
-    let input = in_file(case, "inkram", dielectric::KramInput::read(&read(case, "inkram")?))?;
+    let mut input = in_file(case, "inkram", dielectric::KramInput::read(&read(case, "inkram")?))?;
+    match &mut input.intraband {
+        Some(drude) => drude.as_original = as_original,
+        None if as_original => {
+            return Err(Error::Invalid(
+                "-as-wien2k is for a Drude term (third line of case.inkram 1): the absorption coefficient as kram \
+                 of WIEN2k writes it"
+                    .into(),
+            ))
+        }
+        None => {}
+    }
     let name = format!("joint{spin}");
     let joint = in_file(case, &name, dielectric::Joint::read(&read(case, &name)?))?;
     let spectra = dielectric::kram(input, &joint).map_err(|e| Error::Invalid(format!("{case}: {e}")))?;

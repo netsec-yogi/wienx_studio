@@ -473,12 +473,22 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   1 mRy from zero to the widest transition, six columns, summed over the spins; the electrons counted by
   `Ω/(8π²) ∫ ω Im ε dω` are reported beside the valence electrons. Only full lower bands (an insulator).
   Independent particles: no local fields.
+- **Plasma frequency and Drude term** (`dielectric::intraband`, `kram`; D-070). `joint` with switch 6 or 7: for every
+  tetrahedron and band the routine of the full pairs (`NOCULC`) with the band energies at the corners and the
+  products of `case.mat_diag`, on a mesh of 21 points, ten steps to either side of the Fermi energy (counted with
+  the original's truncation); the value at the Fermi energy times `2Σw · 16π/Ω · EC²` is `ω_p²` in the unit of the
+  output. `Σw` is 2 without spin polarization and 1 for one spin, whose squares add up. With 7 the bands that
+  reach the Fermi energy are listed. `drude.f`: `Im ε = γ ω_p² / (ω (ω² + γ²))`, `Re ε = 1 − ω_p² / (ω² + γ²)`,
+  `σ = 134.59 γ ω_p² / (ω² + γ²)` 1/(Ω cm) with energies in eV. `kram` adds `Re ε − 1` and `Im ε` to its columns
+  after the transform and the broadening, and the sum rules then count the term too. In `wienx optics` the diagonal
+  products are the pairs of a band with itself among the matrix elements of the transitions.
 - **Spectra for the plots** (`optics.rs`, `wienx optics`; D-069). The same dense mesh and matrix elements; the lower
   band of a pair is any band with electrons at some k-point (for a metal the cut tetrahedra of `joint`, with the
   occupations of `case.weight`). `joint` per spin on a mesh of 1 mRy in eV, the columns of the spins added
   (`addjoint-updn_lapw`), then `kram` once with the broadening and the shift asked for. The energies are not
   rounded in between (through `case.joint` they would be, to 1e-5 eV: 5e-5 of ε at a broadening of 0.1 eV). Shown
-  up to the limit of the states; the transitions above it still enter the Kramers-Kronig relation. No Drude term.
+  up to the limit of the states; the transitions above it still enter the Kramers-Kronig relation. For a metal the
+  plasma frequency is always made; the Drude term enters only with a damping that the user gives.
 
 ## Total energy
 
@@ -574,6 +584,9 @@ Found while migrating programs. These were **reproduced by running the original*
 | D-39 `SRC_lapwso/lapwso.F` and `hmsec.F` | When the first line of `case.inso` is not `WFFIL` (eigenvalues only), the number of plane waves is set to zero before the matrix of the second variation is built, where it is still needed for the matching of the eigenstates to the spheres | The spin-orbit matrix is built from coefficients without the plane waves; the eigenvalues printed are not those of the run with `WFFIL` (differences of mRy and more in 12 to 16 of the 36 cases compared, depending on the windows), without a message. WienX builds the matrix as with `WFFIL` and only leaves the eigenvectors out of the files; its eigenvalues are those of the original's run with `WFFIL` |
 | D-40 `SRC_optic/mmatrix.f:141-150` | The factors `HL5` to `HL8` of the terms between a local orbital at `l+1` and the functions `u`, `u̇` at `l` are set inside `IF (lloor(l,k))`, the test whether `l` itself has a local orbital, and used at lines 191-225 under `IF (lloor(l+1,k))` | For an atom with a local orbital at `l+1` and none at `l` (3p semicore without an s orbital, 3d without a p one) the terms are zero or keep the value of an earlier `l`. Matrix elements with semicore character are wrong by up to 0.38 bohr⁻¹ (Ni 3p to valence, GaAs), the momentum is not Hermitian (imaginary parts of diagonal elements 3e-3 on GaAs; 1e-5 where no such pair exists), the dielectric function below 13.6 eV changes by 3e-3 (GaAs) and 1e-4 (Ni) of its largest value. WienX computes the terms; `wienx optic -as-wien2k` leaves them out for comparisons (D-068) |
 | D-41 `SRC_optic/planew.F:95-150` | The table `Ust` of the step function is allocated with a margin of two beyond the differences of plane waves of the first k-point, filled without the margin, kept (`save`) and reused while the differences of a later k-point stay inside the margin | The margin is uninitialised memory: at later k-points the interstitial part misses or mistakes the terms with the largest differences. Elements off by up to 1e-5 at all k-points but the first (GaAs, Si, ZnO); the result depends on which k-point comes first. Not emulated |
+| D-42 `SRC_joint/joint.f` (`sigfac = 134.59 * RYDeV`, `sigma(i)=sigfac*EC*sig1(...)`) | The conductivity of the Drude term in `case.sigma_intra`. With energies in eV `EC` is the Rydberg in eV, so the factor is 134.59 · 13.6057², where 134.59 per eV is right (ε0/ħ in 1/(Ω cm eV)); in Ry the factor is right. `kram.f` (`sigfac=efactor*sigf`, `efactor` 1 for eV) gives the same Drude term 185 times less | WienX writes 134.59 per eV; `wienx joint -as-wien2k` writes the original's number |
+| D-43 `SRC_kram/kram.f`, branch with broadening | `absk(i,j)` is computed from `eps(i,j)` before the loop that adds the Drude term to `eps`, `sig`, `cn`, `ck`, `reflect`, `eloss`, and is not computed again: `case.absorp` has the conductivity with the Drude term beside an absorption coefficient without it. The branch without broadening adds the term first | WienX computes the absorption from the dielectric function of `case.epsilon`; `wienx kram -as-wien2k` writes the original's column |
+| `SRC_templates/case.inkram` | One plasma frequency and one damping, while the template of `case.injoint` has two columns: with the third line set to 1 the list-directed reads take the damping as the second plasma frequency and end at the end of the file | WienX asks for one number per column and says so |
 | `SRC_joint/joint.f:29, 81` | `PARAMETER (RYDeV=13.605698)` and `DATA PI /3.141592654/` under `IMPLICIT REAL*8`: both are single precision numbers | π costs 5.6e-8 in the values of `case.joint`; the Rydberg is 13.6056976. WienX uses π and keeps this Rydberg (the energies of the file depend on it in the fifth decimal, D-068) |
 | `SRC_kram/green.f` | For the second point of the mesh the five-point formula across the pole reads `de(0)`, the element before the array | Whatever precedes the column (the last value of the column before, or other memory). WienX takes zero there; no difference seen, the columns start with zeros |
 | `SRC_optic`, first k-point of `case.inop` | With a first k-point other than 1 `opticc` of the gfortran build ends with an error in `mom_mat` | Not followed up |

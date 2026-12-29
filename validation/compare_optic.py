@@ -26,6 +26,14 @@ lapw2 -fermi, optic, joint, kram of the original with the templates (two columns
       spins added as addjoint-updn_lapw adds them; and that the files of the k-mesh of the cycle are put back.
       case.joint agrees to the digits of case.symmat; the spectra to about 1e-4, because kram of the chain reads
       energies rounded to 1e-5 eV from case.joint, which a broadening of 0.1 eV turns into that much.
+  (h) metals, `wienx joint` with switch 7 on case.mat_diag, case.weight and case.kgen of the original: the plasma
+      frequency, the Drude curves of case.joint, and case.sigma_intra with `-as-wien2k` (in eV the conductivity
+      of the original is too large by the square of the Rydberg in eV; without the switch WienX writes it right).
+  (i) metals, `wienx kram -as-wien2k` with a Drude term on case.joint of the original: every file. With
+      broadening kram of the original leaves the Drude term out of the absorption coefficient alone; without
+      the switch WienX has it there too, and only that file differs.
+  (j) metals, `wienx optics -drude`: the plasma frequency against `wienx joint` with switch 6 on the same mesh,
+      spin by spin, the squares added; the dielectric function against `wienx kram` with that Drude term.
 """
 import json
 import os
@@ -39,7 +47,7 @@ here = pathlib.Path(__file__).resolve().parent
 wienx = here.parent / "target/release/wienx"
 wienroot = here.parent / ".reference/wienroot"
 work = pathlib.Path(sys.argv[1]).resolve()
-cases = sys.argv[2:] or ["gaas", "zno", "si", "ni"]
+cases = sys.argv[2:] or ["gaas", "zno", "si", "ni", "al"]
 env = dict(os.environ, OMP_NUM_THREADS=os.environ.get("OMP_NUM_THREADS", "4"))
 ref = dict(env, WIENROOT=str(wienroot), PATH=f"{wienroot}:{os.environ['PATH']}", SCRATCH="./", EDITOR="cat")
 failed = []
@@ -55,6 +63,11 @@ CASES = {
     "si": ((here / "golden/phonons_si/si.struct").read_text(), "200", False, 1000, 3.0, "0.0001"),
     "ni": ((here / "golden/hubbard_ni/ni.struct").read_text(), "500", True, 500, 3.0, "0.0001"),
 }
+# aluminium, fcc: the struct file of nickel with another atom and lattice constant
+CASES["al"] = (CASES["ni"][0].replace("ni_fll", "al_fcc").replace("  6.650000  6.650000  6.650000", "  7.650000  7.650000  7.650000")
+               .replace("Ni         NPT=  781  R0=0.00005000 RMT=    2.2000   Z: 28.0", "Al         NPT=  781  R0=0.00010000 RMT=    2.5000   Z: 13.0"),
+               "500", False, 1000, 3.0, "0.0001")
+METALS = {"ni", "al"}
 
 
 def run(d, *cmd, original=False, may_fail=False, threads=None):
@@ -135,6 +148,23 @@ def symmat(path):
     return out
 
 
+def first_point(path):
+    """How many rows of case.symmat belong to the first k-point."""
+    count = 0
+    for line in path.read_text().split("\n")[1:]:
+        if "KP:" in line:
+            if count: break
+            continue
+        if line.strip(): count += 1
+    return count
+
+
+# The table of the step function of the original's optic (D-41) is right for the first k-point only. How far its
+# elements are off at the others depends on the crystal: 1e-5 for the others, 1e-4 for aluminium, whose states are
+# plane waves between the spheres. The first k-point has to agree in every case.
+LATER_POINTS = {"al": 1e-4}
+
+
 def mommat(path):
     out, k = {}, 0
     for line in path.read_text().splitlines():
@@ -152,6 +182,138 @@ def linked(d, source, name, extensions):
     for extension in extensions:
         if (source / f"{name}.{extension}").exists():
             shutil.copy(source / f"{name}.{extension}", d / f"{name}.{extension}")
+
+
+def numbers(path):
+    """The rows of a file that are numbers throughout."""
+    rows = []
+    for line in path.read_text().splitlines():
+        try:
+            row = [float(x) for x in line.split()]
+        except ValueError:
+            continue
+        if row: rows.append(row)
+    return rows
+
+
+def relative(a, b):
+    """Largest difference of two tables, value by value, relative to the larger of the two (or one)."""
+    if len(a) != len(b) or any(len(x) != len(y) for x, y in zip(a, b)):
+        return float("inf")
+    return max(abs(x - y) / max(abs(x), abs(y), 1.0) for r, q in zip(a, b) for x, y in zip(r, q))
+
+
+def plasma_of(path):
+    """The plasma frequencies of case.outputjoint: the numbers after the line with w_p."""
+    lines = path.read_text().splitlines()
+    at = max(i for i, line in enumerate(lines) if "w_p_" in line)
+    return next([float(x) for x in line.split()] for line in lines[at + 1:] if line.strip())
+
+
+def drude(name, o, b, s, flag, label):
+    """(h) and (i): the electrons at the Fermi energy, on the files of the original."""
+    columns = int((o / f"{name}.mat_diag{s}").read_text()[10])
+    damping = " ".join(["0.1"] * columns)
+    injoint = f"    1  9999 9999\n   0.0000    0.00100   1.0000\neV\n     7\n     {columns}\n   {damping}\n"
+    # the original in a copy of its files: the directory of the cycle keeps its case.joint
+    t = work / name / f"drude_original{s}" / name
+    linked(t, o, name, ["struct", "kgen", f"weight{s}", f"symmat{s}", f"mat_diag{s}"])
+    (t / f"{name}.injoint").write_text(injoint)
+    out = run(t, "x", "joint", *flag, original=True, threads="1")
+    sigma = sorted(t.glob(f"{name}.sigma_intra*{s}"))
+    if out.returncode != 0 or not sigma:
+        report(False, f"(h) {label}: joint of the original with switch 7 failed: {out.stdout[-300:]}"); return None
+    w = work / name / f"drude{s}" / name
+    linked(w, o, name, ["struct", "kgen", f"weight{s}", f"mat_diag{s}"])
+    (w / f"{name}.injoint").write_text(injoint)
+    run(w, "joint", name, *flag, "-as-wien2k")
+    theirs, ours = plasma_of(t / f"{name}.outputjoint{s}"), plasma_of(w / f"{name}.outputjoint{s}")
+    curves = relative(numbers(t / f"{name}.joint{s}"), numbers(w / f"{name}.joint{s}"))
+    conductivity = relative(numbers(sigma[0]), numbers(w / f"{name}.sigma_intra{s}"))
+    run(w, "joint", name, *flag)
+    right = numbers(w / f"{name}.sigma_intra{s}")
+    ratio = numbers(sigma[0])[0][1] / right[0][1]
+    # and from the elements of wienx optic in full, with the terms the original loses and without its table
+    f = work / name / f"drude_full{s}" / name
+    linked(f, o, name, ["struct", "kgen", f"weight{s}"])
+    shutil.copy(b / f"{name}.mat_diag{s}", f / f"{name}.mat_diag{s}")
+    (f / f"{name}.injoint").write_text(injoint)
+    run(f, "joint", name, *flag)
+    full = plasma_of(f / f"{name}.outputjoint{s}")
+    # six digits are printed, and pi is a single precision number in joint
+    report(theirs == ours and curves <= 2e-5 and conductivity <= 2e-5 and abs(ratio - 13.605698 ** 2) < 0.02,
+           f"(h) {label}: joint with switch 7 on the files of the original: plasma frequency {' '.join(f'{x:.4f}' for x in ours)} eV (the original: "
+           f"{' '.join(f'{x:.4f}' for x in theirs)}), Drude curves of case.joint within {curves:.1e}, case.sigma_intra with -as-wien2k within {conductivity:.1e}; "
+           f"without it the conductivity is smaller by {ratio:.2f} = 13.6057² (the original's in eV is too large by that). From the elements of wienx optic in full: "
+           f"{' '.join(f'{x:.4f}' for x in full)} eV")
+    # (i) kram with this Drude term on the interband case.joint of the original
+    inkram = f"  0.1\n  0.0\n  1\n {' '.join(f'{x:.4f}' for x in theirs)}\n {damping}\n"
+    t = work / name / f"drude_kram_original{s}" / name
+    linked(t, o, name, ["struct", f"joint{s}"])
+    (t / f"{name}.inkram").write_text(inkram)
+    out = run(t, "x", "kram", *flag, original=True, threads="1")
+    files = ["epsilon", "sigmak", "absorp", "eloss", "refraction", "reflectivity", "sumrules"]
+    if out.returncode != 0 or not (t / f"{name}.epsilon{s}").exists():
+        report(False, f"(i) {label}: kram of the original with a Drude term failed: {out.stdout[-300:]}"); return theirs
+    results = {}
+    for switch in (["-as-wien2k"], []):
+        k = work / name / f"drude_kram{'_as' if switch else ''}{s}" / name
+        linked(k, t, name, ["struct", f"joint{s}", "inkram"])
+        run(k, "kram", name, *flag, *switch)
+        results[bool(switch)] = {x: relative(numbers(t / f"{name}.{x}{s}"), numbers(k / f"{name}.{x}{s}")) for x in files}
+        if switch:
+            same_heads = all(heads(t / f"{name}.{x}{s}") == heads(k / f"{name}.{x}{s}") for x in files[:-1])
+    worst = max(results[True].values())
+    others = max(v for x, v in results[False].items() if x != "absorp")
+    report(worst == 0.0 and same_heads and others == 0.0 and results[False]["absorp"] > 0.1,
+           f"(i) {label}: the seven files of wienx kram -as-wien2k with the Drude term on case.joint of the original: largest difference {worst:.1e}, heads "
+           f"{'the same' if same_heads else 'DIFFERENT'}; without the switch only case.absorp differs (by up to {results[False]['absorp']:.2f} of its values: the "
+           f"original leaves the Drude term out of the absorption coefficient)")
+    return theirs
+
+
+def with_drude(name, g, c, sp, points, above):
+    """(j): `wienx optics -drude` against joint with switch 6 and kram with the Drude term, on the mesh of (g)."""
+    extensions = ["struct", "in1", "in1c", "in2", "in2c", "vsp", "vspup", "vspdn", "vns", "vnsup", "vnsdn", "clmsum", "clmup", "clmdn", "klist", "kgen"]
+    o = work / name / "original" / name
+    h = work / name / "spectra_drude" / name
+    linked(h, o, name, extensions)
+    out = run(h, "optics", name, "-numk", str(points), "-de", str(above), "-drude", "0.1", may_fail=True)
+    if out.returncode != 0:
+        report(False, f"(j) {name}: wienx optics -drude failed: {(out.stdout + out.stderr)[-400:]}"); return
+    found = json.loads((h / f"{name}.optics.json").read_text())
+    order = ["xx", "yy", "zz", "xy", "xz", "yz"]
+    ours = [0.0] * 3
+    for component in found["components"]:
+        for member in component["members"]:
+            if component["diagonal"]: ours[order.index(member)] = component["plasma_frequency_ev"]
+    spins = ["up", "dn"] if sp else [""]
+    squares = [0.0] * 3
+    for s in spins:
+        d = work / name / f"chain_drude{s}" / name
+        linked(d, g, name, ["struct", "kgen", f"weight{s}", f"mat_diag{s}"])
+        (d / f"{name}.injoint").write_text("    1  9999 9999\n   0.0000    0.00100   1.0000\neV\n     6\n     6\n   0.1 0.1 0.1 0.1 0.1 0.1\n")
+        run(d, "joint", name, *([f"-{s}"] if s else []))
+        for i, x in enumerate(plasma_of(d / f"{name}.outputjoint{s}")): squares[i] += x * x
+    chain = [x ** 0.5 for x in squares]
+    worst = max(abs(x - y) for x, y in zip(ours, chain))
+    k = work / name / "chain_drude_kram" / name
+    linked(k, g, name, ["struct", "joint"])
+    (k / f"{name}.inkram").write_text(f"  {found['broadening_ev']}\n  0.0\n  1\n {' '.join(repr(x) for x in ours)} 0 0 0\n 0.1 0.1 0.1 0.1 0.1 0.1\n")
+    run(k, "kram", name)
+    table = numbers(k / f"{name}.epsilon")
+    curves = 0.0
+    for component in found["components"]:
+        for member in component["members"]:
+            m = order.index(member)
+            for key, column in (("epsilon_re", 1 + 2 * m), ("epsilon_im", 2 + 2 * m)):
+                curves = max(curves, max(abs(table[i][column] - v) / max(abs(v), 1.0) for i, v in enumerate(component[key])))
+    low = found["components"][0]["reflectivity"][0]
+    report(worst <= 2e-4 and curves <= 2e-3 and found["intraband"] is True and low > 0.9,
+           f"(j) {name}: wienx optics -drude 0.1, {points} k-points: plasma frequency {' '.join(f'{x:.4f}' for x in ours)} eV; joint with switch 6 on the same mesh"
+           f"{', the squares of the two spins added' if sp else ''}: {' '.join(f'{x:.4f}' for x in chain)}; the dielectric function against kram with that Drude term "
+           f"within {curves:.1e} of each value (the energies of case.joint again: 3e-4 of the lowest one, where the Drude term goes with its inverse cube); "
+           f"reflectivity at {found['energies_ev'][0]:.3f} eV {low:.3f}")
 
 
 def spectra(name, o, c, sp, points, above):
@@ -215,6 +377,8 @@ def spectra(name, o, c, sp, points, above):
            f"{', metal' if found['metal'] else ''}{', two spins added' if sp else ''}: case.joint against the chain's {joint:.1e} of the largest value; the dielectric function "
            f"{worst:.1e} and the files of the other spectra {others:.1e} (kram of the chain reads the energies from case.joint, which has them to 1e-5 eV; wienx optics "
            f"keeps them in full); files of the cycle {'put back' if kept and not left else 'NOT put back'}")
+    if name in METALS:
+        with_drude(name, g, c, sp, points, above)
 
 
 def one(name):
@@ -233,12 +397,18 @@ def one(name):
         theirs, ours = symmat(o / f"{name}.symmat{s}"), symmat(a / f"{name}.symmat{s}")
         same = len(theirs) == len(ours)
         worst = max(abs(x - y) for r, q in zip(theirs, ours) for x, y in zip(r, q)) if same else float("inf")
-        report(same and worst <= 1e-5, f"(a) {label}: case.symmat of wienx optic -as-wien2k, {len(theirs)} pairs of bands: largest difference {worst:.1e}")
+        n = first_point(o / f"{name}.symmat{s}")
+        at_first = max(abs(x - y) for r, q in zip(theirs[:n], ours[:n]) for x, y in zip(r, q)) if same else float("inf")
+        later = LATER_POINTS.get(name, 1e-5)
+        report(same and worst <= later and at_first <= 5e-6,
+               f"(a) {label}: case.symmat of wienx optic -as-wien2k, {len(theirs)} pairs of bands: largest difference {worst:.1e}, at the first k-point {at_first:.1e}")
         m_theirs, m_as = mommat(o / f"{name}.mommat2{s}"), mommat(a / f"{name}.mommat2{s}")
         worst = max(abs(x - y) for key in m_theirs for x, y in zip(m_theirs[key], m_as.get(key, [9e9] * 3)))
         # planew of the original fills its table of the step function for the first k-point and reads a margin of
         # two that it never fills at the later ones: its elements are off by up to 1e-5 there
-        report(m_theirs.keys() == m_as.keys() and worst <= 3e-5, f"(a) {label}: the complex elements, {len(m_theirs)} pairs: largest difference {worst:.1e}")
+        at_first = max(abs(x - y) for key in m_theirs if key[0] == 1 for x, y in zip(m_theirs[key], m_as.get(key, [9e9] * 3)))
+        report(m_theirs.keys() == m_as.keys() and worst <= 3 * later and at_first <= 6e-6,
+               f"(a) {label}: the complex elements, {len(m_theirs)} pairs: largest difference {worst:.1e}, at the first k-point {at_first:.1e}")
         # (b) in full
         b = work / name / f"full{s}" / name
         linked(b, o, name, states)
@@ -277,16 +447,20 @@ def one(name):
         out = run(e, "x", "joint", *flag, original=True, threads="1")
         if (e / f"{name}.joint{s}").exists() and (e / f"{name}.joint{s}").stat().st_size > 0:
             worst, _ = compare_columns(o / f"{name}.joint{s}", e / f"{name}.joint{s}")
-            report(worst <= 2e-5, f"(e) {label}: joint of the original on case.symmat of wienx optic -as-wien2k: largest difference {worst:.1e} of the largest value")
+            report(worst <= 2 * later, f"(e) {label}: joint of the original on case.symmat of wienx optic -as-wien2k: largest difference {worst:.1e} of the largest value")
         else:
             report(False, f"(e) {label}: joint of the original did not read case.symmat of wienx: {out.stdout[-300:]}")
+        if name in METALS:
+            diagonal = relative(numbers(o / f"{name}.mat_diag{s}"), numbers(a / f"{name}.mat_diag{s}"))
+            report(diagonal <= later, f"(h) {label}: case.mat_diag of wienx optic -as-wien2k: largest difference {diagonal:.1e}")
+            drude(name, o, b, s, flag, label)
     spectra(name, o, c, sp, points, above)
     # (f) the static limit
     f = work / name / "static" / name
     extensions = ["struct", "in1", "in1c", "in2", "in2c", "vsp", "vspup", "vspdn", "vns", "vnsup", "vnsdn", "clmsum", "clmup", "clmdn", "klist", "kgen"]
     linked(f, o, name, extensions)
     out = run(f, "epsilon", name, "-k", str(points), "-de", str(above), may_fail=True)
-    if sp:
+    if name in METALS:
         report(out.returncode != 0 and "insulator only" in out.stderr + out.stdout, f"(f) {name}: wienx epsilon refuses the metal")
         return
     if out.returncode != 0:

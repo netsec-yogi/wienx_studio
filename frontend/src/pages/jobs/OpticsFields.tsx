@@ -25,7 +25,7 @@ export function OpticsFields({ choice, onChange, touched }: Props) {
         value={choice.wanted}
         options={WANTED}
         onChange={(wanted) => set({ wanted })}
-        hint="Dielectric function, conductivity, absorption, loss function, refraction and reflectivity from the transitions between the bands (optic, joint, kram) on a dense k-mesh of their own. Independent particles; for a metal without the Drude term; not with spin-orbit coupling."
+        hint="Dielectric function, conductivity, absorption, loss function, refraction and reflectivity from the transitions between the bands (optic, joint, kram) on a dense k-mesh of their own. Independent particles; for a metal with the plasma frequency, and with the Drude term if its damping is given; not with spin-orbit coupling."
       />
       {choice.wanted === "yes" && (
         <>
@@ -60,6 +60,14 @@ export function OpticsFields({ choice, onChange, touched }: Props) {
             onChange={(shift) => set({ shift })}
             error={shown(errors.shift)}
             hint="In eV, 0 to 20 (scissors operator). Empty: none. A correction chosen by the user for the gap of the functional; not for a metal."
+            numeric
+          />
+          <TextField
+            label="Damping of the Drude term"
+            value={choice.drude}
+            onChange={(drude) => set({ drude })}
+            error={shown(errors.drude)}
+            hint="For a metal, in eV, 0.001 to 5. Empty: the plasma frequency is calculated and shown, and the spectra hold the transitions between the bands only. A number: the electrons at the Fermi energy are added as a Drude term with the calculated plasma frequency and this damping. The damping is not calculated; it stands for the scattering of the electrons (often 0.05 to 0.2 eV). Not for a crystal with a gap."
             numeric
           />
         </>

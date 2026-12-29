@@ -106,10 +106,14 @@ fn matrix_elements_and_dielectric_function_are_those_of_the_original() {
         trimmed(&original("epsilon"))
     );
     assert!(said.contains("static limit of Re_eps_xx without broadening"), "{said}");
-    // what is not available is refused by name
+    // the template of case.inkram with its Drude term switched on has one plasma frequency for two columns
     std::fs::write(dir.join("si.inkram"), "  0.1\n  0.0\n  1\n 12.60\n  0.20\n").unwrap();
     let refused = wienx(&dir, &["kram", "si"]);
-    assert!(!refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("intraband"));
+    let message = String::from_utf8_lossy(&refused.stderr).to_string();
+    assert!(
+        !refused.status.success() && message.contains("a plasma frequency and a damping for each of the 2 columns"),
+        "{message}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -290,6 +294,10 @@ fn the_optical_spectra_of_silicon() {
         (vec!["optics", "si", "-numk", "200", "-gamma", "9"], "from 0 to 5"),
         (vec!["optics", "si", "-numk", "200", "-shift", "-1"], "from 0 to 20"),
         (vec!["optics", "si", "-numk", "200", "-so"], "does not know the option"),
+        (
+            vec!["optics", "si", "-numk", "200", "-drude", "0.1"],
+            "no band is filled in part",
+        ),
         (vec!["calculate", "si", "-post"], "-post needs -bands, -dos or -optics"),
         (vec!["calculate", "si", "-post", "-optics"], "optics needs -numk N"),
         (
@@ -305,5 +313,124 @@ fn the_optical_spectra_of_silicon() {
         let message = String::from_utf8_lossy(&out.stderr).to_string();
         assert!(!out.status.success() && message.contains(word), "{word}: {message}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The rows of a file that are numbers throughout.
+fn numbers(text: &str) -> Vec<Vec<f64>> {
+    text.lines()
+        .filter_map(|l| {
+            l.split_whitespace()
+                .map(|w| w.parse::<f64>().ok())
+                .collect::<Option<Vec<f64>>>()
+        })
+        .filter(|row| !row.is_empty())
+        .collect()
+}
+
+/// Largest difference of two tables, value by value, relative to the larger of the two (or one).
+fn apart(a: &[Vec<f64>], b: &[Vec<f64>]) -> f64 {
+    assert_eq!(a.len(), b.len(), "rows");
+    a.iter()
+        .zip(b)
+        .flat_map(|(r, q)| {
+            assert_eq!(r.len(), q.len(), "columns");
+            r.iter()
+                .zip(q)
+                .map(|(x, y)| (x - y).abs() / x.abs().max(y.abs()).max(1.0))
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Nickel, spin up, on the files of the original (validation/golden/optic_ni: case.mat_diag, case.weight and
+/// case.kgen after its cycle with 500 k-points, case.joint of its switch 4, and what joint with switch 7 and
+/// kram with a Drude term wrote).
+#[test]
+fn the_plasma_frequency_and_the_drude_term_of_nickel() {
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/golden/optic_ni");
+    let original = |name: &str| std::fs::read_to_string(golden.join(format!("ni.{name}"))).unwrap();
+    let dir = std::env::temp_dir().join(format!("wienx-optics-test-drude-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["struct", "kgen", "weightup", "mat_diagup", "injoint", "inkram"] {
+        std::fs::copy(golden.join(format!("ni.{name}")), dir.join(format!("ni.{name}"))).unwrap();
+    }
+    let ours = |name: &str| std::fs::read_to_string(dir.join(format!("ni.{name}"))).unwrap();
+    let trimmed = |text: &str| text.lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
+
+    // joint with switch 7: the plasma frequency of the original, its band analysis and its Drude curves
+    let said = done(&dir, &["joint", "ni", "-up", "-as-wien2k"]);
+    assert!(said.contains("5.3216      5.3216"), "{said}");
+    assert!(
+        said.contains("BAND:    9     0.22375732E+00     0.22375732E+00"),
+        "{said}"
+    );
+    assert!(original("outputjointup").contains("5.3216      5.3216"));
+    // six digits are printed, and pi is a single precision number in the original
+    let curves = apart(&numbers(&ours("jointup")), &numbers(&original("jointup_drude")));
+    assert!(curves < 2e-5, "Drude curves {curves}");
+    let conductivity = apart(&numbers(&ours("sigma_intraup")), &numbers(&original("sigma_intraup")));
+    assert!(
+        conductivity < 2e-5,
+        "conductivity as the original writes it {conductivity}"
+    );
+    // without the switch the conductivity is the one of the formula: in eV the original's is too large by the
+    // square of the Rydberg in eV, and kram, which is right, gives the same Drude term 3.74e4 1/(Ohm cm)
+    done(&dir, &["joint", "ni", "-up"]);
+    let (right, theirs) = (numbers(&ours("sigma_intraup")), numbers(&original("sigma_intraup")));
+    assert!(
+        (theirs[0][1] / right[0][1] - 13.605_698_f64.powi(2)).abs() < 0.02,
+        "{}",
+        theirs[0][1] / right[0][1]
+    );
+    assert!((right[0][1] / 3.740e4 - 1.0).abs() < 2e-3, "{}", right[0][1]);
+    // the loss function of both is the same
+    assert!((right[5][3] - theirs[5][3]).abs() < 1e-9);
+
+    // kram with that Drude term on the transitions between the bands: as the original, file by file
+    std::fs::copy(golden.join("ni.jointup"), dir.join("ni.jointup")).unwrap();
+    done(&dir, &["kram", "ni", "-up", "-as-wien2k"]);
+    for name in ["epsilonup", "sigmakup", "absorpup", "reflectivityup"] {
+        assert_eq!(trimmed(&ours(name)), trimmed(&original(name)), "ni.{name}");
+    }
+    assert!(ours("epsilonup").contains("# Intraband contributions added: w_p=   5.322   5.322"));
+    // without the switch only the absorption coefficient differs: the original leaves the Drude term out of it
+    done(&dir, &["kram", "ni", "-up"]);
+    for name in ["epsilonup", "sigmakup", "reflectivityup"] {
+        assert_eq!(trimmed(&ours(name)), trimmed(&original(name)), "ni.{name}");
+    }
+    let (with, without) = (numbers(&ours("absorpup")), numbers(&original("absorpup")));
+    assert!(with[0][3] > 100.0 * without[0][3], "{} {}", with[0][3], without[0][3]);
+    // it is the one that follows from the dielectric function of the file: (4 pi / lambda) k, in 1e4/cm
+    let epsilon = numbers(&ours("epsilonup"));
+    let (w, re, im) = (epsilon[0][0], epsilon[0][1], epsilon[0][2]);
+    let k = (0.5 * ((re * re + im * im).sqrt() - re)).sqrt();
+    let expected = 2.0 * w * k / 1.973_27e-5 * 1e-4;
+    assert!((with[0][3] / expected - 1.0).abs() < 1e-3, "{} {expected}", with[0][3]);
+
+    // what is refused
+    std::fs::write(dir.join("ni.inkram"), "  0.1\n  0.0\n  1\n 5.3216\n 0.1\n").unwrap();
+    for (args, word) in [
+        (
+            vec!["kram", "ni", "-up"],
+            "a plasma frequency and a damping for each of the 2 columns",
+        ),
+        (vec!["optics", "ni", "-numk", "200", "-drude", "0"], "from 0.001 to 5"),
+    ] {
+        let out = wienx(&dir, &args);
+        let message = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success() && message.contains(word), "{word}: {message}");
+    }
+    std::fs::write(
+        dir.join("ni.injoint"),
+        "    1  9999 9999\n   0.0000    0.00100   0.2000\neV\n     7\n     2\n",
+    )
+    .unwrap();
+    let out = wienx(&dir, &["joint", "ni", "-up"]);
+    let message = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        !out.status.success() && message.contains("the damping of the Drude term"),
+        "{message}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

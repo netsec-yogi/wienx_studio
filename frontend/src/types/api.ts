@@ -792,6 +792,8 @@ export interface CalculationSettings {
   optics_broadening_ev?: number;
   /** Shift of the transitions to higher energies in eV, 0 to 20 (scissors operator); not for a metal. */
   optics_shift_ev?: number;
+  /** Damping of the Drude term of a metal in eV, 0.001 to 5; without it no Drude term is added. Not for an insulator. */
+  optics_drude_ev?: number;
 }
 
 /** Body of POST /jobs/{id}/postprocess: what a calculation that has converged is asked to do afterwards. */
@@ -809,6 +811,7 @@ export type PostProcessing = Pick<
   | "optics_above_fermi_ry"
   | "optics_broadening_ev"
   | "optics_shift_ev"
+  | "optics_drude_ev"
 >;
 
 /** One component of the dielectric tensor with its spectra, on the energies of the file. */
@@ -823,6 +826,8 @@ export interface OpticalComponent {
   conductivity: number[];
   /** Static value of the real part without broadening; null for a metal or with a shift. */
   static: number | null;
+  /** For a metal, diagonal components: the plasma frequency of the electrons at the Fermi energy, eV; null otherwise. Absent in files of older versions. */
+  plasma_frequency_ev?: number | null;
   /** Written for diagonal components only. */
   absorption?: number[];
   loss?: number[];
@@ -847,8 +852,10 @@ export interface OpticalSpectra {
   broadening_ev: number;
   shift_ev: number;
   metal: boolean;
-  /** Whether the contribution of the electrons at the Fermi energy is included: never so far. */
+  /** Whether the Drude term of the electrons at the Fermi energy is part of the curves. */
   intraband: boolean;
+  /** The damping of the Drude term that was given, eV; null or absent without one. */
+  drude_damping_ev?: number | null;
   gap_ev: number | null;
   sum_rule_electrons: number;
   valence_electrons: number;

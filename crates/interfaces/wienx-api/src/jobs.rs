@@ -133,6 +133,11 @@ pub struct CalculationSettings {
     /// metal.
     #[serde(default)]
     pub optics_shift_ev: Option<f64>,
+    /// Damping of the Drude term of a metal in eV, 0.001 to 5. With it the electrons at the Fermi energy are
+    /// added to the spectra with the calculated plasma frequency; without it the spectra hold the transitions
+    /// between the bands only. Not calculated: a number of the user. For an insulator the engine refuses it.
+    #[serde(default)]
+    pub optics_drude_ev: Option<f64>,
     /// Sphere radii from `setrmt` reduced by this many per cent below touching spheres, a decimal number from
     /// 0 to 50 (`init_lapw -red`). A series of volumes needs spheres that do not overlap at its smallest
     /// volume.
@@ -682,6 +687,11 @@ pub struct PostProcessing {
     /// metal.
     #[serde(default)]
     pub optics_shift_ev: Option<f64>,
+    /// Damping of the Drude term of a metal in eV, 0.001 to 5. With it the electrons at the Fermi energy are
+    /// added to the spectra with the calculated plasma frequency; without it the spectra hold the transitions
+    /// between the bands only. Not calculated: a number of the user. For an insulator the engine refuses it.
+    #[serde(default)]
+    pub optics_drude_ev: Option<f64>,
 }
 
 /// What the job manager is asked for: the options of `wienx bands` and of `wienx dos`.
@@ -702,6 +712,7 @@ pub fn post(asked: PostProcessing) -> Result<Post, String> {
         optics_above_fermi_ry: asked.optics_above_fermi_ry,
         optics_broadening_ev: asked.optics_broadening_ev,
         optics_shift_ev: asked.optics_shift_ev,
+        optics_drude_ev: asked.optics_drude_ev,
         ..CalculationSettings::default()
     };
     let post = Post {
@@ -1016,7 +1027,8 @@ pub fn optics_options(settings: Option<&CalculationSettings>) -> Result<Option<V
     let given = s.optics_kpoints.is_some()
         || s.optics_above_fermi_ry.is_some()
         || s.optics_broadening_ev.is_some()
-        || s.optics_shift_ev.is_some();
+        || s.optics_shift_ev.is_some()
+        || s.optics_drude_ev.is_some();
     if !s.optical_spectra {
         return if given {
             Err("settings of the optical spectra were given, but no optical spectra are asked for".into())
@@ -1033,6 +1045,12 @@ pub fn optics_options(settings: Option<&CalculationSettings>) -> Result<Option<V
         }
         None => return Err("the optical spectra need the number of k-points of their mesh (optics_kpoints)".into()),
     };
+    if s.optics_drude_ev.is_some() && s.optics_shift_ev.is_some_and(|shift| shift > 0.0) {
+        return Err(
+            "a shift of the transitions is for a crystal with a gap, a Drude term for a metal: give one of the two"
+                .into(),
+        );
+    }
     let mut options = vec!["-numk".to_string(), points.to_string()];
     for (value, option, low, high, what) in [
         (
@@ -1055,6 +1073,13 @@ pub fn optics_options(settings: Option<&CalculationSettings>) -> Result<Option<V
             0.0,
             20.0,
             "the shift of the optical spectra, in eV",
+        ),
+        (
+            s.optics_drude_ev,
+            "-drude",
+            0.001,
+            5.0,
+            "the damping of the Drude term, in eV",
         ),
     ] {
         if let Some(v) = value {
@@ -1682,6 +1707,27 @@ mod tests {
             .unwrap(),
             ["-numk", "3000", "-de", "3.5", "-gamma", "0.05", "-shift", "0.9"]
         );
+        assert_eq!(
+            of(json!({ "optical_spectra": true, "optics_kpoints": 3000, "optics_drude_ev": 0.1 }))
+                .unwrap()
+                .unwrap(),
+            ["-numk", "3000", "-drude", "0.1"]
+        );
+        for (more, word) in [
+            (json!({ "optics_drude_ev": 0.0 }), "between 0.001 and 5"),
+            (
+                json!({ "optics_drude_ev": 0.1, "optics_shift_ev": 1.0 }),
+                "give one of the two",
+            ),
+        ] {
+            let mut settings = json!({ "optical_spectra": true, "optics_kpoints": 3000 });
+            settings
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            let error = of(settings).unwrap_err();
+            assert!(error.contains(word), "{word}: {error}");
+        }
         for (settings, word) in [
             (json!({ "optical_spectra": true }), "need the number of k-points"),
             (json!({ "optics_kpoints": 3000 }), "no optical spectra are asked for"),

@@ -172,6 +172,8 @@ struct Dense {
     metal: bool,
     /// The smallest gap between full and empty bands over the spins, Ry; for an insulator.
     gap: Option<f64>,
+    /// For a metal: the squared plasma frequencies along x, y and z in eV², the spins added.
+    plasma2: Option<[f64; 3]>,
     br1: M3,
     /// Valence electrons of `case.in2`.
     valence: Option<f64>,
@@ -276,6 +278,7 @@ fn on_dense_mesh(
         tetrahedra: 0,
         metal: false,
         gap: None,
+        plasma2: None,
         br1: geometry.br1,
         valence: None,
     };
@@ -374,9 +377,43 @@ fn on_dense_mesh(
             emax: top - lowest + 2.0 * STEP,
             unit,
             columns: 6,
+            intraband: None,
         };
         let joint = dielectric::joint(&joint_input, &products, occupation, &tetrahedra, geometry.volume)
             .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+        // a metal: the plasma frequency of this spin from every band with itself at the Fermi energy
+        let (mut plasma, mut at_fermi) = (Value::Null, Value::Null);
+        if insulating.is_none() {
+            let diagonal = Products {
+                heads: products.heads.clone(),
+                points: products
+                    .points
+                    .iter()
+                    .map(|(first, last, rows)| {
+                        let size = last + 1 - first;
+                        let own = (1..=size.min(occupied.saturating_sub(first - 1)))
+                            .map_while(|a| rows.get(((2 * size - a) * (a - 1)) / 2 + a - 1).cloned())
+                            .collect();
+                        (*first, *last, own)
+                    })
+                    .collect(),
+            };
+            let near_fermi = JointInput {
+                last: occupied,
+                ..joint_input.clone()
+            };
+            let found = dielectric::intraband(&near_fermi, &diagonal, occupation, &tetrahedra, geometry.volume)
+                .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+            // in eV², whatever the unit of the mesh
+            let to_ev = (Unit::Ev.from_rydberg() / unit.from_rydberg()).powi(2);
+            let squared: Vec<f64> = found.plasma2.iter().map(|p| p * to_ev).collect();
+            let total = dense.plasma2.get_or_insert([0.0; 3]);
+            for (sum, part) in total.iter_mut().zip(&squared) {
+                *sum += part;
+            }
+            plasma = json!(squared);
+            at_fermi = json!(found.bands.iter().map(|b| b.0).collect::<Vec<_>>());
+        }
         drop(products);
         let counted: f64 = (0..3)
             .map(|c| dielectric::electrons_of_sum_rule(&joint, c))
@@ -391,7 +428,8 @@ fn on_dense_mesh(
             .spins
             .push(json!({ "spin": if spin.is_empty() { Value::Null } else { json!(spin) },
             "full_bands": insulating.map(|i| i.0), "bands_with_electrons": occupied, "bands": most,
-            "gap_ry": insulating.map(|i| i.1), "fermi_ry": occupation.fermi, "sum_rule_electrons": counted }));
+            "gap_ry": insulating.map(|i| i.1), "fermi_ry": occupation.fermi, "sum_rule_electrons": counted,
+            "plasma_frequency_squared_ev2": plasma, "bands_at_fermi": at_fermi }));
         dense.joints.push(joint);
     }
     dense.valence = {
@@ -483,13 +521,15 @@ struct Shown {
     broadening: f64,
     /// Shift of the imaginary part to higher energies, eV (scissors operator).
     shift: f64,
+    /// Damping of the Drude term of a metal, eV; without it the term is not added.
+    drude: Option<f64>,
     orbital: bool,
 }
 
 fn shown(options: &[&str]) -> Result<Shown> {
     let mut words = options.iter();
     let (mut kpoints, mut above, mut orbital) = (None, None, false);
-    let (mut broadening, mut shift) = (0.1, 0.0);
+    let (mut broadening, mut shift, mut drude) = (0.1, 0.0, None);
     let number = |word: &str, text: Option<&&str>, low: f64, high: f64, what: &str| -> Result<f64> {
         text.and_then(|t| t.parse::<f64>().ok())
             .filter(|v| (low..=high).contains(v))
@@ -513,6 +553,15 @@ fn shown(options: &[&str]) -> Result<Shown> {
             }
             "-gamma" => broadening = number(word, words.next(), 0.0, 5.0, "the broadening in eV")?,
             "-shift" => shift = number(word, words.next(), 0.0, 20.0, "the shift in eV")?,
+            "-drude" => {
+                drude = Some(number(
+                    word,
+                    words.next(),
+                    0.001,
+                    5.0,
+                    "the damping of the Drude term in eV",
+                )?)
+            }
             "-orb" => orbital = true,
             other => return Err(Error::Invalid(format!("optics does not know the option '{other}'"))),
         }
@@ -526,6 +575,7 @@ fn shown(options: &[&str]) -> Result<Shown> {
         mesh: Asked::new(kpoints, above)?,
         broadening,
         shift,
+        drude,
         orbital,
     })
 }
@@ -548,11 +598,32 @@ pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
             "-shift moves the transitions across a gap (scissors operator): this calculation has none".into(),
         ));
     }
+    if !dense.metal && asked.drude.is_some() {
+        return Err(Error::Invalid(
+            "-drude adds the term of the electrons at the Fermi energy: on this mesh no band is filled in part \
+             (an insulator)"
+                .into(),
+        ));
+    }
     let total = summed(&dense.joints);
+    // the plasma frequencies of the three axes; off the diagonal no Drude term is added
+    let plasma: Option<[f64; 3]> = dense.plasma2.map(|squared| squared.map(|p| p.max(0.0).sqrt()));
+    let intraband = match (asked.drude, plasma) {
+        (Some(damping), Some(plasma)) => Some(dielectric::Drude {
+            plasma: (0..total.heads.len())
+                .map(|column| plasma.get(column).copied().unwrap_or(0.0))
+                .collect(),
+            damping: vec![damping; total.heads.len()],
+            as_original: false,
+        }),
+        _ => None,
+    };
+    let with_drude = intraband.is_some();
     let spectra = dielectric::kram(
         dielectric::KramInput {
             broadening: asked.broadening,
             shift: asked.shift,
+            intraband,
         },
         &total,
     )
@@ -584,6 +655,7 @@ pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
             .iter()
             .zip(&total.columns[b])
             .all(|(x, y)| (x - y).abs() <= 1e-6 * largest)
+            && plasma.is_none_or(|p| (p[a] - p[b]).abs() <= 1e-6 * p[a].abs().max(p[b].abs()))
     };
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for column in 0..3 {
@@ -612,6 +684,11 @@ pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
             "epsilon_im": series(&|i| spectra.epsilon[column][i].im),
             "conductivity": series(&|i| spectra.conductivity(column, i)),
             // without broadening and shift, for an insulator: the real part at zero frequency
+            // for a metal, along a principal axis: what the electrons at the Fermi energy give
+            "plasma_frequency_ev": match plasma {
+                Some(plasma) if diagonal => json!(plasma[column]),
+                _ => Value::Null,
+            },
             "static": if unshifted {
                 json!(dielectric::static_part(&total, column)? + if diagonal { 1.0 } else { 0.0 })
             } else {
@@ -642,11 +719,16 @@ pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
         "above_fermi_ry": asked.mesh.above, "complete_up_to_ev": complete,
         "transitions_up_to_ev": total.energies.last().copied().unwrap_or(0.0),
         "broadening_ev": spectra.broadening, "broadening_asked_ev": asked.broadening, "shift_ev": asked.shift,
-        "metal": dense.metal, "intraband": false,
+        "metal": dense.metal, "intraband": with_drude, "drude_damping_ev": asked.drude,
         "gap_ev": dense.gap.map(|g| g * ev),
         "spins": dense.spins,
         "sum_rule_electrons": electrons, "valence_electrons": dense.valence,
-        "approximation": APPROXIMATION,
+        "approximation": if with_drude {
+            format!("{APPROXIMATION}; the electrons at the Fermi energy as a Drude term with the calculated plasma \
+                     frequency and the damping that was given")
+        } else {
+            APPROXIMATION.to_string()
+        },
     });
     programs::replace(&format!("{case}.optics.json"), format!("{all}\n").as_bytes())?;
     println!(
@@ -661,7 +743,19 @@ pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
         asked.mesh.kpoints,
         dense.irreducible,
         spectra.broadening,
-        if dense.metal { "; a metal: transitions between the bands only, no Drude term" } else { "" }
+        match (plasma, asked.drude) {
+            (Some(p), Some(damping)) => format!(
+                "; a metal, plasma frequency {:.3} {:.3} {:.3} eV along x, y, z: Drude term added with the damping \
+                 {damping} eV",
+                p[0], p[1], p[2]
+            ),
+            (Some(p), None) => format!(
+                "; a metal, plasma frequency {:.3} {:.3} {:.3} eV along x, y, z: transitions between the bands \
+                 only, the Drude term is added with -drude G (its damping in eV)",
+                p[0], p[1], p[2]
+            ),
+            _ => String::new(),
+        }
     );
     Ok(true)
 }

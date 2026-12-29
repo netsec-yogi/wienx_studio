@@ -324,15 +324,24 @@ const USAGE: &str = "usage:
                                     momentum below it the terms are complete here; optic of WIEN2k 24.1 leaves
                                     some out (-as-wien2k leaves them out too, for comparisons). Not with spin-orbit
                                     coupling, no XMCD
-  wienx joint CASE [-up|-dn]
+  wienx joint CASE [-up|-dn] [-as-wien2k]
                                     imaginary part of the dielectric function by the tetrahedron method (joint,
                                     switch 4): from CASE.injoint, CASE.symmat, CASE.weight (lapw2 -fermi),
-                                    CASE.kgen; writes CASE.joint. The other switches are not available
-  wienx kram CASE [-up|-dn]
+                                    CASE.kgen; writes CASE.joint. With switch 6 or 7 of CASE.injoint the
+                                    plasma frequency of a metal from CASE.mat_diag (7: band by band), printed
+                                    and written to CASE.outputjoint, and the Drude term for the damping of
+                                    CASE.injoint in CASE.joint and CASE.sigma_intra; for one spin the squares
+                                    of the two add up. -as-wien2k: the conductivity of CASE.sigma_intra as
+                                    WIEN2k 24.1 writes it (in eV too large by 185). The other switches are
+                                    not available
+  wienx kram CASE [-up|-dn] [-as-wien2k]
                                     Kramers-Kronig transform (kram): from CASE.inkram (broadening, shift) and
                                     CASE.joint; writes CASE.epsilon, .sigmak, .absorp, .eloss, .refraction,
-                                    .reflectivity, .sumrules, and prints the static limit. Without the Drude
-                                    term of a metal
+                                    .reflectivity, .sumrules, and prints the static limit. With the third
+                                    line of CASE.inkram 1 the Drude term of a metal is added: a plasma
+                                    frequency and a damping for every column on lines 4 and 5. -as-wien2k:
+                                    the absorption coefficient without the Drude term, as WIEN2k 24.1 writes
+                                    it with broadening
   wienx epsilon CASE [-k N] [-de E] [-orb]
                                     the dielectric tensor of the electrons at zero frequency for a converged
                                     insulator: lapw1 on N k-points of the whole zone (default 5000) with the
@@ -342,7 +351,7 @@ const USAGE: &str = "usage:
                                     CASE.epsilon0.json. Independent particles in the bands of the functional:
                                     no local fields, no excitons. The files of the k-mesh of the cycle are
                                     put back afterwards. Not for a metal, not with spin-orbit coupling
-  wienx optics CASE -numk N [-de E] [-gamma G] [-shift S] [-orb]
+  wienx optics CASE -numk N [-de E] [-gamma G] [-shift S] [-drude D] [-orb]
                                     the optical spectra of a converged calculation: as wienx epsilon on N
                                     k-points of the whole zone (nothing is assumed for N), then joint and
                                     kram with the Lorentzian broadening G in eV (default 0.1) and the shift
@@ -350,9 +359,12 @@ const USAGE: &str = "usage:
                                     metal). Writes CASE.joint, the seven files of kram and CASE.optics.json:
                                     dielectric function, conductivity, absorption, loss function, refraction
                                     and reflectivity, complete up to E Ry (default 4). Spin up and down are
-                                    summed. For a metal the transitions between the bands only: no Drude
-                                    term. The files of the k-mesh of the cycle are put back afterwards. Not
-                                    with spin-orbit coupling
+                                    summed. For a metal the plasma frequency along x, y, z is calculated
+                                    (joint, switch 6; the squares of the spins added) and reported; the
+                                    curves hold the transitions between the bands only unless -drude D gives
+                                    the damping of the Drude term in eV (0.001 to 5), which is not calculated.
+                                    The files of the k-mesh of the cycle are put back afterwards. Not with
+                                    spin-orbit coupling
   wienx phonopy                     whether Phonopy is found on this machine and which: one line of JSON
                                     (the Python named by WIENX_PHONOPY_PYTHON, that of the command
                                     phonopy, python3, ~/.local/phonopy-venv/bin/python, in this order)

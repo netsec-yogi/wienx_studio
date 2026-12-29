@@ -168,23 +168,28 @@ export interface OpticsChoice {
   above: string;
   broadening: string;
   shift: string;
+  drude: string;
 }
 
-export const NO_OPTICS: OpticsChoice = { wanted: "no", kpoints: "", above: "", broadening: "", shift: "" };
+export const NO_OPTICS: OpticsChoice = { wanted: "no", kpoints: "", above: "", broadening: "", shift: "", drude: "" };
 
 /** What is wrong with the choices for the optical spectra, field by field, as the backend checks them. */
-export function opticsErrors(choice: OpticsChoice): { kpoints: string | null; above: string | null; broadening: string | null; shift: string | null } {
-  if (choice.wanted !== "yes") return { kpoints: null, above: null, broadening: null, shift: null };
+export function opticsErrors(choice: OpticsChoice): { kpoints: string | null; above: string | null; broadening: string | null; shift: string | null; drude: string | null } {
+  if (choice.wanted !== "yes") return { kpoints: null, above: null, broadening: null, shift: null, drude: null };
   return {
     kpoints: choice.kpoints.trim() === "" ? "The number of k-points is needed." : integerError(choice.kpoints, "The number of k-points", 10, 1000000),
     above: rangeError(choice.above, "The upper limit of the states", 0.5, 50),
     broadening: rangeError(choice.broadening, "The broadening", 0, 5),
     shift: rangeError(choice.shift, "The shift", 0, 20),
+    drude:
+      choice.drude.trim() !== "" && choice.shift.trim() !== "" && Number(choice.shift) > 0
+        ? "A shift is for a crystal with a gap, a Drude term for a metal: give one of the two."
+        : rangeError(choice.drude, "The damping of the Drude term", 0.001, 5),
   };
 }
 
 /** The settings the choices stand for; what is left empty is not sent, and the engine takes its default. */
-export function opticsSettings(choice: OpticsChoice): Pick<CalculationSettings, "optical_spectra" | "optics_kpoints" | "optics_above_fermi_ry" | "optics_broadening_ev" | "optics_shift_ev"> {
+export function opticsSettings(choice: OpticsChoice): Pick<CalculationSettings, "optical_spectra" | "optics_kpoints" | "optics_above_fermi_ry" | "optics_broadening_ev" | "optics_shift_ev" | "optics_drude_ev"> {
   if (choice.wanted !== "yes") return {};
   return {
     optical_spectra: true,
@@ -192,6 +197,7 @@ export function opticsSettings(choice: OpticsChoice): Pick<CalculationSettings, 
     ...(choice.above.trim() === "" ? {} : { optics_above_fermi_ry: Number(choice.above) }),
     ...(choice.broadening.trim() === "" ? {} : { optics_broadening_ev: Number(choice.broadening) }),
     ...(choice.shift.trim() === "" ? {} : { optics_shift_ev: Number(choice.shift) }),
+    ...(choice.drude.trim() === "" ? {} : { optics_drude_ev: Number(choice.drude) }),
   };
 }
 

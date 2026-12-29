@@ -345,6 +345,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     opticsAbove: opticsErrors(optics).above,
     opticsBroadening: opticsErrors(optics).broadening,
     opticsShift: opticsErrors(optics).shift,
+    opticsDrude: opticsErrors(optics).drude,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),
     divisions: divisionsError(divisions, kpoints),
     rkmax: decimalError(rkmax, "RKmax") ?? rkmaxRange,

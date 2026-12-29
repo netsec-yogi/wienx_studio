@@ -66,6 +66,7 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
   const valueTicks = energyTicks(bottom, top);
   const energyAxis = energyTicks(low, high);
   const statics = spectra.components.filter((component) => component.diagonal && component.static !== null);
+  const plasma = spectra.components.filter((component) => component.diagonal && (component.plasma_frequency_ev ?? null) !== null);
   return (
     <div className="stack">
       <div className="grid grid--3">
@@ -123,7 +124,8 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
             {quantity.label}, {unitOf(curve, spectra)}, against the photon energy in eV. Transitions between the bands on {spectra.kpoints} k-points in the whole Brillouin zone (
             {spectra.irreducible_kpoints} inequivalent, tetrahedron method), states up to {spectra.above_fermi_ry} Ry above the Fermi energy: the spectra are complete up to{" "}
             {spectra.complete_up_to_ev.toFixed(1)} eV. Lorentzian broadening {spectra.broadening_ev} eV
-            {spectra.shift_ev > 0 ? `; transitions shifted up by ${spectra.shift_ev} eV` : ""}. Axes: {spectra.axes}. Approximation: {spectra.approximation}.
+            {spectra.shift_ev > 0 ? `; transitions shifted up by ${spectra.shift_ev} eV` : ""}
+            {spectra.intraband ? `; Drude term with the calculated plasma frequency and the damping ${spectra.drude_damping_ev ?? "?"} eV that was given` : ""}. Axes: {spectra.axes}. Approximation: {spectra.approximation}.
           </span>
           <span className="chart__legend">
             {curves.map((entry, index) => (
@@ -134,11 +136,22 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
           </span>
         </figcaption>
       </figure>
-      {spectra.metal && (
+      {spectra.metal && !spectra.intraband && (
         <div className="notice notice--warning" role="note">
           <div>
-            This is a metal, and the spectra hold the transitions between the bands only: the contribution of the electrons at the Fermi energy (Drude term, plasma frequency) is not
-            computed. At low energies the real metal therefore differs from these curves: its reflectivity goes to 1 and its dielectric function diverges.
+            This is a metal, and the curves hold the transitions between the bands only: the Drude term of the electrons at the Fermi energy is not in them. At low energies the real
+            metal therefore differs from these curves: its reflectivity goes to 1 and its dielectric function diverges.{" "}
+            {plasma.length > 0
+              ? "The plasma frequency below is calculated; the Drude term also needs a damping, which is not calculated. Ask for the spectra again with a damping of the Drude term to have it added."
+              : "These spectra were made by a version that did not calculate the plasma frequency: ask for them again."}
+          </div>
+        </div>
+      )}
+      {spectra.intraband && (
+        <div className="notice notice--info" role="note">
+          <div>
+            The curves include the Drude term of the electrons at the Fermi energy: the plasma frequency is calculated from the bands, the damping of {spectra.drude_damping_ev ?? "?"} eV
+            was given and is not a result. Below the first transitions between the bands the curves are set by that number.
           </div>
         </div>
       )}
@@ -149,6 +162,12 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
             <dd className="num">{spectra.gap_ev.toFixed(3)} eV</dd>
           </div>
         )}
+        {plasma.map((component) => (
+          <div key={`plasma ${component.label}`}>
+            <dt>Plasma frequency of the electrons at the Fermi energy, {component.label}</dt>
+            <dd className="num">{(component.plasma_frequency_ev ?? 0).toFixed(2)} eV</dd>
+          </div>
+        ))}
         {statics.map((component) => (
           <div key={component.label}>
             <dt>Static dielectric constant of the electrons, {component.label}</dt>
@@ -163,7 +182,8 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
         </div>
       </dl>
       <p className="muted">
-        The result changes with the number of k-points, slowly for the static constant of a semiconductor: repeat it with more k-points before it is used. The files of kram
+        The result changes with the number of k-points, slowly for the static constant of a semiconductor and for the plasma frequency of a metal: repeat it with more k-points before
+        it is used. The files of kram
         (epsilon, sigmak, absorp, eloss, refraction, reflectivity, sumrules) are among the files of the calculation.
       </p>
     </div>

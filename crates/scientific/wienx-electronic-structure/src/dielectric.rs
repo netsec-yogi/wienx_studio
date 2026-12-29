@@ -82,13 +82,17 @@ pub struct JointInput {
     pub unit: Unit,
     /// How many columns of `case.symmat` are used.
     pub columns: usize,
+    /// With switch 6 or 7 (the electrons at the Fermi energy): the damping of the Drude term of every column,
+    /// in the unit of the output, and whether the bands are listed one by one (7).
+    pub intraband: Option<(Vec<f64>, bool)>,
 }
 
 impl JointInput {
     /// Reads `case.injoint`.
     ///
     /// # Errors
-    /// If a line cannot be read or the switch is not 4 (the imaginary part of the dielectric function).
+    /// If a line cannot be read or the switch is not 4 (the imaginary part of the dielectric function), 6 or 7
+    /// (the plasma frequency and the Drude term).
     pub fn read(text: &str) -> Result<Self> {
         let bad = |what: &str| Error::Invalid(format!("case.injoint: {what}"));
         let mut lines = text.lines();
@@ -132,10 +136,10 @@ impl JointInput {
             .first()
             .copied()
             .ok_or_else(|| bad("the switch cannot be read"))? as i64;
-        if switch != 4 {
+        if !matches!(switch, 4 | 6 | 7) {
             return Err(bad(&format!(
                 "switch {switch} is not available: only 4, the imaginary part of the dielectric function summed \
-                 over the bands"
+                 over the bands, and 6 or 7, the plasma frequency and the Drude term"
             )));
         }
         let columns = numbers(line("the number of columns")?)
@@ -145,6 +149,18 @@ impl JointInput {
         if !(1..=9).contains(&columns) {
             return Err(bad("the number of columns is 1 to 9"));
         }
+        let intraband = if switch == 4 {
+            None
+        } else {
+            let damping = numbers(line("the damping of the Drude term")?);
+            if damping.len() < columns {
+                return Err(bad(&format!(
+                    "the line after the number of columns holds the damping of the Drude term for each of the \
+                     {columns} columns"
+                )));
+            }
+            Some((damping[..columns].to_vec(), switch == 7))
+        };
         Ok(Self {
             first,
             last,
@@ -154,6 +170,7 @@ impl JointInput {
             emax,
             unit,
             columns,
+            intraband,
         })
     }
 
@@ -259,7 +276,20 @@ impl Products {
     /// # Errors
     /// If the file does not have the form `optic` writes, or was made with spin-orbit coupling.
     pub fn read(text: &str) -> Result<Self> {
-        let bad = |what: &str| Error::Invalid(format!("case.symmat: {what}"));
+        Self::read_as(text, false)
+    }
+
+    /// Reads `case.mat_diag`: the same for every band with itself, one row per band.
+    ///
+    /// # Errors
+    /// If the file does not have the form `optic` writes, or was made with spin-orbit coupling.
+    pub fn read_diagonal(text: &str) -> Result<Self> {
+        Self::read_as(text, true)
+    }
+
+    fn read_as(text: &str, diagonal: bool) -> Result<Self> {
+        let name = if diagonal { "case.mat_diag" } else { "case.symmat" };
+        let bad = |what: &str| Error::Invalid(format!("{name}: {what}"));
         let mut lines = text.lines();
         let first = lines.next().ok_or_else(|| bad("the file is empty"))?;
         if first.starts_with("SO") {
@@ -312,12 +342,13 @@ impl Products {
         }
         for (k, (nemin, nemax, rows)) in points.iter().enumerate() {
             let size = nemax + 1 - nemin;
-            if rows.len() != size * (size + 1) / 2 {
+            let expected = if diagonal { size } else { size * (size + 1) / 2 };
+            if rows.len() != expected {
                 return Err(bad(&format!(
-                    "k-point {} has {} pairs of bands, {} are expected",
+                    "k-point {} has {} {}, {expected} are expected",
                     k + 1,
                     rows.len(),
-                    size * (size + 1) / 2
+                    if diagonal { "bands" } else { "pairs of bands" }
                 )));
             }
         }
@@ -751,6 +782,307 @@ pub fn joint(
     })
 }
 
+/// `eps2` of `drude.f`: the imaginary part of the Drude term for a squared plasma frequency, a damping and an
+/// energy, all in one unit. Where the original has no value it puts 999.999.
+fn drude_imaginary(plasma2: f64, damping: f64, w: f64) -> f64 {
+    let h = w * (w * w + damping * damping);
+    if h > f64::from(1.0e-9_f32) {
+        damping * plasma2 / h
+    } else {
+        f64::from(999.999_f32)
+    }
+}
+
+/// `eps1` of `drude.f`: the real part of the Drude dielectric function, `1 - ω_p² / (ω² + γ²)`.
+fn drude_real(plasma2: f64, damping: f64, w: f64) -> f64 {
+    1.0 - plasma2 / (w * w + damping * damping)
+}
+
+/// What `joint` makes with switch 6 or 7: the plasma frequency from the electrons at the Fermi energy.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Intraband {
+    /// The diagonal components that were asked for: `xx`, `yy`, `zz`.
+    pub components: Vec<String>,
+    /// Unit of the energies.
+    pub unit: Unit,
+    /// Volume of the cell, bohr³.
+    pub volume: f64,
+    /// Energies of the small mesh around the Fermi energy, relative to it.
+    pub energies: Vec<f64>,
+    /// Per component the weighted density of states on that mesh (`charge_xx` of the original's output).
+    pub charges: Vec<Vec<f64>>,
+    /// Per band that reaches the Fermi energy: its number and its share at the Fermi energy per component.
+    pub bands: Vec<(usize, Vec<f64>)>,
+    /// Per component the squared plasma frequency, in the unit squared. Those of two spins add up.
+    pub plasma2: Vec<f64>,
+    /// Sum of the weights of the lowest band over the k-points.
+    pub weight_sum: f64,
+}
+
+/// How many steps of the mesh `joint` looks to either side of the Fermi energy (`npl`).
+const AROUND_FERMI: usize = 10;
+
+/// `joint` with switch 6 or 7: `ω_p,aa² = (16π/Ω) · 2 Σw · Σ_n ∫ |p_a,nn|² δ(ε_n − ε_F)` by the tetrahedron
+/// method, with the products of `case.mat_diag`. Only the diagonal components among the columns are used.
+///
+/// # Errors
+/// If the files do not belong together or no diagonal component is among the columns.
+pub fn intraband(
+    input: &JointInput,
+    diagonal: &Products,
+    occupation: &Occupation,
+    tetrahedra: &Tetrahedra,
+    volume: f64,
+) -> Result<Intraband> {
+    let points = occupation.states.len();
+    if diagonal.points.len() != points {
+        return Err(Error::Invalid(format!(
+            "case.mat_diag has {} k-points, case.weight has {points}: run optic and lapw2 -fermi for the same \
+             k-points",
+            diagonal.points.len()
+        )));
+    }
+    let columns = input.columns.min(diagonal.heads.len());
+    let mut used = Vec::new();
+    for (column, head) in diagonal.heads[..columns].iter().enumerate() {
+        let name = match head.get(4..8).unwrap_or("") {
+            "x><x" => "xx",
+            "y><y" => "yy",
+            "z><z" => "zz",
+            _ => continue,
+        };
+        used.push((column, name.to_string()));
+    }
+    if used.is_empty() {
+        return Err(Error::Invalid(
+            "case.mat_diag: the plasma frequency needs a diagonal component (Re <x><x>, <y><y> or <z><z>) among \
+             the columns"
+                .into(),
+        ));
+    }
+    let most = occupation.states.iter().map(Vec::len).max().unwrap_or(0);
+    let last = input.last.min(most);
+    if input.first > last {
+        return Err(Error::Invalid(format!(
+            "case.injoint asks for the bands from {}, the k-points have at most {most}",
+            input.first
+        )));
+    }
+    let mut weight_sum = 0.0;
+    for states in &occupation.states {
+        if let Some(&(_, lowest)) = states.first() {
+            if lowest > 1.0e-15 {
+                weight_sum += lowest;
+            }
+        }
+    }
+    // the mesh of the original: ten steps to either side of the Fermi energy, counted as it counts them
+    let emin = occupation.fermi - AROUND_FERMI as f64 * input.step;
+    let emax = occupation.fermi + AROUND_FERMI as f64 * input.step;
+    let mesh = Mesh {
+        emin,
+        emax,
+        step: input.step,
+        points: 1 + ((emax - emin) / input.step) as usize,
+    };
+    if mesh.points <= AROUND_FERMI {
+        return Err(Error::Invalid(
+            "case.injoint: the step of the energy mesh is too small".into(),
+        ));
+    }
+    let bands = last + 1 - input.first;
+    let mut density = vec![vec![vec![0.0; mesh.points]; columns]; bands];
+    for &(multiplicity, corners) in &tetrahedra.list {
+        let v = f64::from(multiplicity) * tetrahedra.volume;
+        'bands: for band in input.first..=last {
+            let mut d = [0.0; 4];
+            let mut f = vec![[0.0; 4]; columns];
+            for (corner, &k) in corners.iter().enumerate() {
+                let Some(&(energy, _)) = occupation.states[k].get(band - 1) else {
+                    continue 'bands;
+                };
+                // as in the original: an energy of exactly zero stands for a band that the k-point lacks
+                if energy == 0.0 {
+                    continue 'bands;
+                }
+                let (nemin, nemax, rows) = &diagonal.points[k];
+                if band < *nemin || band > *nemax {
+                    continue 'bands;
+                }
+                let Some(row) = rows.get(band - nemin) else {
+                    continue 'bands;
+                };
+                for (column, values) in f.iter_mut().enumerate() {
+                    let element = row[column];
+                    values[corner] = if element.abs() < 1.0e-20 { 0.0 } else { element };
+                }
+                d[corner] = energy;
+            }
+            noculc(mesh, d, &f, v, &mut density[band - input.first]);
+        }
+    }
+    let ec = input.unit.from_rydberg();
+    let share = weight_sum * 2.0;
+    let factor = 16.0 * PI / volume * ec * ec;
+    let total = |column: usize, j: usize| -> f64 { density.iter().map(|band| band[column][j]).sum() };
+    Ok(Intraband {
+        components: used.iter().map(|u| u.1.clone()).collect(),
+        unit: input.unit,
+        volume,
+        energies: (0..mesh.points)
+            .map(|j| (emin + j as f64 * input.step) * ec - occupation.fermi * ec)
+            .collect(),
+        charges: used
+            .iter()
+            .map(|u| (0..mesh.points).map(|j| share * total(u.0, j)).collect())
+            .collect(),
+        bands: density
+            .iter()
+            .enumerate()
+            .filter(|(_, band)| band[0][AROUND_FERMI] > 1.0e-10)
+            .map(|(n, band)| {
+                (
+                    input.first + n,
+                    used.iter().map(|u| share * band[u.0][AROUND_FERMI]).collect(),
+                )
+            })
+            .collect(),
+        plasma2: used
+            .iter()
+            .map(|u| factor * (share * total(u.0, AROUND_FERMI)))
+            .collect(),
+        weight_sum,
+    })
+}
+
+impl Intraband {
+    /// The plasma frequencies, in the unit of the output; zero where the square is not positive.
+    pub fn plasma(&self) -> Vec<f64> {
+        self.plasma2.iter().map(|p| p.max(0.0).sqrt()).collect()
+    }
+
+    /// What the original prints into `case.outputjoint`: the damping, the weighted density of states around the
+    /// Fermi energy, the bands one by one if asked for, and the plasma frequencies.
+    pub fn output(&self, damping: &[f64], by_band: bool, one_spin: bool) -> String {
+        let unit = self.unit.label();
+        let line = |values: &[f64]| -> String { values.iter().map(|v| format!("{v:12.4}")).collect() };
+        let mut out = String::from("\n   Lifetime broadening: \n\n      ");
+        for c in &self.components {
+            let _ = write!(out, "gamma_{c}    ");
+        }
+        out.truncate(out.trim_end().len());
+        let _ = write!(out, "  {unit}\n\n {}\n\n   Energy{unit}     ", line(damping));
+        for c in &self.components {
+            let _ = write!(out, "charge_{c}          ");
+        }
+        out.truncate(out.trim_end().len());
+        out.push_str("\n\n");
+        for (j, e) in self.energies.iter().enumerate() {
+            let _ = write!(out, "{e:13.5}");
+            for column in &self.charges {
+                let _ = write!(out, " {}", exponential(column[j], 18, 8, 'E'));
+            }
+            out.push('\n');
+        }
+        if by_band {
+            out.push_str("\n\n   BAND ANALYSIS (contributions at Fermi energy): \n\n");
+            for (band, values) in &self.bands {
+                let _ = write!(out, "   BAND:{band:5}");
+                for v in values {
+                    let _ = write!(out, " {}", exponential(*v, 18, 8, 'E'));
+                }
+                out.push('\n');
+            }
+        }
+        out.push_str("\n\n   Plasma frequencies: \n");
+        if one_spin {
+            out.push_str(
+                "\n   !!! WARNING: spinpolarized case without SO:\nw_pl = sqrt( w_pl(up-spin)**2 + w_pl(dn-spin)**2 )!!!\n",
+            );
+        }
+        out.push_str("\n     ");
+        for c in &self.components {
+            let _ = write!(out, "  w_p_{c}    ");
+        }
+        out.truncate(out.trim_end().len());
+        let _ = writeln!(out, "  {unit}\n\n {}", line(&self.plasma()));
+        out
+    }
+
+    /// The energies of the Drude curves: the mesh of `case.injoint` from its second point.
+    fn drude_mesh(&self, input: &JointInput) -> Vec<f64> {
+        let ec = self.unit.from_rydberg();
+        (1..input.points())
+            .map(|j| (input.emin + j as f64 * input.step) * ec)
+            .collect()
+    }
+
+    /// The text of `case.joint` with switch 6 or 7: imaginary and real part of the Drude dielectric function
+    /// of every component, for the damping given.
+    pub fn joint_file(&self, input: &JointInput, damping: &[f64]) -> String {
+        let mut names: Vec<String> = self.components.iter().map(|c| format!("Im(eps){c}")).collect();
+        names.extend(self.components.iter().map(|c| format!("Re(eps){c}")));
+        let mut out = format!("#  Energy{}   ", self.unit.label());
+        for (i, name) in names.iter().enumerate() {
+            // the format of the original holds three heads and starts a new line for the fourth
+            if i > 0 && i % 3 == 0 {
+                out.truncate(out.trim_end().len());
+                out.push('\n');
+            }
+            let _ = write!(out, "{name}      ");
+        }
+        out.truncate(out.trim_end().len());
+        out.push_str("\n#\n");
+        for w in self.drude_mesh(input) {
+            let _ = write!(out, "{w:13.6}");
+            for (p, g) in self.plasma2.iter().zip(damping) {
+                let _ = write!(out, " {}", exponential(drude_imaginary(*p, *g, w), 14, 6, 'E'));
+            }
+            for (p, g) in self.plasma2.iter().zip(damping) {
+                let _ = write!(out, " {}", exponential(drude_real(*p, *g, w), 14, 6, 'E'));
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The text of `case.sigma_intra`: the optical conductivity of the Drude term in 1/(Ω cm) and its loss
+    /// function. With `as_original` in eV the conductivity carries the factor of the original, which is too
+    /// large by the square of the Rydberg in eV.
+    pub fn sigma_file(&self, input: &JointInput, damping: &[f64], as_original: bool) -> String {
+        let mut out = String::from("      Energy      ");
+        for c in &self.components {
+            let _ = write!(out, "sigma_{c}       ");
+        }
+        for c in &self.components {
+            let _ = write!(out, "eloss_{c}       ");
+        }
+        out.truncate(out.trim_end().len());
+        let _ = writeln!(out, "\n     {}     [(Ohm cm)-1]", self.unit.label());
+        // sigma = ε0 ω_p² γ / (ħ (ω² + γ²)): 134.59 per eV
+        let ec = self.unit.from_rydberg();
+        let per_ev = 134.59;
+        let factor = if as_original {
+            per_ev * rydberg_of_joint() * ec
+        } else {
+            per_ev * rydberg_of_joint() / ec
+        };
+        for w in self.drude_mesh(input) {
+            let _ = write!(out, "{w:13.6}");
+            for (p, g) in self.plasma2.iter().zip(damping) {
+                let sigma = factor * (g * p / (w * w + g * g));
+                let _ = write!(out, " {}", exponential(sigma, 14, 6, 'E'));
+            }
+            for (p, g) in self.plasma2.iter().zip(damping) {
+                let (re, im) = (drude_real(*p, *g, w), drude_imaginary(*p, *g, w));
+                let _ = write!(out, " {}", exponential(im / (im * im + re * re), 14, 6, 'E'));
+            }
+            out.push('\n');
+        }
+        out
+    }
+}
+
 impl Joint {
     /// The text of `case.joint`.
     pub fn file(&self) -> String {
@@ -838,19 +1170,33 @@ impl Joint {
 }
 
 /// What `case.inkram` says.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct KramInput {
     /// Lorentzian broadening in the unit of `case.joint`; zero for none.
     pub broadening: f64,
     /// Shift of the imaginary part to higher energies (scissors operator), same unit.
     pub shift: f64,
+    /// The Drude term of a metal, if it is added.
+    pub intraband: Option<Drude>,
+}
+
+/// The Drude term that `kram` adds: `ε(ω) = 1 − ω_p² / (ω² + iωγ)` without the one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drude {
+    /// Plasma frequency of every column, in the unit of `case.joint`.
+    pub plasma: Vec<f64>,
+    /// Damping of every column, same unit.
+    pub damping: Vec<f64>,
+    /// As `kram` of WIEN2k 24.1: with broadening its absorption coefficient is that of the transitions between
+    /// the bands alone, although every other curve has the Drude term. For comparisons.
+    pub as_original: bool,
 }
 
 impl KramInput {
     /// Reads `case.inkram`.
     ///
     /// # Errors
-    /// If a line cannot be read, or intraband contributions are asked for.
+    /// If a line cannot be read.
     pub fn read(text: &str) -> Result<Self> {
         let bad = |what: &str| Error::Invalid(format!("case.inkram: {what}"));
         let mut lines = text.lines();
@@ -863,15 +1209,42 @@ impl KramInput {
         };
         let broadening = number("the broadening")?;
         let shift = number("the energy shift")?;
-        if number("the switch of the intraband contributions")? as i64 == 1 {
-            return Err(bad(
-                "intraband contributions (the Drude term of a metal) are not available: set the third line to 0",
-            ));
-        }
+        let add = number("the switch of the intraband contributions")? as i64 == 1;
         if broadening < 0.0 {
             return Err(bad("the broadening is not negative"));
         }
-        Ok(Self { broadening, shift })
+        let intraband = if add {
+            let mut row = |what: &str| -> Result<Vec<f64>> {
+                let values: Vec<f64> = lines
+                    .next()
+                    .map(|l| {
+                        l.split_whitespace()
+                            .map_while(|w| w.replace(['d', 'D'], "e").parse::<f64>().ok())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if values.is_empty() || values.iter().any(|v| *v < 0.0) {
+                    return Err(bad(&format!(
+                        "{what} cannot be read: one number that is not negative per column"
+                    )));
+                }
+                Ok(values)
+            };
+            let plasma = row("the plasma frequencies (line 4)")?;
+            let damping = row("the damping of the Drude terms (line 5)")?;
+            Some(Drude {
+                plasma,
+                damping,
+                as_original: false,
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            broadening,
+            shift,
+            intraband,
+        })
     }
 }
 
@@ -950,6 +1323,11 @@ pub struct Spectra {
     pub sum_rules: Vec<Vec<[f64; 3]>>,
     /// Volume of the cell, bohr³.
     pub volume: f64,
+    /// The Drude term that is part of `epsilon` and of the sum rules, if one was added.
+    pub intraband: Option<Drude>,
+    /// Only with `Drude::as_original` and broadening: the dielectric function without the Drude term, which
+    /// the absorption coefficient of the original is made from.
+    between_bands: Option<Vec<Vec<Complex64>>>,
 }
 
 // constants of kram.f
@@ -964,8 +1342,17 @@ const EV_J: f64 = 1.602_177e-19;
 /// `kram`: the Kramers-Kronig transform of the columns of `case.joint`.
 ///
 /// # Errors
-/// If the mesh is too short, or its first energy is not zero.
+/// If the mesh is too short, or a Drude term does not have a plasma frequency and a damping for every column.
 pub fn kram(input: KramInput, joint: &Joint) -> Result<Spectra> {
+    if let Some(drude) = &input.intraband {
+        let columns = joint.heads.len();
+        if drude.plasma.len() < columns || drude.damping.len() < columns {
+            return Err(Error::Invalid(format!(
+                "case.inkram: the Drude term needs a plasma frequency and a damping for each of the {columns} \
+                 columns of case.joint (zero for a column without one)"
+            )));
+        }
+    }
     let negrid = joint.energies.len();
     if negrid < 6 {
         return Err(Error::Invalid("case.joint: fewer than six energies".into()));
@@ -1004,7 +1391,8 @@ pub fn kram(input: KramInput, joint: &Joint) -> Result<Spectra> {
     let chosen: Vec<usize> = (2..=negrid - 2).step_by(2).map(|i| i - 1).collect();
     let mut epsilon = Vec::new();
     let mut sum_rules = Vec::new();
-    for (head, column) in joint.heads.iter().zip(&ffx) {
+    let mut between_bands = Vec::new();
+    for (number, (head, column)) in joint.heads.iter().zip(&ffx).enumerate() {
         let name = head.get(7..9).unwrap_or("");
         let diagonal = if matches!(name, "xx" | "yy" | "zz") { 1.0 } else { 0.0 };
         let mut values = Vec::with_capacity(chosen.len());
@@ -1049,6 +1437,17 @@ pub fn kram(input: KramInput, joint: &Joint) -> Result<Spectra> {
                 });
             }
         }
+        if let Some(drude) = &input.intraband {
+            if drude.as_original && gamma >= 1.0e-15 {
+                between_bands.push(values.clone());
+            }
+            let (plasma2, damping) = (drude.plasma[number].powi(2), drude.damping[number]);
+            for (&i, e) in chosen.iter().zip(values.iter_mut()) {
+                let real = drude_real(plasma2, damping, xe[i]) - 1.0;
+                let imaginary = drude_imaginary(plasma2, damping, xe[i]);
+                *e = Complex64::new(e.re + real, e.im + imaginary);
+            }
+        }
         let mut sums = [0.0; 3];
         let mut running = Vec::with_capacity(values.len());
         for (&i, e) in chosen.iter().zip(&values) {
@@ -1074,6 +1473,8 @@ pub fn kram(input: KramInput, joint: &Joint) -> Result<Spectra> {
         epsilon,
         sum_rules,
         volume: joint.volume,
+        between_bands: (!between_bands.is_empty()).then_some(between_bands),
+        intraband: input.intraband,
     })
 }
 
@@ -1132,11 +1533,24 @@ pub fn electrons_of_sum_rule(joint: &Joint, column: usize) -> f64 {
 impl Spectra {
     fn head(&self) -> String {
         let unit = &self.unit.label()[1..];
-        format!(
-            "#{:80}\n# Lorentzian broadening with gamma= {:8.6} {unit}\n# Im(epsilon) shifted by {:8.4} {unit:>6}\n\
-             # No intraband contributions added\n#\n",
+        let mut out = format!(
+            "#{:80}\n# Lorentzian broadening with gamma= {:8.6} {unit}\n# Im(epsilon) shifted by {:8.4} {unit:>6}\n",
             "", self.broadening, self.shift
-        )
+        );
+        match &self.intraband {
+            None => out.push_str("# No intraband contributions added\n#\n"),
+            Some(drude) => {
+                let row = |values: &[f64]| -> String {
+                    values[..self.components.len()]
+                        .iter()
+                        .map(|v| format!("{v:8.3}"))
+                        .collect()
+                };
+                let _ = writeln!(out, "# Intraband contributions added: w_p={}", row(&drude.plasma));
+                let _ = writeln!(out, "#                              Gamma={}", row(&drude.damping));
+            }
+        }
+        out
     }
 
     fn rows(&self, values: impl Fn(usize, usize) -> Vec<f64>) -> String {
@@ -1213,7 +1627,10 @@ impl Spectra {
     pub fn absorption(&self, column: usize, i: usize) -> f64 {
         let hbar = PLANCK / 2.0 / KRAM_PI;
         let absf = 1.0e-6 * 2.0f64.sqrt() * EV_J / hbar / LIGHT * self.to_ev();
-        let e = self.epsilon[column][i];
+        let e = match &self.between_bands {
+            Some(without) => without[column][i],
+            None => self.epsilon[column][i],
+        };
         absf * self.energies[i] * (-e.re + e.norm()).sqrt()
     }
 
@@ -1275,6 +1692,8 @@ impl Spectra {
             for column in &self.sum_rules {
                 let _ = write!(out, "{:9.4}{:9.4}{:9.4}  ", column[i][0], column[i][1], column[i][2]);
             }
+            // the format of the original ends in blanks, which it does not write
+            out.truncate(out.trim_end().len());
             out.push('\n');
         }
         out
@@ -1335,12 +1754,33 @@ mod tests {
         assert_eq!(input.columns, 2);
         let without = JointInput::read(&INJOINT.replace("9999 9999 ", "9999 :    ")).unwrap();
         assert_eq!(without.lower_last, 9998);
-        assert!(JointInput::read(&INJOINT.replace("     4   ", "     6   ")).is_err());
+        assert!(JointInput::read(&INJOINT.replace("     4   ", "     5   ")).is_err());
+        assert_eq!(input.intraband, None);
+        // the plasma frequency: the damping of every column on the line after, and the bands one by one with 7
+        let drude = JointInput::read(&INJOINT.replace("     4   ", "     6   ")).unwrap();
+        assert_eq!(drude.intraband, Some((vec![0.1, 0.1], false)));
+        let by_band = JointInput::read(&INJOINT.replace("     4   ", "     7   ")).unwrap();
+        assert_eq!(by_band.intraband, Some((vec![0.1, 0.1], true)));
+        assert!(JointInput::read(
+            &INJOINT
+                .replace("     4   ", "     6   ")
+                .replace("0.1  0.1  0.3", "0.1          ")
+        )
+        .is_err());
         assert!(JointInput::read(&INJOINT.replace("eV  ", "cm-1")).is_err());
         assert_eq!(JointInput::read(&INJOINT.replace("eV ", "ryd")).unwrap().unit, Unit::Ry);
         let kram = KramInput::read("  0.1    Gamma\n  0.0    energy shift\n  0      add intraband\n").unwrap();
         assert_eq!((kram.broadening, kram.shift), (0.1, 0.0));
-        assert!(KramInput::read("0.1\n0.0\n1\n12.6\n0.2\n").is_err());
+        assert_eq!(kram.intraband, None);
+        let with = KramInput::read("0.1\n0.0\n1\n12.6 12.0\n0.2 0.1\n")
+            .unwrap()
+            .intraband
+            .unwrap();
+        assert_eq!(
+            (with.plasma, with.damping, with.as_original),
+            (vec![12.6, 12.0], vec![0.2, 0.1], false)
+        );
+        assert!(KramInput::read("0.1\n0.0\n1\n12.6\n").is_err());
     }
 
     /// A tetrahedron with constant matrix element integrates to its volume times the element: the density of
@@ -1421,6 +1861,57 @@ mod tests {
         }
     }
 
+    /// The Drude term of `kram` is the one of the formula, in the dielectric function and in what follows from it.
+    #[test]
+    fn the_drude_term_is_added_to_every_curve() {
+        let joint = lorentz_oscillator(4001, 0.005);
+        let input = |intraband: Option<Drude>| KramInput {
+            broadening: 0.05,
+            shift: 0.0,
+            intraband,
+        };
+        let drude = |as_original: bool| Drude {
+            plasma: vec![7.0],
+            damping: vec![0.1],
+            as_original,
+        };
+        let between = kram(input(None), &joint).unwrap();
+        let all = kram(input(Some(drude(false))), &joint).unwrap();
+        let as_original = kram(input(Some(drude(true))), &joint).unwrap();
+        for (i, w) in all.energies.iter().enumerate().step_by(31) {
+            // eps = 1 - wp² / (w² + i w g): real part 1 - wp²/(w² + g²), imaginary wp² g / (w (w² + g²))
+            let (re, im) = (-49.0 / (w * w + 0.01), 49.0 * 0.1 / (w * (w * w + 0.01)));
+            let (e, plain) = (all.epsilon[0][i], between.epsilon[0][i]);
+            assert!((e.re - plain.re - re).abs() < 1e-9 * re.abs().max(1.0), "{w}");
+            assert!((e.im - plain.im - im).abs() < 1e-9 * im.abs().max(1.0), "{w}");
+            // the conductivity of the term alone tends to 134.5 wp² / g 1/(Ohm cm) at low energy
+            assert_eq!(as_original.epsilon[0][i], e);
+            // the absorption coefficient of the original is that of the transitions between the bands
+            assert_eq!(as_original.absorption(0, i), between.absorption(0, i));
+            assert!(all.absorption(0, i) > between.absorption(0, i));
+            assert_eq!(as_original.reflectivity(0, i), all.reflectivity(0, i));
+        }
+        let low = all.conductivity(0, 0) - between.conductivity(0, 0);
+        let w = all.energies[0];
+        let exact = 134.5 * 49.0 * 0.1 / (w * w + 0.01);
+        assert!((low / exact - 1.0).abs() < 2e-3, "{low} {exact}");
+        // a metal reflects at low energy
+        assert!(all.reflectivity(0, 0) > 0.95 && between.reflectivity(0, 0) < 0.5);
+        assert!(all.epsilon_file().contains(
+            "# Intraband contributions added: w_p=   7.000\n#                              Gamma=   0.100\n"
+        ));
+        // one plasma frequency for every column
+        let short = Drude {
+            plasma: vec![],
+            damping: vec![],
+            as_original: false,
+        };
+        assert!(kram(input(Some(short)), &joint).is_err());
+        // where the original has no value it writes 999.999
+        assert_eq!(drude_imaginary(1.0, 0.0, 0.0), f64::from(999.999_f32));
+        assert_eq!(drude_real(4.0, 0.0, 2.0), 0.0);
+    }
+
     /// The transform of the imaginary part of a damped oscillator is its real part.
     #[test]
     fn the_real_part_of_an_oscillator_is_found() {
@@ -1429,6 +1920,7 @@ mod tests {
             KramInput {
                 broadening: 0.0,
                 shift: 0.0,
+                intraband: None,
             },
             &joint,
         )
@@ -1452,6 +1944,7 @@ mod tests {
             KramInput {
                 broadening: 0.01,
                 shift: 0.0,
+                intraband: None,
             },
             &joint,
         )
@@ -1501,6 +1994,7 @@ mod tests {
             KramInput {
                 broadening: 0.0,
                 shift: 0.0,
+                intraband: None,
             },
             &joint,
         )
@@ -1509,6 +2003,7 @@ mod tests {
             KramInput {
                 broadening: 0.0,
                 shift: 1.0,
+                intraband: None,
             },
             &joint,
         )

@@ -1145,17 +1145,35 @@ without symmetry, 7 in which the original fails.
     spins) through the API, and checks the refusal of a shift for the metal.
     A test of the phonon file raced with another over one scratch directory (seen once in the gate): each now has
     its own. Gates (2026-12-29): 490 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed.
+  - *Plasma frequency and Drude term* (2026-12-29; D-070). For a metal the optical spectra now come with the
+    plasma frequency of the electrons at the Fermi energy along x, y and z, calculated as `joint` of WIEN2k does
+    with switch 6 (the spins added), and shown below the plot. With a damping of the Drude term (a field of both
+    dialogs, `-drude D`; not calculated, no default) the Drude term is added to every curve, the page says that
+    the damping was given, and the metal reflects at low energy as it should (nickel 0.98 instead of 0.52 at
+    14 meV). On the command line `wienx joint` knows switch 6 and 7 of `case.injoint` and `wienx kram` the Drude
+    term of `case.inkram`. Evidence: `compare_optic.py`, 63 of 63 checks agree, aluminium added as a fifth case;
+    against the original on Ni and Al the plasma frequency to its four printed decimals (5.3216 and 4.6171 eV for
+    the spins of Ni, 11.6316 eV for Al on 500 k-points) and the seven files of `kram` digit for digit. Two more
+    defects of the original were found and are not repeated: D-42, the conductivity of `case.sigma_intra` in eV
+    is too large by 185; D-43, with broadening the absorption coefficient of `kram` lacks the Drude term. A golden
+    test on nickel; the end-to-end step asks iron for the Drude term and silicon in vain.
+    Gates (2026-12-29): 492 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed.
+  - *Limits of the plasma frequency.* It converges slowly and not monotonically with the k-points: aluminium
+    11.75, 12.22, 12.15, 12.36 eV with 1000, 3000, 10000, 30000 (published 12.3 to 12.6), nickel 5.69 and 7.05 eV
+    with 300 and 500. The application does not test this. The damping is the user's number; a single Drude term
+    per axis, the same damping for all axes and both spins in the application (per column on the command line).
+    Only cubic metals were run. No Drude term off the diagonal. Not with spin-orbit coupling.
   - *Limits of the spectra.* Independent particles in the bands of the functional: no local fields, no excitons,
     the gap of the bands (a shift can be given by hand; it is the user's number). They change with the number of
     k-points and are not converged on the meshes of the tests; the application does not test the convergence. For
-    a metal no Drude term and no plasma frequency, so the curves are not those of the real metal at low energies.
-    Not with spin-orbit coupling (refused), not for a phonon job. No comparison with a measurement was made. The
+    a metal the Drude term needs a damping from the user (see below); without one the curves are not those of the
+    real metal at low energies. Not with spin-orbit coupling (refused), not for a phonon job. No comparison with a measurement was made. The
     plot has no zoom other than the choice of the energy range, and no export other than the files of `kram`.
   - *Limits.* The calculated dielectric tensor of the electrons is that of independent particles and lies above
     the measured one (20 to 30 % in the two examples), so the splitting comes out too small with it; it converges
     slowly with the k-points and is not tested automatically; not for a metal, not with spin-orbit coupling, not
     compared for a spin-polarized insulator, with Hubbard U, or for monoclinic and rhombohedral cells (the
-    calculation stops if the axes do not fit). Optics: no Drude term or plasma frequency, no other switch of
+    calculation stops if the axes do not fit). Optics: no other switch of
     `joint`, no XMCD. Without a tensor, given or
     calculated, the splitting of longitudinal and transverse optical modes of a polar crystal is missing. Born charges: not
     with spin-orbit coupling; a magnetic insulator and a rhombohedral lattice were not compared (two spins only

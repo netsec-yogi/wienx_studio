@@ -268,6 +268,11 @@ CalculationSettings   all optional; unknown entries are refused
   optics_broadening_ev: number     Lorentzian broadening in eV, 0 to 5; default 0.1
   optics_shift_ev: number          shift of the transitions to higher energies in eV (scissors operator), 0 to
                                    20; default none. For a metal the engine refuses it
+  optics_drude_ev: number          damping of the Drude term of a metal in eV, 0.001 to 5; no default. With it
+                                   the electrons at the Fermi energy are added to the curves with the calculated
+                                   plasma frequency; without it the plasma frequency is only reported. Refused
+                                   together with a shift above zero (400); for a crystal with a gap the engine
+                                   refuses it
   band_path: string                only with band_structure: the corners of the path, "NAME x y z" separated
                                    by commas, "|" where the path jumps; coordinates as in case.klist, as
                                    fractions (1/3) or decimals. Default: the usual path of the lattice, which
@@ -586,6 +591,7 @@ PostProcessing {                   all optional, at least band_structure, densit
   optics_above_fermi_ry: number
   optics_broadening_ev: number
   optics_shift_ev: number
+  optics_drude_ev: number
 }                                  any other field is refused (400): nothing of the calculation itself changes
 ```
 
@@ -715,6 +721,8 @@ components: [{
   epsilon_re, epsilon_im: [number] the dielectric function at every energy
   conductivity: [number]           real part of the optical conductivity, units.conductivity
   static: number | null            real part at zero frequency without broadening; null for a metal or with a shift
+  plasma_frequency_ev: number | null   for a metal, diagonal components: calculated from the bands at the Fermi
+                                   energy, the spins added; null otherwise
   absorption, loss, refractive_index, extinction, reflectivity: [number]
                                    only for diagonal components; absorption in units.absorption, reflectivity at
                                    normal incidence, loss = -Im 1/epsilon
@@ -728,7 +736,8 @@ complete_up_to_ev: number          above_fermi_ry in eV: up to here every transi
 transitions_up_to_ev: number       the widest transition that entered the Kramers-Kronig relation and the sum rule
 broadening_ev, shift_ev: number
 metal: bool                        bands filled in part on this mesh
-intraband: false                   the contribution of the electrons at the Fermi energy is not computed
+intraband: bool                    whether the Drude term of the electrons at the Fermi energy is part of the curves
+drude_damping_ev: number | null    the damping that was given for it
 gap_ev: number | null              the gap of the bands on this mesh; null for a metal
 spins: [{ spin, bands, bands_with_electrons, full_bands, fermi_ry, gap_ry, sum_rule_electrons }]
 sum_rule_electrons, valence_electrons: number

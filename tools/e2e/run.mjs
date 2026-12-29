@@ -754,13 +754,39 @@ try {
     await page.reload();
     await page.getByRole("tab", { name: "Optical spectra" }).click();
     await page.getByRole("img", { name: /^Dielectric function, imaginary part, / }).waitFor();
-    await page.getByText(/Drude term, plasma frequency\) is not\s+computed/).waitFor();
+    await page.getByText(/the Drude term of the electrons at the Fermi energy is not in them/).waitFor();
+    // the plasma frequency is calculated: iron, both spins, a few eV on this small mesh
+    const [first] = spectra.components;
+    assert.ok(first.plasma_frequency_ev > 3 && first.plasma_frequency_ev < 12, `plasma frequency ${first.plasma_frequency_ev} eV`);
+    await page.getByText(/Plasma frequency of the electrons at the Fermi energy, xx = yy = zz/).waitFor();
+    // with a damping the Drude term is added, with the same plasma frequency, and the metal reflects
+    const drude = await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_above_fermi_ry: 2, optics_drude_ev: 0.1 });
+    assert.equal(drude.status, 200, JSON.stringify(drude.body));
+    await finished(iron.job.id, (iron.job.post_runs ?? 0) + 2);
+    const added = (await api("GET", `/jobs/${iron.job.id}/optics`)).body;
+    assert.deepEqual([added.metal, added.intraband, added.drude_damping_ev], [true, true, 0.1]);
+    assert.equal(added.components[0].plasma_frequency_ev, first.plasma_frequency_ev);
+    assert.ok(
+      added.components[0].reflectivity[0] > 0.95 && added.components[0].reflectivity[0] > first.reflectivity[0],
+      `the reflectivity at low energy is ${added.components[0].reflectivity[0]} with the Drude term, ${first.reflectivity[0]} without`,
+    );
+    assert.ok(added.components[0].epsilon_re[0] < -100, `real part at low energy ${added.components[0].epsilon_re[0]}`);
+    await page.reload();
+    await page.getByRole("tab", { name: "Optical spectra" }).click();
+    await page.getByText(/the damping of 0\.1 eV\s+was given and is not a result/).waitFor();
     // a shift of the transitions is refused for a metal: the job stays completed and says why
     const shifted = await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_above_fermi_ry: 2, optics_shift_ev: 1 });
     assert.equal(shifted.status, 200, JSON.stringify(shifted.body));
-    const refused = await finished(iron.job.id, (iron.job.post_runs ?? 0) + 2);
+    const refused = await finished(iron.job.id, (iron.job.post_runs ?? 0) + 3);
     assert.match(refused.job.message, /the optical spectra were not made: the optical spectra: -shift moves the transitions across a gap/);
-    assert.deepEqual((await api("GET", `/jobs/${iron.job.id}/optics`)).body, spectra);
+    assert.deepEqual((await api("GET", `/jobs/${iron.job.id}/optics`)).body, added);
+    // and the Drude term for a crystal with a gap
+    const gap = await api("POST", `/jobs/${silicon.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_above_fermi_ry: 2, optics_drude_ev: 0.1 });
+    assert.equal(gap.status, 200, JSON.stringify(gap.body));
+    const kept = await finished(silicon.job.id, (silicon.job.post_runs ?? 0) + 2);
+    assert.match(kept.job.message, /the optical spectra were not made: the optical spectra: -drude adds the term of the electrons at the Fermi energy/);
+    assert.deepEqual((await api("GET", `/jobs/${silicon.job.id}/optics`)).body, optics);
+    assert.equal((await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_drude_ev: 0.1, optics_shift_ev: 1 })).status, 400);
     // settings out of range do not reach the engine
     assert.equal((await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true })).status, 400);
     assert.equal((await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_broadening_ev: 9 })).status, 400);

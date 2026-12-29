@@ -650,9 +650,32 @@ describe("calculations", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
     const note = await screen.findByRole("note");
-    expect(note.textContent).toContain("Drude term, plasma frequency) is not");
+    expect(note.textContent).toContain("the Drude term of the electrons at the Fermi energy is not in them");
+    expect(note.textContent).toContain("did not calculate the plasma frequency");
     expect(screen.queryByText("Gap on this mesh")).toBeNull();
     expect(screen.queryByText(/Static dielectric constant/)).toBeNull();
+
+    // with the plasma frequency: it is shown, and the note says what the Drude term still needs
+    cleanup();
+    const known = { ...metal, components: metal.components.map((entry, index) => ({ ...entry, plasma_frequency_ev: index === 0 ? 7.046 : 6.5 })) };
+    installFakeBackend({ jobs: [withOptics], optics: known });
+    window.location.hash = "#/jobs/j-o";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
+    expect((await screen.findByRole("note")).textContent).toContain("Ask for the spectra again with a damping of the Drude term");
+    expect(screen.getByText("Plasma frequency of the electrons at the Fermi energy, xx = yy").nextElementSibling?.textContent).toBe("7.05 eV");
+    expect(screen.getByText("Plasma frequency of the electrons at the Fermi energy, zz").nextElementSibling?.textContent).toBe("6.50 eV");
+
+    // with the Drude term: the page says that the damping was given and is not a result
+    cleanup();
+    installFakeBackend({ jobs: [withOptics], optics: { ...known, intraband: true, drude_damping_ev: 0.1 } });
+    window.location.hash = "#/jobs/j-o";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
+    const added = await screen.findByRole("note");
+    expect(added.textContent).toContain("the damping of 0.1 eV");
+    expect(added.textContent).toContain("is not a result");
+    expect(screen.getByText(/Drude term with the calculated plasma frequency and the damping 0\.1 eV that was given/)).toBeTruthy();
 
     // a calculation for which none were asked has no such tab
     cleanup();
@@ -681,6 +704,12 @@ describe("calculations", () => {
     expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(0);
     fireEvent.change(dialog.getByLabelText("Broadening"), { target: { value: "0.05" } });
     fireEvent.change(dialog.getByLabelText("Shift of the transitions"), { target: { value: "0.8" } });
+    // a shift and a Drude term exclude each other
+    fireEvent.change(dialog.getByLabelText("Damping of the Drude term"), { target: { value: "0.1" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start" }));
+    expect(await dialog.findByText("A shift is for a crystal with a gap, a Drude term for a metal: give one of the two.")).toBeTruthy();
+    expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Damping of the Drude term"), { target: { value: "" } });
     fireEvent.click(dialog.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(1));
     expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)[0]?.body).toEqual({ optical_spectra: true, optics_kpoints: 3000, optics_broadening_ev: 0.05, optics_shift_ev: 0.8 });
