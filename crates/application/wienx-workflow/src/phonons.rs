@@ -50,23 +50,40 @@ pub(crate) struct Born {
     /// The k-points of the Berry phases along the three reciprocal vectors of the cell that the positions of
     /// the struct file refer to.
     pub mesh: [usize; 3],
-    /// The dielectric tensor of the electrons (Cartesian, the axes of the struct file), which WienX does not
-    /// calculate: with it the frequencies get the splitting of the longitudinal modes.
+    /// The dielectric tensor of the electrons as it was given (Cartesian, the axes of the struct file): with it
+    /// the frequencies get the splitting of the longitudinal modes.
     pub dielectric: Option<M3>,
+    /// The dielectric tensor of the electrons is calculated instead (`-epsilon calculated`), with these
+    /// settings.
+    pub calculated: Option<crate::optics::Asked>,
 }
 
 impl Born {
     /// From `-born N1,N2,N3` and `-epsilon`: one number (a cubic crystal), three (the diagonal) or the nine of
-    /// the tensor, row by row.
-    pub(crate) fn new(mesh: &str, dielectric: Option<&str>) -> Result<Self> {
+    /// the tensor, row by row; or the word `calculated`, with which `-epsilon-k` (k-points in the zone) and
+    /// `-epsilon-de` (states up to so many Ry above the Fermi energy) may come.
+    pub(crate) fn new(
+        mesh: &str,
+        dielectric: Option<&str>,
+        (kpoints, above): (Option<&str>, Option<&str>),
+    ) -> Result<Self> {
+        let calculated = if dielectric == Some("calculated") {
+            Some(crate::optics::Asked::new(kpoints, above)?)
+        } else if kpoints.or(above).is_some() {
+            return Err(Error::Invalid(
+                "-epsilon-k and -epsilon-de belong to -epsilon calculated".into(),
+            ));
+        } else {
+            None
+        };
         let dielectric = match dielectric {
-            None => None,
+            None | Some("calculated") => None,
             Some(text) => {
                 let bad = || {
                     Error::Invalid(format!(
                         "-epsilon needs the dielectric constant of the electrons: one number, the three of the \
-                         diagonal or the nine of the symmetric tensor, each on the diagonal from 1 to 1000; got \
-                         '{text}'"
+                         diagonal or the nine of the symmetric tensor, each on the diagonal from 1 to 1000, or the \
+                         word calculated; got '{text}'"
                     ))
                 };
                 let numbers: Vec<f64> = text
@@ -93,6 +110,7 @@ impl Born {
         Ok(Self {
             mesh: three(mesh, "-born", 24)?,
             dielectric,
+            calculated,
         })
     }
 }
@@ -607,6 +625,16 @@ pub(crate) fn born_finished_in(record: &str) -> Vec<(usize, Value)> {
         .collect()
 }
 
+/// The dielectric tensor of the electrons that an earlier run calculated, from its record of events.
+pub(crate) fn dielectric_finished_in(record: &str) -> Option<Value> {
+    record
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|e| e["event"] == "displacement" && e["state"] == "finished" && e["kind"] == "dielectric")
+        .filter_map(|e| e.get("dielectric").cloned())
+        .rfind(|d| d["tensor"].is_array())
+}
+
 /// A coordinate in the cell, from 0 up to but not including 1. A coordinate that rounding left a hair below a
 /// whole number (-1e-17) is that whole number, 0: written with 8 digits it would be 1.00000000, which the
 /// programs that look for symmetry do not take for 0.
@@ -666,16 +694,51 @@ mod tests {
 
     #[test]
     fn the_dielectric_tensor_is_one_three_or_nine_numbers() {
-        let of = |text: &str| Born::new("4,4,2", Some(text)).map(|b| b.dielectric.expect("given"));
-        assert_eq!(Born::new("4,4,2", None).expect("mesh").mesh, [4, 4, 2]);
-        assert_eq!(Born::new("4,4,2", None).expect("mesh").dielectric, None);
+        let of = |text: &str| Born::new("4,4,2", Some(text), (None, None)).map(|b| b.dielectric.expect("given"));
+        assert_eq!(Born::new("4,4,2", None, (None, None)).expect("mesh").mesh, [4, 4, 2]);
+        assert_eq!(Born::new("4,4,2", None, (None, None)).expect("mesh").dielectric, None);
         assert_eq!(of("10.9").expect("one")[1][1], 10.9);
         assert_eq!(of("3.7, 3.7,3.75").expect("three")[2], [0.0, 0.0, 3.75]);
         assert_eq!(of("5,0.1,0,0.1,6,0,0,0,7").expect("nine")[0][1], 0.1);
         for wrong in ["", "0.5", "5,6", "5,0.1,0,0.2,6,0,0,0,7", "x", "5,6,nan"] {
             assert!(of(wrong).is_err(), "{wrong}");
         }
-        assert!(Born::new("4,4,25", None).is_err());
+        assert!(Born::new("4,4,25", None, (None, None)).is_err());
+        // or it is calculated
+        let calculated = Born::new("4,4,2", Some("calculated"), (Some("800"), None)).expect("calculated");
+        assert_eq!(calculated.dielectric, None);
+        assert_eq!(
+            calculated.calculated,
+            Some(crate::optics::Asked {
+                kpoints: 800,
+                above: 4.0
+            })
+        );
+        assert!(Born::new("4,4,2", Some("calculated"), (Some("3"), None)).is_err());
+        assert!(Born::new("4,4,2", Some("10.9"), (Some("800"), None)).is_err());
+        assert!(Born::new("4,4,2", None, (None, Some("3.0"))).is_err());
+        assert_eq!(
+            Born::new("4,4,2", Some("10.9"), (None, None))
+                .expect("given")
+                .calculated,
+            None
+        );
+    }
+
+    #[test]
+    fn a_calculated_dielectric_tensor_is_found_in_a_record() {
+        let record = concat!(
+            r#"{"event":"displacement","state":"started","number":4,"kind":"dielectric"}"#,
+            "\n",
+            r#"{"event":"displacement","state":"finished","number":3,"kind":"born","phases":{}}"#,
+            "\n",
+            r#"{"event":"displacement","state":"finished","number":4,"kind":"dielectric","dielectric":{"tensor":[[5.0,0,0],[0,5.0,0],[0,0,5.0]],"kpoints":800}}"#,
+            "\n",
+        );
+        assert_eq!(dielectric_finished_in(record).expect("found")["kpoints"], 800);
+        assert!(
+            dielectric_finished_in(&record.replace("\"finished\",\"number\":4", "\"failed\",\"number\":4")).is_none()
+        );
     }
 
     #[test]

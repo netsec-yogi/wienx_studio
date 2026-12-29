@@ -63,6 +63,11 @@ const BORN = [
   { value: "yes", label: "From Berry phases, in further displaced cells" },
 ] as const;
 
+const DIELECTRIC = [
+  { value: "given", label: "Given below, or none" },
+  { value: "calculated", label: "Calculated from the bands (independent particles)" },
+] as const;
+
 /** One, three or nine numbers for the dielectric tensor of the electrons, or nothing. */
 function dielectricError(text: string): string | null {
   if (text.trim() === "") return null;
@@ -211,6 +216,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [born, setBorn] = useState<"no" | "yes">("no");
   const [bornMesh, setBornMesh] = useState<[string, string, string]>(["", "", ""]);
   const [dielectric, setDielectric] = useState("");
+  const [dielectricFrom, setDielectricFrom] = useState<"given" | "calculated">("given");
+  const [dielectricPoints, setDielectricPoints] = useState("");
+  const [dielectricAbove, setDielectricAbove] = useState("4");
   const [phonopy, setPhonopy] = useState<PhonopyAvailability | null>(null);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -277,7 +285,19 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       : null,
     qMesh: vibrating ? tripleError(qMesh, "The q-mesh", 1, 60) : null,
     bornMesh: vibrating && born === "yes" ? tripleError(bornMesh, "The k-mesh of the Berry phases", 1, 24) : null,
-    dielectric: vibrating && born === "yes" ? dielectricError(dielectric) : null,
+    dielectric: vibrating && born === "yes" && dielectricFrom === "given" ? dielectricError(dielectric) : null,
+    dielectricPoints:
+      vibrating && born === "yes" && dielectricFrom === "calculated"
+        ? (required(dielectricPoints, "The number of k-points") ??
+          (/^\d+$/.test(dielectricPoints.trim()) ? null : "The number of k-points is a whole number.") ??
+          within(dielectricPoints, 10, 1000000, "The number of k-points must be between 10 and 1000000."))
+        : null,
+    dielectricAbove:
+      vibrating && born === "yes" && dielectricFrom === "calculated"
+        ? (required(dielectricAbove, "The upper limit of the states") ??
+          decimalError(dielectricAbove, "The upper limit of the states") ??
+          within(dielectricAbove, 0.5, 50, "The upper limit of the states must be between 0.5 and 50 Ry."))
+        : null,
     highestTemperature: vibrating
       ? (required(highestTemperature, "The highest temperature") ??
         decimalError(highestTemperature, "The highest temperature") ??
@@ -427,7 +447,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
       };
       if (born === "yes") {
         settings.phonons.born_charges = { k_mesh: [Number(bornMesh[0]), Number(bornMesh[1]), Number(bornMesh[2])] };
-        if (dielectric.trim() !== "") settings.phonons.born_charges.dielectric = dielectric.split(",").map((text) => Number(text.trim()));
+        if (dielectricFrom === "calculated") settings.phonons.born_charges.dielectric_calculated = { k_points: Number(dielectricPoints), above_fermi_ry: Number(dielectricAbove) };
+        else if (dielectric.trim() !== "") settings.phonons.born_charges.dielectric = dielectric.split(",").map((text) => Number(text.trim()));
       }
     }
     if (relaxing) {
@@ -646,12 +667,44 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                 </fieldset>
               )}
               {born === "yes" && (
+                <SelectField
+                  label="Dielectric tensor of the electrons"
+                  value={dielectricFrom}
+                  options={DIELECTRIC}
+                  onChange={setDielectricFrom}
+                  hint="With it Phonopy splits the longitudinal from the transverse optical modes (LO–TO). Calculated: one more calculation of the unit cell, then the momentum matrix elements between full and empty bands on a dense k-mesh give the tensor of independent particles in the bands of the functional. That leaves out local fields and excitons, and the gap is the one of the bands, which is usually too small: the tensor comes out larger than the measured one, often by 10 to 20 %."
+                />
+              )}
+              {born === "yes" && dielectricFrom === "given" && (
                 <TextField
                   label="Dielectric constant of the electrons (ε∞)"
                   value={dielectric}
                   onChange={setDielectric}
                   error={shown(errors.dielectric)}
-                  hint="WienX does not calculate it and assumes nothing: give a measured or calculated value, one number for a cubic crystal, the three of the diagonal (x, y, z) or the nine of the tensor, separated by commas. With it Phonopy splits the longitudinal from the transverse optical modes (LO–TO). Empty: the charges are calculated and reported, and the frequencies stay without the splitting."
+                  hint="Nothing is assumed: give a measured or calculated value, one number for a cubic crystal, the three of the diagonal (x, y, z) or the nine of the tensor, separated by commas. Empty: the charges are calculated and reported, and the frequencies stay without the splitting."
+                />
+              )}
+              {born === "yes" && dielectricFrom === "calculated" && (
+                <TextField
+                  label="k-points of the dielectric tensor"
+                  value={dielectricPoints}
+                  onChange={setDielectricPoints}
+                  error={shown(errors.dielectricPoints)}
+                  hint="In the whole Brillouin zone of the unit cell, as for kgen. The tensor converges slowly with them, the more slowly the smaller the gap: test it against a denser mesh. Several thousand are usual for a cell of two atoms."
+                  numeric
+                  required
+                />
+              )}
+              {born === "yes" && dielectricFrom === "calculated" && (
+                <TextField
+                  label="States of the dielectric tensor up to"
+                  value={dielectricAbove}
+                  onChange={setDielectricAbove}
+                  error={shown(errors.dielectricAbove)}
+                  unit="Ry above the Fermi energy"
+                  hint="Transitions to all empty bands below this limit are summed. The result reports how many electrons their sum rule counts."
+                  numeric
+                  required
                 />
               )}
               <TextField
@@ -674,7 +727,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               the choices below (its k-mesh thinned by the number of cells, so give the mesh of the unit cell) and converged with forces; with an energy convergence looser than
               0.00001 Ry the forces are too noisy. Calculated are frequencies and what follows from them; the modes at the zone centre are marked as allowed by symmetry or not.
               Infrared intensities come only with the Born effective charges chosen above, and the LO–TO splitting of a polar crystal needs the dielectric constant of the electrons
-              as well. Raman intensities are not calculated.
+              as well, given or calculated. Raman intensities are not calculated.
             </p>
           </fieldset>
         )}

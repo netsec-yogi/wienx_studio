@@ -180,6 +180,7 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
   const gamma = result.gamma;
   const charges = result.born_charges;
   const split = result.lo_to ?? null;
+  const calculated = result.dielectric_calculated === undefined || result.dielectric_calculated === false ? null : result.dielectric_calculated;
   const infrared = gamma?.infrared ?? null;
   const lines = (infrared?.lines ?? []).filter((line) => !line.acoustic);
   const strongest = Math.max(0, ...lines.map((line) => line.intensity));
@@ -419,9 +420,13 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
             </table>
           </div>
           <p className="muted">
-            Phonopy adds the dipole–dipole part of the forces from the Born effective charges and the dielectric tensor of the electrons that was given
-            {result.dielectric == null ? "" : ` (diagonal ${[0, 1, 2].map((index) => String(result.dielectric?.[index]?.[index] ?? "")).join(", ")})`}; that tensor is not calculated by WienX,
-            and the splitting is only as good as it. b1 to b3 are the reciprocal vectors of the primitive cell, x, y, z the Cartesian axes. Dispersion, density of states and thermal
+            Phonopy adds the dipole–dipole part of the forces from the Born effective charges and the dielectric tensor of the electrons that was{" "}
+            {calculated === null ? "given" : "calculated"}
+            {result.dielectric == null ? "" : ` (diagonal ${[0, 1, 2].map((index) => (result.dielectric?.[index]?.[index] ?? 0).toFixed(calculated === null ? 4 : 3).replace(/\.?0+$/, "")).join(", ")})`};{" "}
+            {calculated === null
+              ? "that tensor was not calculated here, and the splitting is only as good as it."
+              : `it is the tensor of independent particles in the bands of the functional, from ${String(calculated.kpoints)} k-points in the zone (${String(calculated.irreducible_kpoints)} irreducible) and the states up to ${String(calculated.above_fermi_ry)} Ry above the Fermi energy, with a gap of ${calculated.gap_ry.toFixed(4)} Ry between the bands; the sum rule of its transitions counts ${calculated.sum_rule_electrons.toFixed(1)}${calculated.valence_electrons == null ? "" : ` of ${String(calculated.valence_electrons)} valence`} electrons. Local fields and excitons are left out and the gap of the bands is usually too small, so the tensor tends to be larger than the measured one and the splitting smaller; test it against more k-points.`}{" "}
+            b1 to b3 are the reciprocal vectors of the primitive cell, x, y, z the Cartesian axes. Dispersion, density of states and thermal
             properties above include this part.
           </p>
         </div>
@@ -492,7 +497,7 @@ function Displacements({ detail }: { detail: JobDetail }) {
         Phonopy {phonopy.version}: a supercell of {phonopy.supercell.join(" × ")} cells with {phonopy.atoms} atoms (space group {phonopy.space_group}), {phonopy.displacements}{" "}
         displaced cell{phonopy.displacements === 1 ? "" : "s"} with one atom moved by {phonopy.distance_angstrom} Å each. Every one is a whole calculation
         {(phonopy.for_born_charges ?? 0) > 0
-          ? `: ${String(phonopy.for_forces ?? "")} supercells with forces, then ${String(phonopy.for_born_charges ?? "")} unit cells for the Born effective charges, each with the Berry phases of a ${(phonopy.born_mesh ?? []).join(" × ")} k-mesh.`
+          ? `: ${String(phonopy.for_forces ?? "")} supercells with forces, then ${String(phonopy.for_born_charges ?? "")} unit cells for the Born effective charges, each with the Berry phases of a ${(phonopy.born_mesh ?? []).join(" × ")} k-mesh${(phonopy.for_dielectric ?? 0) > 0 ? ", then the unit cell as it is for the dielectric tensor of the electrons" : ""}.`
           : " with forces."}
       </p>
       {records.length > 0 && (
@@ -534,7 +539,7 @@ function Displacements({ detail }: { detail: JobDetail }) {
                   <td className="table__num num">{record.inequivalent_atoms ?? "–"}</td>
                   <td className="table__num num">{record.energy ?? "–"}</td>
                   <td className="table__num num">{record.largest_force_ev_angstrom === undefined ? "–" : record.largest_force_ev_angstrom.toFixed(5)}</td>
-                  <td>{record.kind === "born" ? "Born charges" : "forces"}</td>
+                  <td>{record.kind === "born" ? "Born charges" : record.kind === "dielectric" ? "dielectric tensor" : "forces"}</td>
                   <td>{record.state === "finished" ? "finished" : "being calculated"}</td>
                 </tr>
               ))}

@@ -125,7 +125,7 @@ pub fn pairs(text: &str) -> Result<(usize, Vec<Pair>)> {
     Ok((neighbours, out))
 }
 
-fn invert(m: &M3) -> Option<M3> {
+pub(crate) fn invert(m: &M3) -> Option<M3> {
     let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
     if det.abs() < 1e-14 {
@@ -141,7 +141,7 @@ fn invert(m: &M3) -> Option<M3> {
 
 /// The radial functions of one angular momentum: `u`, its energy derivative, and the local orbitals that have a
 /// function of their own, each with large and small component.
-fn functions(sphere: &Sphere, l: usize) -> Vec<(&[f64], &[f64])> {
+pub(crate) fn functions(sphere: &Sphere, l: usize) -> Vec<(&[f64], &[f64])> {
     let mut out: Vec<(&[f64], &[f64])> = vec![(&sphere.u[l], &sphere.u_small[l]), (&sphere.ue[l], &sphere.ue_small[l])];
     if l <= LOMAX {
         for lo in sphere.local[l].iter().filter(|lo| lo.own) {
@@ -153,28 +153,28 @@ fn functions(sphere: &Sphere, l: usize) -> Vec<(&[f64], &[f64])> {
 
 /// The coefficients of the bands of one k-point in every sphere: `[atom of the cell][band][function][l(l+1)+m]`,
 /// the functions in the order of [`functions`].
-type Matched = Vec<Vec<Vec<Vec<Complex64>>>>;
+pub(crate) type Matched = Vec<Vec<Vec<Vec<Complex64>>>>;
 
 /// `<u_l1^f1 | j_L | u_l2^f2>` of one atom by `(l1, l2, L)`, then `[f1][f2]`.
 type Integrals = HashMap<(usize, usize, usize), Vec<Vec<f64>>>;
 
 /// Everything that is the same for all pairs.
-struct Setup<'a> {
-    system: &'a System,
-    geometry: &'a Geometry,
-    spheres: &'a [Sphere],
+pub(crate) struct Setup<'a> {
+    pub(crate) system: &'a System,
+    pub(crate) geometry: &'a Geometry,
+    pub(crate) spheres: &'a [Sphere],
     /// For every atom of the cell its inequivalent atom.
-    owner: Vec<usize>,
-    lmax: usize,
-    ljmax: usize,
-    weights: Weights,
+    pub(crate) owner: Vec<usize>,
+    pub(crate) lmax: usize,
+    pub(crate) ljmax: usize,
+    pub(crate) weights: Weights,
     /// Turns a reciprocal lattice vector of the primitive cell into the units of the lists of plane waves.
-    to_list: M3,
+    pub(crate) to_list: M3,
 }
 
 impl Setup<'_> {
     /// `2π R·v` for atom `latom` of the cell and a vector in the units of the lists, as the matching does it.
-    fn angle(&self, latom: usize, v: [f64; 3]) -> f64 {
+    pub(crate) fn angle(&self, latom: usize, v: [f64; 3]) -> f64 {
         let atom = &self.system.atoms[self.owner[latom]];
         let first = self.system.positions[atom.first];
         let turned = rotate(v, &self.geometry.rotij[latom]);
@@ -188,22 +188,22 @@ impl Setup<'_> {
                 + v[2] * tau[2])
     }
 
-    fn cartesian(&self, v: [f64; 3]) -> [f64; 3] {
+    pub(crate) fn cartesian(&self, v: [f64; 3]) -> [f64; 3] {
         let m = &self.geometry.br1;
         std::array::from_fn(|i| v[0] * m[i][0] + v[1] * m[i][1] + v[2] * m[i][2])
     }
 
     /// The vector in the local Cartesian coordinates of an atom of the cell.
-    fn local(&self, latom: usize, v: [f64; 3]) -> [f64; 3] {
+    pub(crate) fn local(&self, latom: usize, v: [f64; 3]) -> [f64; 3] {
         let atom = &self.system.atoms[self.owner[latom]];
         rotate(self.cartesian(rotate(v, &self.geometry.rotij[latom])), &atom.rotation)
     }
 
-    fn plane_waves(&self, point: &KPoint) -> usize {
+    pub(crate) fn plane_waves(&self, point: &KPoint) -> usize {
         point.indices.len() - self.spheres[0].orbitals.iter().sum::<usize>()
     }
 
-    fn matched(&self, point: &KPoint, bands: std::ops::Range<usize>) -> Result<Matched> {
+    pub(crate) fn matched(&self, point: &KPoint, bands: std::ops::Range<usize>) -> Result<Matched> {
         let waves = self.plane_waves(point);
         let count = (self.lmax + 1) * (self.lmax + 1);
         let mut out = Vec::with_capacity(self.owner.len());
@@ -341,7 +341,7 @@ impl Setup<'_> {
     }
 
     /// `Θ(G)` for a vector in the units of the lists.
-    fn step(&self, g: [i32; 3]) -> Complex64 {
+    pub(crate) fn step(&self, g: [i32; 3]) -> Complex64 {
         let v = [f64::from(g[0]), f64::from(g[1]), f64::from(g[2])];
         let size = (self.cartesian(v).iter().map(|x| x * x).sum::<f64>()).sqrt();
         let mut out = if g == [0, 0, 0] {

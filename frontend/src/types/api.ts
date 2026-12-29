@@ -556,7 +556,27 @@ export interface PhonopyRecord {
    * the charges, and the k-mesh of their Berry phases. */
   for_forces?: number;
   for_born_charges?: number;
+  /** 1 if the dielectric tensor of the electrons is calculated in one more unit cell, else 0. */
+  for_dielectric?: number;
   born_mesh?: [number, number, number] | null;
+}
+
+/** The dielectric tensor of the electrons at zero frequency as the engine calculated it: independent particles in the
+ * bands of the functional (no local fields, no excitons). */
+export interface CalculatedDielectric {
+  tensor: number[][];
+  axes: string;
+  kpoints: number;
+  irreducible_kpoints: number;
+  tetrahedra: number;
+  above_fermi_ry: number;
+  transitions_up_to_ry: number;
+  /** The smallest gap between full and empty bands on the mesh, Ry. */
+  gap_ry: number;
+  /** What the sum rule of the transitions counts, and the number of valence electrons it tends to. */
+  sum_rule_electrons: number;
+  valence_electrons: number | null;
+  approximation: string;
 }
 
 /** One displaced supercell of a phonon calculation, as the engine recorded it last. */
@@ -564,8 +584,9 @@ export interface DisplacementRecord {
   number: number;
   of: number;
   state: "started" | "finished";
-  /** "born": a displaced unit cell for the Born effective charges (Berry phases, no forces); absent for a supercell with forces. */
-  kind?: "born";
+  /** "born": a displaced unit cell for the Born effective charges (Berry phases, no forces); "dielectric": the unit cell
+   * without a displacement, for the dielectric tensor of the electrons; absent for a supercell with forces. */
+  kind?: "born" | "dielectric";
   /** The displaced atom, counted from 1 in the supercell, and its displacement along the Cartesian axes. */
   atom?: number;
   vector_angstrom?: [number, number, number];
@@ -625,8 +646,12 @@ export interface PhononResult {
   distance_angstrom: number;
   /** The Born effective charges if they were asked for, else false. */
   born_charges: BornCharges | false;
-  /** The dielectric tensor of the electrons as the user gave it (it is not calculated), or null. */
+  /** The dielectric tensor of the electrons, given by the user or calculated, or null. */
   dielectric?: number[][] | null;
+  /** Whether that tensor was given by the user. */
+  dielectric_given?: boolean;
+  /** The tensor as it was calculated and what it was made from, else false. */
+  dielectric_calculated?: CalculatedDielectric | false;
   /** With charges and dielectric tensor: the frequencies have the splitting of the longitudinal modes; else null. */
   lo_to?: LoToSplitting | null;
   /** Infrared intensities exist with Born effective charges; Raman intensities never so far. */
@@ -673,9 +698,10 @@ export interface PhononSettings {
   q_mesh?: [number, number, number];
   /** Highest temperature of the thermal properties, 10 to 5000 K (default 1000). */
   max_temperature?: number;
-  /** Born effective charges as well: the k-mesh of the Berry phases (each 1 to 24) and, if known, the dielectric
-   * tensor of the electrons (one number, three, or nine), which is not calculated. */
-  born_charges?: { k_mesh: [number, number, number]; dielectric?: number[] };
+  /** Born effective charges as well: the k-mesh of the Berry phases (each 1 to 24) and the dielectric tensor of the
+   * electrons, either given (one number, three, or nine) or calculated (k-points in the whole zone, 10 to 1000000, and
+   * the states up to so many Ry above the Fermi energy, 0.5 to 50), not both. */
+  born_charges?: { k_mesh: [number, number, number]; dielectric?: number[]; dielectric_calculated?: { k_points?: number; above_fermi_ry?: number } };
 }
 
 export interface HubbardShell {

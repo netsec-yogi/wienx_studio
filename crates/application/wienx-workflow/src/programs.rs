@@ -734,6 +734,191 @@ pub fn w2w(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
+/// `joint`: the imaginary part of the dielectric function from the matrix elements of `optic`.
+pub fn joint(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_electronic_structure::dielectric;
+    use wienx_electronic_structure::valence::{lattice::Geometry, tetrahedron};
+    let mut flags = Flags(options.to_vec());
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    flags.finish()?;
+    let s = load(&format!("{case}.struct"))?;
+    let volume = Geometry::new(&s, &wienx_potential::System::new(&s)?)?.volume;
+    let input = in_file(case, "injoint", dielectric::JointInput::read(&read(case, "injoint")?))?;
+    let symmat = format!("symmat{spin}");
+    let products = in_file(case, &symmat, dielectric::Products::read(&read(case, &symmat)?))?;
+    let weight = format!("weight{spin}");
+    let occupation = in_file(case, &weight, dielectric::Occupation::read(&read(case, &weight)?))?;
+    let tetrahedra = in_file(
+        case,
+        "kgen",
+        tetrahedron::read(&read(case, "kgen")?, occupation.states.len()),
+    )?;
+    let found = dielectric::joint(&input, &products, &occupation, &tetrahedra, volume)
+        .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+    let name = format!("{case}.joint{spin}");
+    std::fs::write(&name, found.file()).map_err(|e| Error::Invalid(format!("{name} cannot be written: {e}")))?;
+    println!(
+        "{name} written: {} on {} energies up to {:.4}{}, bands {} to {} (the lower one of a pair up to {}), \
+         {} tetrahedra",
+        found.heads.join(" "),
+        found.energies.len(),
+        found.energies.last().copied().unwrap_or(0.0),
+        if found.unit == dielectric::Unit::Ev {
+            " eV"
+        } else {
+            " Ry"
+        },
+        found.bands.0,
+        found.bands.1,
+        found.bands.2,
+        tetrahedra.list.len()
+    );
+    Ok(true)
+}
+
+/// `kram`: the real part of the dielectric function by the Kramers-Kronig relation, and what follows from both.
+pub fn kram(case: &str, options: &[&str]) -> Result<bool> {
+    use wienx_electronic_structure::dielectric;
+    let mut flags = Flags(options.to_vec());
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    flags.finish()?;
+    let input = in_file(case, "inkram", dielectric::KramInput::read(&read(case, "inkram")?))?;
+    let name = format!("joint{spin}");
+    let joint = in_file(case, &name, dielectric::Joint::read(&read(case, &name)?))?;
+    let spectra = dielectric::kram(input, &joint).map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+    for (extension, text) in [
+        ("epsilon", spectra.epsilon_file()),
+        ("sigmak", spectra.sigma_file()),
+        ("absorp", spectra.absorption_file()),
+        ("eloss", spectra.loss_file()),
+        ("refraction", spectra.refraction_file()),
+        ("reflectivity", spectra.reflectivity_file()),
+        ("sumrules", spectra.sum_rules_file()),
+    ] {
+        let name = format!("{case}.{extension}{spin}");
+        std::fs::write(&name, text).map_err(|e| Error::Invalid(format!("{name} cannot be written: {e}")))?;
+    }
+    println!(
+        "{case}.epsilon{spin}, .sigmak{spin}, .absorp{spin}, .eloss{spin}, .refraction{spin}, .reflectivity{spin} \
+         and .sumrules{spin} written: {} energies, broadening {:.6}, shift {:.4}",
+        spectra.energies.len(),
+        spectra.broadening,
+        spectra.shift
+    );
+    for (component, rules) in spectra.components.iter().zip(&spectra.sum_rules) {
+        if let Some(rule) = rules.last() {
+            println!(
+                "sum rules of {component}: Int sigma dw = {:.6} electrons, Int eloss w dw = {:.6} electrons, \
+                 Int eloss / w dw = {:.6} (pi/2 = 1.570796)",
+                rule[0], rule[1], rule[2]
+            );
+        }
+    }
+    for (column, head) in joint.heads.iter().enumerate() {
+        if head.starts_with("Im") && joint.energies[0].abs() < 1e-12 {
+            let diagonal = matches!(&head[7..], "xx" | "yy" | "zz");
+            let limit = dielectric::static_part(&joint, column)? + if diagonal { 1.0 } else { 0.0 };
+            println!(
+                "static limit of Re_eps_{} without broadening: {limit:.6} (from the transitions up to {:.4})",
+                &head[7..],
+                joint.energies.last().copied().unwrap_or(0.0)
+            );
+        }
+    }
+    Ok(true)
+}
+
+/// `x optic` of WIEN2k without spin-orbit coupling: the momentum matrix elements between the bands of every
+/// k-point, as the symmetrized products of `case.symmat` (and `case.mat_diag` for a band with itself) and, with
+/// `ON` in `case.inop`, as the complex elements of `case.mommat2`.
+pub fn optic(case: &str, options: &[&str]) -> Result<bool> {
+    use std::io::Write as _;
+    use wienx_electronic_structure::momentum;
+    use wienx_electronic_structure::valence::vector::Source;
+    let mut flags = Flags(options.to_vec());
+    let complex = flags.switch("-c");
+    let spin = match (flags.switch("-up"), flags.switch("-dn")) {
+        (true, true) => return Err(Error::Invalid("give either -up or -dn".into())),
+        (true, false) => "up",
+        (false, true) => "dn",
+        (false, false) => "",
+    };
+    if flags.switch("-so") {
+        return Err(Error::Invalid(
+            "optic with spin-orbit coupling: the matrix elements between spinors are not available".into(),
+        ));
+    }
+    let as_optic = flags.switch("-as-wien2k");
+    flags.finish()?;
+    let s = load(&format!("{case}.struct"))?;
+    let mut input = in_file(case, "inop", momentum::Input::read(&read(case, "inop")?))?;
+    input.as_optic = as_optic;
+    let operations = momentum::operations(&s)?;
+    let open = |extension: &str| -> Result<std::io::BufWriter<std::fs::File>> {
+        let name = format!("{case}.{extension}{spin}");
+        std::fs::File::create(&name)
+            .map(std::io::BufWriter::new)
+            .map_err(|e| Error::Invalid(format!("{name} cannot be written: {e}")))
+    };
+    let failed = |e: std::io::Error| Error::Invalid(format!("{case}: a file of optic cannot be written: {e}"));
+    let (mut symmat, mut diagonal) = (open("symmat")?, open("mat_diag")?);
+    let mut plain = if input.elements { Some(open("mommat2")?) } else { None };
+    let head = momentum::head(&input.columns);
+    symmat.write_all(head.as_bytes()).map_err(failed)?;
+    diagonal.write_all(head.as_bytes()).map_err(failed)?;
+    if let Some(file) = plain.as_mut() {
+        file.write_all(momentum::head_of_elements().as_bytes())
+            .map_err(failed)?;
+    }
+    let vector = format!("{case}.vector{spin}");
+    let (mut pairs, mut bands) = (0, 0);
+    let points = momentum::elements(
+        &s,
+        &read(case, if complex { "in1c" } else { "in1" })?,
+        &read(case, &format!("vsp{spin}"))?,
+        Source::File(Path::new(&vector)),
+        complex,
+        &input,
+        |found| {
+            let (a, b, c) = momentum::records(&found, &input, &operations);
+            symmat.write_all(a.as_bytes()).map_err(failed)?;
+            diagonal.write_all(b.as_bytes()).map_err(failed)?;
+            if let (Some(file), Some(text)) = (plain.as_mut(), c) {
+                file.write_all(text.as_bytes()).map_err(failed)?;
+            }
+            pairs += found.p.len();
+            bands = bands.max(found.last - found.first + 1);
+            Ok(())
+        },
+    )
+    .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+    symmat.flush().map_err(failed)?;
+    diagonal.flush().map_err(failed)?;
+    if let Some(file) = plain.as_mut() {
+        file.flush().map_err(failed)?;
+    }
+    if points == 0 {
+        return Err(Error::Invalid(format!(
+            "{vector} holds none of the k-points that {case}.inop asks for"
+        )));
+    }
+    println!(
+        "{case}.symmat{spin} and {case}.mat_diag{spin} written: {points} k-points, at most {bands} bands, {pairs} pairs of bands{}",
+        if input.elements { format!("; the complex elements are in {case}.mommat2{spin}") } else { String::new() }
+    );
+    Ok(true)
+}
+
 /// The rules of `case.inclmcopy`.
 fn spin_rules(case: &str) -> Result<wienx_density::spin_copy::Rules> {
     in_file(case, "inclmcopy", read(case, "inclmcopy")?.parse())

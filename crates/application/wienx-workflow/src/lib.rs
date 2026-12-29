@@ -10,6 +10,7 @@ mod dos;
 mod estimate;
 mod hubbard;
 mod init;
+mod optics;
 mod phonons;
 mod polarization;
 mod positions;
@@ -315,6 +316,32 @@ const USAGE: &str = "usage:
                                     electrons and ions in C/m2, writes CASE.berry (JSON). Only an
                                     insulator has a polarization, and only its change between two
                                     structures means something. Not with spin-orbit coupling
+  wienx optic CASE [-c] [-up|-dn]
+                                    momentum matrix elements between the bands (optic): from CASE.inop (k-points,
+                                    energy window, columns), CASE.vector, CASE.in1, CASE.vsp; writes CASE.symmat
+                                    (products, symmetrized), CASE.mat_diag and with ON in CASE.inop the complex
+                                    elements CASE.mommat2. Between a local orbital and the functions of the angular
+                                    momentum below it the terms are complete here; optic of WIEN2k 24.1 leaves
+                                    some out (-as-wien2k leaves them out too, for comparisons). Not with spin-orbit
+                                    coupling, no XMCD
+  wienx joint CASE [-up|-dn]
+                                    imaginary part of the dielectric function by the tetrahedron method (joint,
+                                    switch 4): from CASE.injoint, CASE.symmat, CASE.weight (lapw2 -fermi),
+                                    CASE.kgen; writes CASE.joint. The other switches are not available
+  wienx kram CASE [-up|-dn]
+                                    Kramers-Kronig transform (kram): from CASE.inkram (broadening, shift) and
+                                    CASE.joint; writes CASE.epsilon, .sigmak, .absorp, .eloss, .refraction,
+                                    .reflectivity, .sumrules, and prints the static limit. Without the Drude
+                                    term of a metal
+  wienx epsilon CASE [-k N] [-de E] [-orb]
+                                    the dielectric tensor of the electrons at zero frequency for a converged
+                                    insulator: lapw1 on N k-points of the whole zone (default 5000) with the
+                                    states up to E Ry above the Fermi energy (default 4), lapw2 -fermi, the
+                                    matrix elements between full and empty bands, the tetrahedron method and
+                                    the Kramers-Kronig relation without broadening. Prints the tensor, writes
+                                    CASE.epsilon0.json. Independent particles in the bands of the functional:
+                                    no local fields, no excitons. CASE.vector, .energy and .weight are then
+                                    those of the dense mesh. Not for a metal, not with spin-orbit coupling
   wienx phonopy                     whether Phonopy is found on this machine and which: one line of JSON
                                     (the Python named by WIENX_PHONOPY_PYTHON, that of the command
                                     phonopy, python3, ~/.local/phonopy-venv/bin/python, in this order)
@@ -413,7 +440,8 @@ const USAGE: &str = "usage:
                    [-fixz Z1,Z2]]
                   [-hubbard ATOM:L:U:J;... [-dc fll|amf|hmf]]
                   [-phonons N1,N2,N3 [-displacement ANGSTROM] [-qmesh M1,M2,M3] [-tmax KELVIN]
-                   [-born K1,K2,K3 [-epsilon E | EX,EY,EZ | nine numbers]]]
+                   [-born K1,K2,K3 [-epsilon E | EX,EY,EZ | nine numbers | calculated
+                   [-epsilon-k N] [-epsilon-de E]]]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
   wienx calculate CASE [-events FILE] -post [-hubbard ...] [-bands OPTIONS...] [-dos OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
@@ -506,12 +534,16 @@ const USAGE: &str = "usage:
                                     written to CASE.phonons.json with the sum over the atoms, which
                                     should vanish, and give the infrared intensities of the modes at
                                     the zone centre (with -epsilon also the static dielectric tensor).
-                                    -epsilon: the dielectric tensor of the electrons
-                                    (Cartesian), which WienX does not calculate and for which nothing is
-                                    assumed: with it Phonopy adds the dipole-dipole part, and the
+                                    -epsilon: the dielectric tensor of the electrons (Cartesian); nothing is
+                                    assumed for it. With it Phonopy adds the dipole-dipole part, and the
                                     longitudinal modes are split from the transverse ones; without it
-                                    the frequencies are those without that splitting. Not for a metal,
-                                    not with spin-orbit coupling
+                                    the frequencies are those without that splitting. Either given as
+                                    numbers, or the word calculated: then the unit cell as it is is
+                                    converged once more and the tensor is made as wienx epsilon makes
+                                    it, with -epsilon-k k-points (default 5000) and the states up to
+                                    -epsilon-de Ry above the Fermi energy (default 4): independent
+                                    particles, so usually larger than the measured one. Not for a
+                                    metal, not with spin-orbit coupling
                                     Not with -volumes, -positions, -afm, -fsm, -moments, -bands, -dos
                                     or -post; with -hubbard only for shells named by element
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the
@@ -607,6 +639,10 @@ pub fn run(args: &[String]) -> ExitCode {
         ["clmcopy", case, ref options @ ..] => programs::clmcopy(case, options),
         ["orb", case, ref options @ ..] => programs::orb(case, options),
         ["w2w", case, ref options @ ..] => programs::w2w(case, options),
+        ["optic", case, ref options @ ..] => programs::optic(case, options),
+        ["joint", case, ref options @ ..] => programs::joint(case, options),
+        ["kram", case, ref options @ ..] => programs::kram(case, options),
+        ["epsilon", case, ref options @ ..] => optics::epsilon(case, options),
         ["berry", case, ref options @ ..] => polarization::berry(case, options),
         ["struct_afm_check", case] => programs::struct_afm_check(case),
         ["instgen", case, ref options @ ..] => init::instgen(case, options),

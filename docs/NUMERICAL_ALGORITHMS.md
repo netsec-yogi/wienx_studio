@@ -427,7 +427,8 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   least-squares solution over all measured displacements and their images; the tensors of the other atoms are
   `R Z* R^T` with the operation that takes the independent atom there. Reported with the mean of the tensors over
   the atoms (acoustic sum rule).
-- **LO-TO splitting.** Only if the user gives the dielectric tensor of the electrons: Phonopy's non-analytical
+- **LO-TO splitting.** Only with the dielectric tensor of the electrons, given by the user or calculated on request
+  (the static tensor of the section on optics, in one more cell: the unit cell as it is): Phonopy's non-analytical
   term correction with the Born charges (their mean taken off) and that tensor, factor e²/4πε0 = 14.39965 eV Å. It
   enters dispersion, density of states and thermal properties; at the zone centre the frequencies are also given
   for the limit along each reciprocal vector and each Cartesian axis.
@@ -440,6 +441,38 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   of the electrons given: `ε0 = ε∞ + (4π/Ω) (e²/4πε0) Σ_m S_m/ω_m²` over the optical modes (not if one is unstable).
 - **Not computed.** The dielectric tensor of the electrons. Raman intensities. Line widths. Anharmonic effects.
   Thermal expansion.
+
+## Optics: momentum matrix elements, dielectric function (`optic`, `joint`, `kram`; D-068)
+
+- **Matrix elements** (`momentum.rs`). `<n1| -i∇ |n2>` for `n1 <= n2` at every k-point, in bohr⁻¹, Cartesian in the
+  axes of `BR1`. In the spheres the gradient joins `l` with `l ± 1`; with the large components `P = r u` only and the
+  derivative from the small component, the radial parts are `2∫P_{l+1} Q_l dr − l ∫P_{l+1} P_l / r dr` and
+  `2∫P_l Q_{l+1} dr + (l+2) ∫P_l P_{l+1} / r dr` for every pair of radial functions (u, u̇, local orbitals) of the two
+  angular momenta, integrated with optic's Simpson rule on the logarithmic mesh (`RINT13`), `l` up to 8. The angular
+  factors are those of the spherical components of the gradient; the vector is formed in the local frame of the
+  atom and turned back. In the interstitial `Σ conj(c1(G1)) c2(G2) (k+G2) Θ(G1−G2)` with the step function of the
+  spheres. All pairs of radial functions are taken; `-as-wien2k` drops what the original drops (defect D-40).
+- **Symmetrized products** (`case.symmat`). For every pair the nine numbers Re xx, yy, zz, xy, xz, yz and Im xy, xz,
+  yz of `p_a conj(p_b)`, averaged over the operations of the struct file in Cartesian form (`BR1 · R · BR1⁻¹`).
+- **Imaginary part** (`dielectric.rs`, switch 4 of `joint`). `Im ε_ab(ω) = (64π²/(Ω ω²)) (Σw/2) Σ_tetra Σ_{v<c}
+  ∫ M_ab δ(E_c − E_v − ω)` in Ry, with `Σw` the sum of the weights of the lowest band (2 without spin polarization, 1
+  for a spin). Matrix elements times `f_v (f_v − f_c)` and transition energies are linear in a tetrahedron of
+  `case.kgen`. Pairs full below and empty above at all four corners: the three analytic pieces of Lehmann and Taut
+  with linear matrix elements (`NOCULC`). Tetrahedra that the Fermi energy cuts: Mazin's formulas (`OPT0`, `INTA`,
+  `INTB`): the section of constant transition energy is a triangle, of which the part between the two Fermi
+  surfaces counts. Mesh `EMIN + (j−1) DE`; the first point is not divided by `ω²`. Columns of imaginary parts of the
+  products become real parts of off-diagonal elements with the sign turned.
+- **Real part** (`kram`). Without broadening: `Re ε(ω_i) = δ − (1/π)(P∫ ε2(ω')/(ω_i − ω') dω' + ∫ ε2(ω')/(−ω_i − ω') dω')`
+  by Simpson panels of two steps away from the pole and `−4h ε2'(ω_i)` from a five-point formula across it (`green`,
+  `green_reg`). With broadening γ (raised to the step of the mesh if smaller): kernels
+  `(ω'−ω)/((ω'−ω)²+γ²) ± (ω'+ω)/((ω'+ω)²+γ²)` and the Lorentzian `γ/π/((ω−ω')²+γ²)` for the imaginary part, Simpson over
+  the whole mesh. Output on every second point. A shift moves the columns by whole steps (scissors operator).
+  Conductivity, absorption, loss function, refraction, reflectivity and the three sum rules follow point by
+  point with the constants of `kram.f`.
+- **Static tensor** (`optics.rs`, `wienx epsilon`). `ε_ab(0) = δ_ab + (2/π) ∫ Im ε_ab(ω)/ω dω`, Simpson on the mesh of
+  1 mRy from zero to the widest transition, six columns, summed over the spins; the electrons counted by
+  `Ω/(8π²) ∫ ω Im ε dω` are reported beside the valence electrons. Only full lower bands (an insulator).
+  Independent particles: no local fields.
 
 ## Total energy
 
@@ -533,6 +566,12 @@ Found while migrating programs. These were **reproduced by running the original*
 | D-37 `SRC_irrep/kptin.f:70-95` | The three coordinates of a k-point are turned into integers over a common denominator by multiplying the three denominators, in default (32-bit) integers, before the common factor is taken out | For a k-point whose coordinates have large denominators without common factor the product overflows: (0.123, 0.457, 0.789) has the product 10^9 of its denominators inside the range, but the numerators times it are not; the group of the k-point and the phases are then wrong, and the states get no name or a wrong one (`??`, or names with wrong characters), without a message. On a path with many steps between corners with coordinates such as 1/3 and 3/8 this happens (67 k-points of the usual paths of the 24 crystals compared). WienX uses 64-bit integers in the same steps and names these states (at a k-point without symmetry: every state G1 of C1) |
 | D-38 `SRC_irrep/dprodci.f:12-19` and `pntgrp.f:353, 373` | (1) The product of a table with the inversion copies two characters too few of every row of the single group; with twelve classes (C6h = C6 × Ci) the last character of the last class, the `*` of `e*`, is lost, so that two pairs of rows have the same characters in the table as it is used and are no longer orthogonal to the others. (2) In the tables of C6 and C3h the sixth row bears the name `G5` like the fifth | States at k-points with the groups C6h, C6 and C3h (crystals with a sixfold axis and no vertical mirror planes or twofold axes, such as P6/m) are left without a name or with the name of the wrong one of two conjugate representations; in Al in a cell of P6/m 150 levels on the usual path. WienX corrects both: all 32 tables then pass the test of orthogonality (`the_tables_are_character_tables`). Seen but not corrected, because they concern only the double groups, which WienX does not use: entries `ie` damaged in the product with the inversion, the sign lost for names with two digits, the dimension looked up by number. A flaw of `spaghetti` kept as it is: `seppt.f` expects the marks `+` and `-` on the classes of C3, `irrep` writes a blank and `-`; for some pairs of k-points the original stops with `cannot find com.rel`, and `wienx spaghetti` stops there too |
 | D-39 `SRC_lapwso/lapwso.F` and `hmsec.F` | When the first line of `case.inso` is not `WFFIL` (eigenvalues only), the number of plane waves is set to zero before the matrix of the second variation is built, where it is still needed for the matching of the eigenstates to the spheres | The spin-orbit matrix is built from coefficients without the plane waves; the eigenvalues printed are not those of the run with `WFFIL` (differences of mRy and more in 12 to 16 of the 36 cases compared, depending on the windows), without a message. WienX builds the matrix as with `WFFIL` and only leaves the eigenvectors out of the files; its eigenvalues are those of the original's run with `WFFIL` |
+| D-40 `SRC_optic/mmatrix.f:141-150` | The factors `HL5` to `HL8` of the terms between a local orbital at `l+1` and the functions `u`, `u̇` at `l` are set inside `IF (lloor(l,k))`, the test whether `l` itself has a local orbital, and used at lines 191-225 under `IF (lloor(l+1,k))` | For an atom with a local orbital at `l+1` and none at `l` (3p semicore without an s orbital, 3d without a p one) the terms are zero or keep the value of an earlier `l`. Matrix elements with semicore character are wrong by up to 0.38 bohr⁻¹ (Ni 3p to valence, GaAs), the momentum is not Hermitian (imaginary parts of diagonal elements 3e-3 on GaAs; 1e-5 where no such pair exists), the dielectric function below 13.6 eV changes by 3e-3 (GaAs) and 1e-4 (Ni) of its largest value. WienX computes the terms; `wienx optic -as-wien2k` leaves them out for comparisons (D-068) |
+| D-41 `SRC_optic/planew.F:95-150` | The table `Ust` of the step function is allocated with a margin of two beyond the differences of plane waves of the first k-point, filled without the margin, kept (`save`) and reused while the differences of a later k-point stay inside the margin | The margin is uninitialised memory: at later k-points the interstitial part misses or mistakes the terms with the largest differences. Elements off by up to 1e-5 at all k-points but the first (GaAs, Si, ZnO); the result depends on which k-point comes first. Not emulated |
+| `SRC_joint/joint.f:29, 81` | `PARAMETER (RYDeV=13.605698)` and `DATA PI /3.141592654/` under `IMPLICIT REAL*8`: both are single precision numbers | π costs 5.6e-8 in the values of `case.joint`; the Rydberg is 13.6056976. WienX uses π and keeps this Rydberg (the energies of the file depend on it in the fifth decimal, D-068) |
+| `SRC_kram/green.f` | For the second point of the mesh the five-point formula across the pole reads `de(0)`, the element before the array | Whatever precedes the column (the last value of the column before, or other memory). WienX takes zero there; no difference seen, the columns start with zeros |
+| `SRC_optic`, first k-point of `case.inop` | With a first k-point other than 1 `opticc` of the gfortran build ends with an error in `mom_mat` | Not followed up |
+| `SRC_optic/radint.f`, `mmatrix.f:234-`, terms between two local orbitals at `l` and `l+1` | Read, not tested: coefficients of the second orbital are taken with the index of the first, and the two tests on `lloor` look exchanged | Would matter only with local orbitals of different kinds at neighbouring `l` on one atom. WienX takes each orbital with its own index |
 | `SRC_afminput/afminput.f:1053` (`shiftpos`) and lines 332-371, limits rather than defects | (1) The image of an atom is looked for through the centring translations of the lattices F and B only; for a base-centred lattice (CXY, CXZ, CYZ) whose operation puts an atom on the centred copy of a position the program stops with "atom not found" (antiferromagnetic FeF2 in the cell of the WIEN2k example). (2) The matrix of the operation in Cartesian coordinates, which `clmcopy` uses for density matrices, is formed with the reciprocal lattice vectors on both sides; for a hexagonal lattice the result is not a rotation (MnTe: rows `1.5 -1.443 0`, `0.866 -1.5 0`). (3) Harmonics with L above 8 are not examined | (1) WienX looks through the centring of the C lattices as well. (2) The matrix is written as the original writes it, so that the files agree; WienX `clmcopy` does not copy density matrices yet and must not take this matrix when it does. (3) WienX examines every harmonic of the list for atoms that are not cubic |
 | `SRC_clmcopy/clmcopy.f`, use of a rule in both directions | One set of rules serves for both atoms of a pair. A rule that exchanges a cosine and a sine harmonic with opposite factors for the two (an operation that turns the local axes by a quarter of the period of the harmonic) holds in one direction only, and of the two lines that `afminput` writes for it `clmcopy` takes the first for both harmonics | Not met in any case tried. WienX `afminput` stops with a message when the rules it finds are of this kind, instead of writing a file that `clmcopy` would use wrongly |
 | `SRC_sgroup` (`reduce()` in the output of positions) | A coordinate closer than the tolerance to a whole number is written as 0, also when it is the image of a coordinate that is written as it is: an atom at x = 0.5000007 gets an image at 0.0000000 under x + 1/2 | The two atoms of the set differ by up to the tolerance from an exact pair; `dstart` of WienX then finds no operation between them. Only for coordinates within 0.00001 of such a value, which exact input rarely has; the exact-position step of WienX removes it (D-034) |

@@ -122,6 +122,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut shells, mut double_counting) = (None, None);
     let (mut cells, mut displacement, mut q_mesh, mut highest_temperature) = (None, None, None, None);
     let (mut born_mesh, mut dielectric) = (None, None);
+    let (mut dielectric_points, mut dielectric_above) = (None, None);
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -182,7 +183,10 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     _ => double_counting = Some(*value),
                 }
             }
-            ("-phonons" | "-displacement" | "-qmesh" | "-tmax" | "-born" | "-epsilon", 0) => {
+            (
+                "-phonons" | "-displacement" | "-qmesh" | "-tmax" | "-born" | "-epsilon" | "-epsilon-k" | "-epsilon-de",
+                0,
+            ) => {
                 let value = words
                     .next()
                     .ok_or_else(|| Error::Invalid(format!("{word} needs a value")))?;
@@ -192,6 +196,8 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     "-qmesh" => q_mesh = Some(*value),
                     "-born" => born_mesh = Some(*value),
                     "-epsilon" => dielectric = Some(*value),
+                    "-epsilon-k" => dielectric_points = Some(*value),
+                    "-epsilon-de" => dielectric_above = Some(*value),
                     _ => highest_temperature = Some(*value),
                 }
             }
@@ -296,15 +302,19 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         Some(cells) => {
             let mut settings = Phonons::new(cells, displacement, q_mesh, highest_temperature)?;
             settings.born = match (born_mesh, dielectric) {
-                (Some(mesh), dielectric) => Some(phonons::Born::new(mesh, dielectric)?),
-                (None, Some(_)) => {
+                (Some(mesh), dielectric) => Some(phonons::Born::new(
+                    mesh,
+                    dielectric,
+                    (dielectric_points, dielectric_above),
+                )?),
+                (None, _) if dielectric.or(dielectric_points).or(dielectric_above).is_some() => {
                     return Err(Error::Invalid(
                         "-epsilon belongs to -born: the splitting of the longitudinal modes needs the Born \
                          effective charges as well"
                             .into(),
                     ));
                 }
-                (None, None) => None,
+                (None, _) => None,
             };
             Some(settings)
         }
@@ -313,6 +323,8 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             .or(highest_temperature)
             .or(born_mesh)
             .or(dielectric)
+            .or(dielectric_points)
+            .or(dielectric_above)
             .is_some() =>
         {
             return Err(Error::Invalid(
@@ -1144,6 +1156,72 @@ fn born_cells(
     Ok((End::Converged, phases))
 }
 
+/// The unit cell without a displacement, numbered last (`-epsilon calculated`): it is initialised and converged
+/// like the cells of the Born charges, then `optics::static_dielectric` gives the dielectric tensor of the
+/// electrons in the axes of the vectors given to Phonopy. Returns how the cycle ended and the tensor with what
+/// it was made from, if it is there.
+#[allow(clippy::too_many_arguments)]
+fn dielectric_cell(
+    case: &str,
+    settings: &Phonons,
+    asked: &crate::optics::Asked,
+    unit: &Unit,
+    (for_init, hubbard): (&[&str], Option<&Hubbard>),
+    for_scf: &[&str],
+    number: usize,
+    iterations: &mut u32,
+    earlier: &str,
+    record: &mut Record,
+) -> Result<(End, Option<Value>)> {
+    if let Some(done) = phonons::dielectric_finished_in(earlier) {
+        return Ok((End::Converged, Some(done)));
+    }
+    let options = phonons::supercell_options(for_init, [1, 1, 1], unit.centring());
+    let options: Vec<&str> = options.iter().map(String::as_str).collect();
+    // no forces, and a density that is converged
+    let mut for_cycle: Vec<&str> = Vec::new();
+    let mut words = for_scf.iter();
+    while let Some(word) = words.next() {
+        if *word == "-fc" {
+            words.next();
+        } else {
+            for_cycle.push(word);
+        }
+    }
+    if !for_cycle.contains(&"-cc") {
+        for_cycle.extend(["-cc", "0.0001"]);
+    }
+    let name = format!("{case}_displacement_{number:03}");
+    let atoms = unit.atoms.len();
+    let started = json!({ "event": "displacement", "state": "started", "number": number, "of": number,
+        "kind": "dielectric", "inequivalent_atoms": unit.structure.sites.len(), "atoms": atoms,
+        "kpoints": asked.kpoints, "above_fermi_ry": asked.above });
+    start_cell(
+        case,
+        &name,
+        &unit.structure,
+        started,
+        &options,
+        hubbard,
+        settings.distance,
+        record,
+    )?;
+    let (end, ran) = labelled(case, &for_cycle, *iterations, (None, None, Some(number)), record)?;
+    *iterations += ran;
+    if end != End::Converged {
+        return Ok((end, None));
+    }
+    wienx_core::files::copy(format!("{case}.scf"), format!("{name}.scf"))?;
+    record.add(json!({ "event": "stage", "stage": "dielectric", "displacement": number }));
+    let found = crate::optics::static_dielectric(case, asked, hubbard.is_some(), Some(&unit.vectors))
+        .map_err(|e| Error::Invalid(format!("the dielectric tensor of the electrons: {e}")))?;
+    record.add(
+        json!({ "event": "displacement", "state": "finished", "number": number, "of": number, "kind": "dielectric",
+        "energy": last(case, ":ENE"), "dielectric": found }),
+    );
+    Ok((End::Converged, Some(found)))
+}
+
 /// The Born effective charges of all atoms of the unit cell from the phases of the displaced cells: for every
 /// atom moved, the changes of the polarization between its cells forth and back give its tensor with the
 /// operations of its site; the tensors of the other atoms follow by symmetry. With them the sum over the
@@ -1269,12 +1347,15 @@ fn displaced_cells(
         None => None,
     };
     let born_count = born.as_ref().map_or(0, |b| b.1.cells().len());
-    let all_cells = cells.len() + born_count;
+    // one more cell if the dielectric tensor of the electrons is calculated: the unit cell as it is
+    let optics = settings.born.as_ref().and_then(|b| b.calculated.as_ref());
+    let all_cells = cells.len() + born_count + usize::from(optics.is_some());
     record.add(
         json!({ "event": "phonopy", "version": found.version, "python": found.python,
         "space_group": asked["space_group"], "supercell": settings.supercell, "atoms": atoms,
         "primitive_atoms": asked["primitive_atoms"], "displacements": all_cells,
         "for_forces": cells.len(), "for_born_charges": born_count,
+        "for_dielectric": usize::from(optics.is_some()),
         "born_mesh": settings.born.as_ref().map(|b| b.mesh),
         "distance_angstrom": settings.distance }),
     );
@@ -1382,7 +1463,35 @@ fn displaced_cells(
         }
         None => None,
     };
-    let dielectric = settings.born.as_ref().and_then(|b| b.dielectric);
+    // the dielectric tensor of the electrons, if it is to be calculated: the unit cell without a displacement
+    let calculated = match optics {
+        Some(asked) => {
+            let (end, found) = dielectric_cell(
+                case,
+                settings,
+                asked,
+                &unit,
+                (for_init, hubbard),
+                &for_scf,
+                all_cells,
+                &mut iterations,
+                earlier,
+                record,
+            )?;
+            match found {
+                Some(found) => Some(found),
+                None => return Ok(end),
+            }
+        }
+        None => None,
+    };
+    let dielectric: Option<[[f64; 3]; 3]> = match &calculated {
+        Some(found) => Some(
+            serde_json::from_value(found["tensor"].clone())
+                .map_err(|_| Error::Invalid("the calculated dielectric tensor cannot be read".into()))?,
+        ),
+        None => settings.born.as_ref().and_then(|b| b.dielectric),
+    };
     // everything else is lattice dynamics: Phonopy
     record.add(json!({ "event": "stage", "stage": "phonons" }));
     finished.sort_by_key(|f| f.0);
@@ -1428,9 +1537,10 @@ fn displaced_cells(
         "imaginary_below": phonons::IMAGINARY_BELOW,
         "drift_ev_angstrom": answer["drift"],
         // the charges, if they were asked for; the longitudinal modes are split only with the dielectric
-        // tensor of the electrons, which is given and not calculated
+        // tensor of the electrons, which is given or calculated (independent particles)
         "born_charges": charges.clone().unwrap_or(Value::Bool(false)),
-        "dielectric": dielectric, "dielectric_given": dielectric.is_some(),
+        "dielectric": dielectric, "dielectric_given": dielectric.is_some() && calculated.is_none(),
+        "dielectric_calculated": calculated.clone().unwrap_or(Value::Bool(false)),
         "lo_to": answer["lo_to"],
         // what a spectrum needs: infrared intensities come with the Born charges, Raman ones do not exist here
         "intensities": { "infrared": !answer["gamma"]["infrared"].is_null(), "raman": false },
@@ -1440,7 +1550,8 @@ fn displaced_cells(
         json!({ "event": "phonons", "displacements": cells.len(), "atoms": atoms,
         "lowest_thz": lowest, "highest_thz": answer["mesh"]["highest"], "imaginary": imaginary,
         "dispersion": !lines.is_empty(), "born_charges": charges.is_some(), "lo_to": !answer["lo_to"].is_null(),
-        "infrared_intensities": !answer["gamma"]["infrared"].is_null() }),
+        "infrared_intensities": !answer["gamma"]["infrared"].is_null(),
+        "dielectric_calculated": calculated.is_some() }),
     );
     println!("phonons: {case}.phonons.json holds dispersion, density of states and thermal properties; FORCE_SETS and phonopy_params.yaml are for Phonopy");
     Ok(End::Converged)

@@ -889,6 +889,41 @@ describe("calculations", () => {
     expect(sent.settings.phonons.born_charges).toEqual({ k_mesh: [4, 4, 4], dielectric: [10.9] });
   });
 
+  it("asks for a calculated dielectric tensor with its k-points, which are not assumed", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "gaas phonons" } });
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "phonons" } });
+    expect(await dialog.findByText(/Phonopy 4\.16\.0 found/)).toBeTruthy();
+    expect(dialog.queryByLabelText("Dielectric tensor of the electrons")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Born effective charges"), { target: { value: "yes" } });
+    for (const label of ["K1", "K2", "K3"]) fireEvent.change(dialog.getByLabelText(label), { target: { value: "4" } });
+    expect(dialog.queryByLabelText(/k-points of the dielectric tensor/)).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Dielectric tensor of the electrons"), { target: { value: "calculated" } });
+    // the given value is not asked for any more, and the approximation is named
+    expect(dialog.queryByLabelText("Dielectric constant of the electrons (ε∞)")).toBeNull();
+    expect(dialog.getByText(/leaves out local fields and excitons/)).toBeTruthy();
+    expect(dialog.getByLabelText<HTMLInputElement>(/k-points of the dielectric tensor/).value).toBe("");
+    expect(dialog.getByLabelText<HTMLInputElement>(/States of the dielectric tensor up to/).value).toBe("4");
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("The number of k-points is needed.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText(/k-points of the dielectric tensor/), { target: { value: "5" } });
+    expect(await dialog.findByText("The number of k-points must be between 10 and 1000000.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText(/k-points of the dielectric tensor/), { target: { value: "8000" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: { phonons: Record<string, unknown> } };
+    expect(sent.settings.phonons.born_charges).toEqual({ k_mesh: [4, 4, 4], dielectric_calculated: { k_points: 8000, above_fermi_ry: 4 } });
+  });
+
   it("shows Born effective charges with their sum rule, and the longitudinal modes only where a dielectric constant was given", async () => {
     const charges = {
       mesh: [4, 4, 4] as [number, number, number],
@@ -924,8 +959,39 @@ describe("calculations", () => {
     const second = render(<App />);
     const limits = within(await screen.findByRole("table", { name: "Frequencies at the zone centre by direction" }));
     expect(limits.getByText(/8\.600/)).toBeTruthy();
-    expect(screen.getByText(/that tensor is not calculated by WienX/).textContent).toContain("diagonal 10.9, 10.9, 10.9");
+    expect(screen.getByText(/that tensor was not calculated here/).textContent).toContain("that was given (diagonal 10.9, 10.9, 10.9)");
     second.unmount();
+    // a calculated tensor is shown with what it was made from and what it leaves out
+    installFakeBackend({
+      jobs: [job],
+      phonons: {
+        ...PHONONS,
+        born_charges: charges,
+        dielectric: [[13.038, 0, 0], [0, 13.038, 0], [0, 0, 13.038]],
+        dielectric_given: false,
+        dielectric_calculated: {
+          tensor: [[13.038, 0, 0], [0, 13.038, 0], [0, 0, 13.038]],
+          axes: "Cartesian, those of the vectors given to Phonopy",
+          kpoints: 3000,
+          irreducible_kpoints: 104,
+          tetrahedra: 389,
+          above_fermi_ry: 3,
+          transitions_up_to_ry: 5.58,
+          gap_ry: 0.0386,
+          sum_rule_electrons: 10.699,
+          valence_electrons: 28,
+          approximation: "independent particles in the bands of the functional: no local fields, no excitons",
+        },
+        lo_to: { sum_rule_removed: charges.sum_rule.mean, limits: [{ towards: "x", direction: [0, 0.5, 0.5], frequencies: [0, 0, 0, 8.2, 8.2, 8.8] }] },
+      },
+    });
+    const withCalculated = render(<App />);
+    const made = (await screen.findByText(/it is the tensor of independent particles/)).textContent;
+    expect(made).toContain("that was calculated (diagonal 13.038, 13.038, 13.038)");
+    expect(made).toContain("from 3000 k-points in the zone (104 irreducible) and the states up to 3 Ry above the Fermi energy, with a gap of 0.0386 Ry");
+    expect(made).toContain("counts 10.7 of 28 valence electrons");
+    expect(made).toContain("Local fields and excitons are left out");
+    withCalculated.unmount();
     // infrared intensities come with the charges: lines of degenerate modes, the silent one with zero
     const diagonal = (x: number, z: number) => [[x, 0, 0], [0, x, 0], [0, 0, z]];
     const infrared = {

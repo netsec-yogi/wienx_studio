@@ -425,10 +425,13 @@ Phonons {
 }
 ```
 
-`phonons.born_charges: { k_mesh: [k1, k2, k3], dielectric?: number[] }` asks for the Born effective charges as
+`phonons.born_charges: { k_mesh: [k1, k2, k3], dielectric?: number[], dielectric_calculated?: { k_points?,
+above_fermi_ry? } }` asks for the Born effective charges as
 well (`-born K1,K2,K3`, each 1 to 24; D-066) and, with `dielectric` (one number, the three of the diagonal or the
 nine of the symmetric tensor, on the diagonal 1 to 1000; `-epsilon`), for the splitting of the longitudinal modes.
-The dielectric tensor of the electrons is not calculated and has no default.
+With `dielectric_calculated` instead (not both: 400) the tensor is calculated (`-epsilon calculated -epsilon-k N
+-epsilon-de E`; D-068): `k_points` in the whole zone, 10 to 1000000 (the engine takes 5000 if it is missing; the
+application always sends one), `above_fermi_ry` 0.5 to 50 (default 4). The dielectric tensor has no default.
 
 The job runs `wienx calculate … -phonons N1,N2,N3 [-displacement Å] [-qmesh M1,M2,M3] [-tmax K] [-born K1,K2,K3
 [-epsilon …]] -init … -scf …` (`job.phonon_options`). The engine refuses before anything runs if Phonopy is not found. The unit cell is
@@ -444,9 +447,13 @@ Iterations carry `displacement: number`. With Born charges the event `phonopy` a
 follow those with forces and carry `kind: "born"`: finished, they have `energy`, `occupied_bands`, `phase` (the
 whole phase along the three reciprocal vectors, wrapped), `largest_spread` and `phases` (the phase of every string
 of k-points, which a continued job reads back; left out of `displacement_records`), and no forces. Before each
-the stage `berry` is announced. Then `{ event: "born_charges", charges, dielectric }`. At the end stage `phonons` and
+the stage `berry` is announced. Then `{ event: "born_charges", charges, dielectric }`. If the dielectric tensor of the
+electrons is calculated (`born_charges.dielectric_calculated` of the settings), the event `phonopy` has
+`for_dielectric: 1` and one more cell follows, the unit cell as it is, with `kind: "dielectric"`, `kpoints` and
+`above_fermi_ry`; before its tensor the stage `dielectric` is announced, and finished it carries `energy` and
+`dielectric` (the `CalculatedDielectric` below), which a continued job reads back. At the end stage `phonons` and
 `{ event: "phonons", displacements, atoms, lowest_thz, highest_thz, imaginary, dispersion, born_charges, lo_to,
-infrared_intensities }`.
+infrared_intensities, dielectric_calculated }`.
 
 `JobSummary` of such a job has `displacements` (finished displaced cells) and `displacements_of` (how many
 Phonopy asked for; null before); `JobDetail` has `phonopy` (the event above), `displacement_records` (the last
@@ -464,8 +471,17 @@ PhononResult {                      case.phonons.json; frequencies in THz, imagi
     sum_rule: { mean: 3x3, largest }   the mean of the tensors over the atoms, which should vanish
     largest_phase_change: number    rad, between a cell forth and the cell back
   }
-  dielectric: 3x3 | null            as given by the user; never calculated
-  dielectric_given: boolean
+  dielectric: 3x3 | null            given by the user or calculated (D-068)
+  dielectric_given: boolean         true only for a given one
+  dielectric_calculated: false | {  CalculatedDielectric: independent particles in the bands of the functional
+    tensor: 3x3, axes: string       Cartesian, the axes of the vectors given to Phonopy
+    kpoints, irreducible_kpoints, tetrahedra: number
+    above_fermi_ry, transitions_up_to_ry, step_ry: number
+    spins: [{ spin: null | "up" | "dn", full_bands, bands, gap_ry, fermi_ry, sum_rule_electrons }]
+    gap_ry: number                  smallest gap between full and empty bands on the mesh
+    sum_rule_electrons: number, valence_electrons: number | null
+    approximation: string
+  }
   lo_to: null | {                   only with charges and dielectric tensor: the frequencies include the dipole-dipole part
     sum_rule_removed: 3x3           the mean that was taken off every tensor before
     limits: [{ towards: "b1" | "b2" | "b3" | "x" | "y" | "z", direction, frequencies }]   the zone centre approached from a direction

@@ -1104,8 +1104,34 @@ without symmetry, 7 in which the original fails.
     the axis with 3.70 and 3.75 given (measured 7.8 and 8.75). No other program was run for this: the checks
     are identities, and Phonopy's dipole-dipole term as a second way to the same charges and eigenvectors.
     Gates (2026-12-29): 470 Rust tests, 96 frontend tests, 24 end-to-end steps, all passed.
-  - *Limits.* The dielectric tensor of the electrons is not calculated: without a value from the user the
-    splitting of longitudinal and transverse optical modes of a polar crystal is missing. Born charges: not
+  - *Optics chain and the dielectric tensor of the electrons* (2026-12-29; D-068). `wienx optic`, `joint`, `kram`
+    are the three programs of WIEN2k for optical properties: momentum matrix elements, the imaginary part of the
+    dielectric function by the tetrahedron method (also for a metal), the real part by Kramers-Kronig with
+    conductivity, absorption, loss function, refraction, reflectivity, sum rules. `wienx epsilon` makes from a
+    converged insulator the dielectric tensor at zero frequency on a dense k-mesh, and a phonon calculation can ask
+    for it (`-epsilon calculated -epsilon-k N [-epsilon-de E]`; in the dialog "Calculated from the bands" with the
+    number of k-points, for which nothing is assumed) instead of a given value: one more cell, the unit cell as it
+    is, then the LO-TO splitting and the static dielectric constant use the calculated tensor. The page names the
+    approximation where the value appears: independent particles in the bands of the functional, no local fields,
+    no excitons, the gap of the bands. Evidence (`compare_optic.py`, 39 of 39 checks agree, GaAs, ZnO, Si, Ni with
+    two spins, on the files of the original): matrix elements within 1e-5 with `-as-wien2k`, `case.joint` within
+    8e-8 of its largest value, the seven files of `kram` digit for digit, `joint` of the original reads the file of
+    WienX; `wienx epsilon` equals the chain of the three programs without broadening within 8e-5 (GaAs 12.868,
+    ZnO 4.559 and 4.514, Si 12.495 on the small meshes of the test). Two defects of the original's `optic` were
+    found (D-40: terms between a local orbital and the angular momentum below it are lost; D-41: a table reused
+    across k-points with an unfilled margin); WienX has the terms, which makes the momentum Hermitian to 1e-5 where
+    the original is at 3e-3 (GaAs), and changes the dielectric function below 13.6 eV by 3e-3 (GaAs) or less.
+    In a phonon calculation: GaAs 13.04 (3000 k-points; 13.8 with 30000; measured 10.9), longitudinal mode 8.76 THz
+    beside the transverse 8.21; ZnO 4.73 and 4.74 (1000 k-points; measured 3.70 and 3.75). A golden test runs
+    `optic`, `joint`, `kram` and `epsilon` on the files of the original for silicon.
+    Gates (2026-12-29): 488 Rust tests, 97 frontend tests, 24 end-to-end steps, all passed.
+  - *Limits.* The calculated dielectric tensor of the electrons is that of independent particles and lies above
+    the measured one (20 to 30 % in the two examples), so the splitting comes out too small with it; it converges
+    slowly with the k-points and is not tested automatically; not for a metal, not with spin-orbit coupling, not
+    compared for a spin-polarized insulator, with Hubbard U, or for monoclinic and rhombohedral cells (the
+    calculation stops if the axes do not fit). Optics: no Drude term or plasma frequency, no other switch of
+    `joint`, no XMCD, no plots of the spectra in the application (command line only). Without a tensor, given or
+    calculated, the splitting of longitudinal and transverse optical modes of a polar crystal is missing. Born charges: not
     with spin-orbit coupling; a magnetic insulator and a rhombohedral lattice were not compared (two spins only
     on non-magnetic GaAs); the k-mesh of the phases and the size of the displacement are the user's to test;
     the displaced cells are those of the cell of the struct file (four primitive cells for lattice F).
