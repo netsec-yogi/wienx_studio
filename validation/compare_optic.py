@@ -302,7 +302,8 @@ def with_drude(name, g, c, sp, points, above):
     o = work / name / "original" / name
     h = work / name / "spectra_drude" / name
     linked(h, o, name, extensions)
-    out = run(h, "optics", name, "-numk", str(points), "-de", str(above), "-drude", "0.1", may_fail=True)
+    # -refine 1: the plasma frequency on the k-points themselves, as joint has it (without it: check (k))
+    out = run(h, "optics", name, "-numk", str(points), "-de", str(above), "-drude", "0.1", "-refine", "1", may_fail=True)
     if out.returncode != 0:
         report(False, f"(j) {name}: wienx optics -drude failed: {(out.stdout + out.stderr)[-400:]}"); return
     found = json.loads((h / f"{name}.optics.json").read_text())
@@ -320,7 +321,13 @@ def with_drude(name, g, c, sp, points, above):
         run(d, "joint", name, *([f"-{s}"] if s else []))
         for i, x in enumerate(plasma_of(d / f"{name}.outputjoint{s}")): squares[i] += x * x
     chain = [x ** 0.5 for x in squares]
-    worst = max(abs(x - y) for x, y in zip(ours, chain))
+    # ours has the states that are degenerate at a k-point taken together (the trace of the squared momentum over
+    # them, which does not depend on how the diagonalisation mixed them): never less than what joint has from
+    # case.mat_diag. The number of joint is kept beside it for every spin.
+    as_joint = [sum(spin["plasma_frequency_squared_as_joint_ev2"][i] for spin in found["spins"]) ** 0.5 for i in range(3)]
+    worst = max(abs(x - y) for x, y in zip(as_joint, chain))
+    together = max(x - y for x, y in zip(ours, as_joint))
+    lower = min(x - y for x, y in zip(ours, as_joint))
     k = work / name / "chain_drude_kram" / name
     linked(k, g, name, ["struct", "joint"])
     (k / f"{name}.inkram").write_text(f"  {found['broadening_ev']}\n  0.0\n  1\n {' '.join(repr(x) for x in ours)} 0 0 0\n 0.1 0.1 0.1 0.1 0.1 0.1\n")
@@ -333,11 +340,66 @@ def with_drude(name, g, c, sp, points, above):
             for key, column in (("epsilon_re", 1 + 2 * m), ("epsilon_im", 2 + 2 * m)):
                 curves = max(curves, max(abs(table[i][column] - v) / max(abs(v), 1.0) for i, v in enumerate(component[key])))
     low = found["components"][0]["reflectivity"][0]
-    report(worst <= 2e-4 and curves <= 2e-3 and found["intraband"] is True and low > 0.9,
-           f"(j) {name}: wienx optics -drude 0.1, {points} k-points: plasma frequency {' '.join(f'{x:.4f}' for x in ours)} eV; joint with switch 6 on the same mesh"
-           f"{', the squares of the two spins added' if sp else ''}: {' '.join(f'{x:.4f}' for x in chain)}; the dielectric function against kram with that Drude term "
+    report(worst <= 2e-4 and lower >= -1e-9 and curves <= 2e-3 and found["intraband"] is True and found["plasma_frequency_mesh"] is None and low > 0.9,
+           f"(j) {name}: wienx optics -drude 0.1 -refine 1, {points} k-points: plasma frequency as joint has it {' '.join(f'{x:.4f}' for x in as_joint)} eV; joint with switch 6 on the same mesh"
+           f"{', the squares of the two spins added' if sp else ''}: {' '.join(f'{x:.4f}' for x in chain)}; with the degenerate states of a k-point taken together "
+           f"{' '.join(f'{x:.4f}' for x in ours)} (up to {together:.4f} more); the dielectric function against kram with that Drude term "
            f"within {curves:.1e} of each value (the energies of case.joint again: 3e-4 of the lowest one, where the Drude term goes with its inverse cube); "
            f"reflectivity at {found['energies_ev'][0]:.3f} eV {low:.3f}")
+
+
+# What the finer mesh of k.p may differ by from lapw1 on the same mesh: the Fermi energy in Ry and the plasma
+# frequency as a fraction. The d bands of nickel are met less well than the bands of the sp metals.
+FINER = {"ni": (1.0e-3, 0.03)}
+
+
+def finer(name, o, c, sp, points, above):
+    """(k): the plasma frequency on the finer mesh of k.p against lapw1, lapw2, optic and joint on that mesh."""
+    extensions = ["struct", "in1", "in1c", "in2", "in2c", "vsp", "vspup", "vspdn", "vns", "vnsup", "vnsdn", "clmsum", "clmup", "clmdn", "klist", "kgen"]
+    h = work / name / "finer" / name
+    linked(h, o, name, extensions)
+    out = run(h, "optics", name, "-numk", str(points), "-de", str(above), "-refine", "3", may_fail=True)
+    if out.returncode != 0:
+        report(False, f"(k) {name}: wienx optics -refine 3 failed: {(out.stdout + out.stderr)[-400:]}"); return
+    found = json.loads((h / f"{name}.optics.json").read_text())
+    mesh = found["plasma_frequency_mesh"]
+    order = ["xx", "yy", "zz", "xy", "xz", "yz"]
+    ours = [0.0] * 3
+    for component in found["components"]:
+        for member in component["members"]:
+            if component["diagonal"]: ours[order.index(member)] = component["plasma_frequency_ev"]
+    on_the_mesh = [sum(spin["plasma_frequency_squared_on_the_mesh_ev2"][i] for spin in found["spins"]) ** 0.5 for i in range(3)]
+    d = work / name / "finer_direct" / name
+    linked(d, o, name, extensions)
+    in1 = d / f"{name}.in1{'c' if c else ''}"
+    lines = [f"K-VECTORS FROM UNIT:4   -9.0{above:10.1f} 99999   emin / de (emax=Ef+de) / nband" if line.startswith("K-VECTORS") else line for line in in1.read_text().splitlines()]
+    in1.write_text("\n".join(lines) + "\n")
+    (d / f"{name}.inop").write_text("99999 1\n-1000.0 1000.0 9999\n6\n1\n2\n3\n4\n5\n6\nOFF\n")
+    (d / f"{name}.injoint").write_text("    1  9999 9999\n   0.0000    0.00100   1.0000\neV\n     6\n     6\n   0.1 0.1 0.1 0.1 0.1 0.1\n")
+    spins = ["up", "dn"] if sp else [""]
+    flags = lambda s: [f"-{s}"] if s else []
+    run(d, "kgen", name, "-div", *(str(x) for x in mesh["divisions"]))
+    for s in spins: run(d, "lapw1", name, *c, *flags(s))
+    fermi = None
+    for s in spins:
+        said = run(d, "lapw2", name, *c, "-fermi", *flags(s)).stdout
+        fermi = float(re.search(r"Fermi energy\s+(-?[0-9.]+)", said).group(1))
+    squares = [0.0] * 3
+    for s in spins:
+        run(d, "optic", name, *c, *flags(s)); run(d, "joint", name, *flags(s))
+        for i, x in enumerate(plasma_of(d / f"{name}.outputjoint{s}")): squares[i] += x * x
+    direct = [x ** 0.5 for x in squares]
+    energy = abs(mesh["fermi_ry"] - fermi)
+    worst = max(abs(x - y) / y for x, y in zip(ours, direct))
+    coarse = max(abs(x - y) / y for x, y in zip(on_the_mesh, direct))
+    allowed = FINER.get(name, (5.0e-4, 0.01))
+    report(energy <= allowed[0] and worst <= allowed[1] and mesh["refinement"] == 3,
+           f"(k) {name}: wienx optics -refine 3, {points} k-points and {mesh['kpoints']} of k.p ({mesh['irreducible_kpoints']} irreducible, divisions "
+           f"{' '.join(str(x) for x in mesh['divisions'])}): plasma frequency {' '.join(f'{x:.4f}' for x in ours)} eV, Fermi energy {mesh['fermi_ry']:.5f} Ry; lapw1, lapw2 -fermi, "
+           f"optic and joint with switch 6 on that mesh: {' '.join(f'{x:.4f}' for x in direct)} eV, {fermi:.5f} Ry (apart by {worst:.1e} of the frequency and {energy:.1e} Ry; "
+           f"on the {points} k-points themselves {' '.join(f'{x:.4f}' for x in on_the_mesh)} eV, {coarse:.1e} apart). The bands of k.p meet the eigenvalues of the neighbouring "
+           f"k-points within {mesh['rms_difference_at_neighbours_ry'] * 1000:.2f} mRy (root mean square; {mesh['largest_difference_at_neighbours_ry'] * 1000:.2f} at most, "
+           f"{mesh['largest_difference_at_neighbours_unfitted_ry'] * 1000:.2f} before the fit of the states left out)")
 
 
 def spectra(name, o, c, sp, points, above):
@@ -408,6 +470,7 @@ def spectra(name, o, c, sp, points, above):
            f"keeps them in full); files of the cycle {'put back' if kept and not left else 'NOT put back'}")
     if name in METALS:
         with_drude(name, g, c, sp, points, above)
+        finer(name, o, c, sp, points, above)
 
 
 def one(name):

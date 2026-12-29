@@ -736,10 +736,25 @@ complete_up_to_ev: number          above_fermi_ry in eV: up to here every transi
 transitions_up_to_ev: number       the widest transition that entered the Kramers-Kronig relation and the sum rule
 broadening_ev, shift_ev: number
 metal: bool                        bands filled in part on this mesh
+plasma_frequency_mesh: null | {    for a metal: the finer mesh the plasma frequency was summed on (D-071); null if
+                                   it was summed on the k-points themselves (-refine 1, or a mesh fine enough)
+  refinement: number               times finer along each reciprocal vector
+  divisions: [number, number, number], kpoints, irreducible_kpoints, tetrahedra, bands: number
+  fermi_ry: number                 Fermi energy of the bands of this mesh
+  states_up_to_ry_above_fermi: number         the states of k·p
+  rms_difference_at_neighbours_ry: number     bands of k·p against the eigenvalues of the neighbouring k-points,
+                                              within neighbours_compared_within_ry_of_fermi of the Fermi energy
+  rms_difference_wanted_ry: number, neighbours_met: bool      false: more k-points are needed, the page says so
+  largest_difference_at_neighbours_ry, largest_difference_at_neighbours_unfitted_ry: number
+  eigenvalues_compared: number, largest_step_from_a_kpoint_per_bohr: number
+}
 intraband: bool                    whether the Drude term of the electrons at the Fermi energy is part of the curves
 drude_damping_ev: number | null    the damping that was given for it
 gap_ev: number | null              the gap of the bands on this mesh; null for a metal
-spins: [{ spin, bands, bands_with_electrons, full_bands, fermi_ry, gap_ry, sum_rule_electrons }]
+spins: [{ spin, bands, bands_with_electrons, full_bands, fermi_ry, gap_ry, sum_rule_electrons,
+          plasma_frequency_squared_ev2 (x, y, z; what the result is made of), plasma_frequency_squared_on_the_mesh_ev2
+          (with a finer mesh: the value on the k-points themselves), plasma_frequency_squared_as_joint_ev2 (as joint
+          with switch 6 has it from case.mat_diag), bands_at_fermi, degenerate_states_averaged }]
 sum_rule_electrons, valence_electrons: number
 approximation: string              what the spectra leave out, in words
 ```

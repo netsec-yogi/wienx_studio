@@ -6,6 +6,7 @@ pub mod berry;
 pub mod dielectric;
 pub mod dos;
 pub mod irreps;
+pub mod kdotp;
 pub mod kmesh;
 pub mod kmesh_files;
 mod kpath;

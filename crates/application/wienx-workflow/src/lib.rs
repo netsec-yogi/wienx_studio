@@ -351,7 +351,7 @@ const USAGE: &str = "usage:
                                     CASE.epsilon0.json. Independent particles in the bands of the functional:
                                     no local fields, no excitons. The files of the k-mesh of the cycle are
                                     put back afterwards. Not for a metal, not with spin-orbit coupling
-  wienx optics CASE -numk N [-de E] [-gamma G] [-shift S] [-drude D] [-orb]
+  wienx optics CASE -numk N [-de E] [-gamma G] [-shift S] [-drude D] [-refine M] [-orb]
                                     the optical spectra of a converged calculation: as wienx epsilon on N
                                     k-points of the whole zone (nothing is assumed for N), then joint and
                                     kram with the Lorentzian broadening G in eV (default 0.1) and the shift
@@ -360,7 +360,12 @@ const USAGE: &str = "usage:
                                     dielectric function, conductivity, absorption, loss function, refraction
                                     and reflectivity, complete up to E Ry (default 4). Spin up and down are
                                     summed. For a metal the plasma frequency along x, y, z is calculated
-                                    (joint, switch 6; the squares of the spins added) and reported; the
+                                    (as joint with switch 6; the squares of the spins added) and reported.
+                                    It is summed on a mesh of its own, M times finer along each reciprocal
+                                    vector, whose bands come from the momentum elements of the nearest of
+                                    the N k-points (k.p, with what the states left out do fitted to the
+                                    eigenvalues of the neighbouring k-points); without -refine as fine as
+                                    0.015 1/bohr, with -refine 1 on the N k-points themselves. The
                                     curves hold the transitions between the bands only unless -drude D gives
                                     the damping of the Drude term in eV (0.001 to 5), which is not calculated.
                                     The files of the k-mesh of the cycle are put back afterwards. Not with

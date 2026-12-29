@@ -837,6 +837,25 @@ export interface OpticalComponent {
 }
 
 /** The optical spectra of a calculation, as the engine wrote them (case.optics.json). */
+/** The finer mesh of the plasma frequency of a metal (`plasma_frequency_mesh` of `CASE.optics.json`). */
+export interface PlasmaFrequencyMesh {
+  /** How many times finer along each reciprocal vector than the mesh of the transitions. */
+  refinement: number;
+  divisions: [number, number, number];
+  /** Points in the whole zone. */
+  kpoints: number;
+  irreducible_kpoints: number;
+  /** Fermi energy of the bands of this mesh, Ry. */
+  fermi_ry: number;
+  /** Root mean square of the differences between the bands of k·p and the eigenvalues of the neighbouring k-points, Ry. */
+  rms_difference_at_neighbours_ry: number;
+  /** The root mean square up to which the bands of k·p are taken as good, Ry. */
+  rms_difference_wanted_ry: number;
+  /** Whether the root mean square is within that. */
+  neighbours_met: boolean;
+  largest_difference_at_neighbours_ry: number;
+}
+
 export interface OpticalSpectra {
   energies_ev: number[];
   components: OpticalComponent[];
@@ -852,6 +871,11 @@ export interface OpticalSpectra {
   broadening_ev: number;
   shift_ev: number;
   metal: boolean;
+  /**
+   * For a metal: the finer mesh that the plasma frequency was summed on, with the bands between the k-points from
+   * k·p. Null if it was summed on the k-points themselves; absent in files of older versions.
+   */
+  plasma_frequency_mesh?: PlasmaFrequencyMesh | null;
   /** Whether the Drude term of the electrons at the Fermi energy is part of the curves. */
   intraband: boolean;
   /** The damping of the Drude term that was given, eV; null or absent without one. */

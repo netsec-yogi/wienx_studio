@@ -5,7 +5,7 @@ import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { cornerName } from "./pages/jobs/BandPlot";
 import { JOB, PHONONS, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
-import type { BandStructure, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra } from "./types/api";
+import type { BandStructure, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra, PlasmaFrequencyMesh } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -665,6 +665,43 @@ describe("calculations", () => {
     expect((await screen.findByRole("note")).textContent).toContain("Ask for the spectra again with a damping of the Drude term");
     expect(screen.getByText("Plasma frequency of the electrons at the Fermi energy, xx = yy").nextElementSibling?.textContent).toBe("7.05 eV");
     expect(screen.getByText("Plasma frequency of the electrons at the Fermi energy, zz").nextElementSibling?.textContent).toBe("6.50 eV");
+
+    expect(screen.queryByText("Mesh of the plasma frequency")).toBeNull();
+    expect(screen.getByText(/slowly for the static constant of a semiconductor and for the plasma frequency of a metal/)).toBeTruthy();
+
+    // summed on the finer mesh of k.p: the mesh and how well its bands meet the neighbouring k-points are shown
+    cleanup();
+    const finer: PlasmaFrequencyMesh = {
+      refinement: 9,
+      divisions: [108, 108, 54],
+      kpoints: 629856,
+      irreducible_kpoints: 28756,
+      fermi_ry: 0.22276,
+      rms_difference_at_neighbours_ry: 0.00015,
+      rms_difference_wanted_ry: 0.002,
+      neighbours_met: true,
+      largest_difference_at_neighbours_ry: 0.00069,
+    };
+    installFakeBackend({ jobs: [withOptics], optics: { ...known, plasma_frequency_mesh: finer } });
+    window.location.hash = "#/jobs/j-o";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
+    expect((await screen.findByText("Mesh of the plasma frequency")).nextElementSibling?.textContent).toContain("629856 k-points (108 × 108 × 54)");
+    expect(screen.getByText("Bands of k·p against the eigenvalues of the neighbouring k-points").nextElementSibling?.textContent).toBe("0.15 mRy (root mean square)");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/The plasma frequency is summed on a finer mesh of its own/)).toBeTruthy();
+
+    // too few k-points for k.p: said, with what to do
+    cleanup();
+    installFakeBackend({
+      jobs: [withOptics],
+      optics: { ...known, plasma_frequency_mesh: { ...finer, rms_difference_at_neighbours_ry: 0.0062, neighbours_met: false } },
+    });
+    window.location.hash = "#/jobs/j-o";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("more than the 2 mRy wanted");
+    expect(screen.getByRole("alert").textContent).toContain("Ask for the spectra again with more k-points");
 
     // with the Drude term: the page says that the damping was given and is not a result
     cleanup();

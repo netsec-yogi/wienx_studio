@@ -434,3 +434,68 @@ fn the_plasma_frequency_and_the_drude_term_of_nickel() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Aluminium on 300 k-points (16 irreducible ones, six along each reciprocal vector), from the potential of a
+/// converged calculation of WIEN2k 24.1 (validation/golden/optic_al). On that mesh the plasma frequency is
+/// 10.35 eV; on 30000 k-points it is 12.36 eV and still rising, with the finer mesh of k.p 12.47 eV from 1000
+/// and from 5000 k-points (validation/compare_optic.py, SCIENTIFIC_VALIDATION.md).
+#[test]
+fn the_plasma_frequency_of_aluminium_on_the_finer_mesh() {
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/golden/optic_al");
+    let dir = std::env::temp_dir().join(format!("wienx-optics-al-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["struct", "in1", "in2", "vsp", "vns", "clmsum"] {
+        std::fs::copy(golden.join(format!("al.{name}")), dir.join(format!("al.{name}"))).unwrap();
+    }
+    let found = |options: &[&str]| -> (serde_json::Value, String) {
+        let mut args = vec!["optics", "al", "-numk", "300", "-de", "2"];
+        args.extend_from_slice(options);
+        let said = done(&dir, &args);
+        let text = std::fs::read_to_string(dir.join("al.optics.json")).unwrap();
+        (serde_json::from_str(&text).unwrap(), said)
+    };
+    let plasma = |all: &serde_json::Value| all["components"][0]["plasma_frequency_ev"].as_f64().unwrap();
+    let squared = |all: &serde_json::Value, key: &str| all["spins"][0][key][0].as_f64().unwrap();
+
+    // on the k-points themselves: what joint with switch 6 has
+    let (plain, _) = found(&["-refine", "1"]);
+    assert!(plain["plasma_frequency_mesh"].is_null());
+    assert!((plasma(&plain) - 10.350).abs() < 0.005, "{}", plasma(&plain));
+    let as_joint = squared(&plain, "plasma_frequency_squared_as_joint_ev2");
+    assert!((as_joint - plasma(&plain).powi(2)).abs() < 1e-6 * as_joint);
+
+    // as fine as needed, without being asked
+    let (finer, said) = found(&[]);
+    let mesh = &finer["plasma_frequency_mesh"];
+    assert_eq!(mesh["refinement"], 15);
+    assert_eq!(mesh["divisions"], serde_json::json!([90, 90, 90]));
+    assert_eq!(mesh["kpoints"], 729_000);
+    assert!((plasma(&finer) - 12.47).abs() < 0.19, "{}", plasma(&finer));
+    assert!((squared(&finer, "plasma_frequency_squared_on_the_mesh_ev2") - as_joint).abs() < 1e-9 * as_joint);
+    assert!((squared(&finer, "plasma_frequency_squared_as_joint_ev2") - as_joint).abs() < 1e-9 * as_joint);
+    // six k-points along a reciprocal vector are few: the bands of k.p miss the neighbours by more than wanted,
+    // and that is said
+    let rms = mesh["rms_difference_at_neighbours_ry"].as_f64().unwrap();
+    assert!(rms > 0.002 && rms < 0.01, "{rms}");
+    assert_eq!(mesh["neighbours_met"], false);
+    assert!(
+        said.contains("from k.p") && said.contains("take more k-points"),
+        "{said}"
+    );
+    // the Fermi energy of the finer mesh is that of the bands there
+    let fermi = mesh["fermi_ry"].as_f64().unwrap();
+    assert!((fermi - 0.4964).abs() < 0.002, "{fermi}");
+    // the files of the dense mesh are gone again
+    assert!(!dir.join("al.klist").exists() && !dir.join("al.vector").exists());
+
+    // the Drude term takes the plasma frequency of the finer mesh
+    let (drude, _) = found(&["-drude", "0.1"]);
+    assert!((plasma(&drude) - plasma(&finer)).abs() < 1e-9);
+    assert_eq!(drude["intraband"], true);
+
+    let refused = wienx(&dir, &["optics", "al", "-numk", "300", "-refine", "16"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("-refine needs a whole number from 1 to 15"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

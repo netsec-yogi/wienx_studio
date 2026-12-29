@@ -78,6 +78,8 @@ pub struct KMesh {
     pub map: Vec<u32>,
     /// Common denominator of [`KPoint::listed`].
     pub divisor: i64,
+    /// From internal coordinates to those of `case.klist`: `listed / divisor = Σ_i listing[l][i] internal[i]`.
+    pub listing: Matrix3,
     /// Irreducible tetrahedra, sorted.
     pub tetrahedra: Vec<Tetrahedron>,
 }
@@ -363,6 +365,12 @@ pub fn generate(s: &Structure, density: Density, shift: bool, reduction: Reducti
     }
 
     let divisor = list_coordinates(&mut points, n, &lattice, &primitive);
+    let listing: Matrix3 = if lattice.orthogonal {
+        let dual = dual(&primitive);
+        std::array::from_fn(|l| std::array::from_fn(|i| dual[i][l] * lattice.lengths[l]))
+    } else {
+        std::array::from_fn(|l| std::array::from_fn(|i| if l == i { 1.0 } else { 0.0 }))
+    };
     let tetrahedra = reduce_tetrahedra(&cell_tetrahedra(&reciprocal, n), n, &map, position);
     Ok(KMesh {
         divisions: n,
@@ -373,6 +381,7 @@ pub fn generate(s: &Structure, density: Density, shift: bool, reduction: Reducti
         points,
         map,
         divisor,
+        listing,
         tetrahedra,
     })
 }

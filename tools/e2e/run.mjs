@@ -758,6 +758,12 @@ try {
     // the plasma frequency is calculated: iron, both spins, a few eV on this small mesh
     const [first] = spectra.components;
     assert.ok(first.plasma_frequency_ev > 3 && first.plasma_frequency_ev < 12, `plasma frequency ${first.plasma_frequency_ev} eV`);
+    // summed on a finer mesh of its own, with the bands between the k-points from k.p: the page names the mesh
+    const mesh = spectra.plasma_frequency_mesh;
+    assert.ok(mesh && mesh.refinement > 1 && mesh.kpoints > 300 && mesh.rms_difference_at_neighbours_ry > 0, JSON.stringify(mesh));
+    assert.ok(spectra.spins.every((spin) => spin.plasma_frequency_squared_on_the_mesh_ev2[0] > 0 && spin.plasma_frequency_squared_ev2[0] > 0));
+    await page.getByText("Mesh of the plasma frequency").waitFor();
+    await page.getByText(new RegExp(`${mesh.kpoints} k-points \\(${mesh.divisions.join(" × ")}\\), bands between the 300 k-points from k·p`)).waitFor();
     await page.getByText(/Plasma frequency of the electrons at the Fermi energy, xx = yy = zz/).waitFor();
     // with a damping the Drude term is added, with the same plasma frequency, and the metal reflects
     const drude = await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_above_fermi_ry: 2, optics_drude_ev: 0.1 });

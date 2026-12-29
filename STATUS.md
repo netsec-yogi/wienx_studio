@@ -1160,14 +1160,34 @@ without symmetry, 7 in which the original fails.
     is too large by 185; D-43, with broadening the absorption coefficient of `kram` lacks the Drude term. A golden
     test on nickel; the end-to-end step asks iron for the Drude term and silicon in vain.
     Gates (2026-12-29): 492 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed.
-  - *Limits of the plasma frequency.* It converges slowly and not monotonically with the k-points: aluminium
-    11.75, 12.22, 12.15, 12.36 eV with 1000, 3000, 10000, 30000 (measured 12.5 ± 0.3, a published FLAPW
-    calculation 12.6), nickel 5.69 and 7.05 eV with 300 and 500. For hcp magnesium not even the order of the two
-    axes is settled on a small mesh: across / along the axis 6.48 / 5.31 eV with 500 k-points, 5.83 / 5.82 with
-    1000, 6.26 / 7.15 with 3000, 7.23 / 7.80 with 10000, 7.31 / 8.03 with 30000, 7.42 / 8.16 with 100000 (still
-    rising; no published value was found to compare with). The application does not test this. The damping is the user's number; a single Drude term
+  - *Finer mesh of the plasma frequency* (2026-12-29; D-071). The plasma frequency of a metal no longer waits
+    for a huge number of k-points. `wienx optics` sums it on a mesh of its own, finer along each reciprocal
+    vector until its points are within 0.015 bohr⁻¹ (`-refine M` gives the factor, `-refine 1` leaves the mesh as
+    it is), whose bands and momenta come from the momentum matrix elements of the nearest k-point (k·p), with
+    what the states left out do fitted to the eigenvalues of the neighbouring k-points. The Fermi energy is found
+    anew on that mesh. States that are degenerate at a k-point share the trace of the squared momentum. The page
+    shows the mesh and how well the bands of k·p meet the neighbouring k-points, and says so when more k-points
+    are needed (above 2 mRy root mean square). Results, k-points asked for → plasma frequency:
+    magnesium (across / along the axis) 500 → 7.50 / 8.20 eV in 10 s, 1000 → 7.52 / 8.19, 3000 → 7.49 / 8.20; on
+    the k-points themselves 6.5 / 5.3, 5.9 / 5.9, 6.3 / 7.2, and 7.42 / 8.16 with 100000 in 166 s, still rising.
+    Aluminium 300 → 12.35 (flagged: 6 mRy), 1000 → 12.47, 5000 → 12.47; on the k-points themselves 10.35, 11.75,
+    and 12.36 with 30000 (measured 12.5 ± 0.3, a published FLAPW calculation 12.6). Nickel 500 → 6.91,
+    3000 → 6.93; on the k-points themselves 7.05, 6.78, and 6.90 with 400000 in 172 s.
+    Evidence: check (k) of `compare_optic.py` — k·p from 1000 (Ni: 500) k-points on a mesh three times finer
+    against `lapw1`, `lapw2 -fermi`, `optic` and `joint` on that mesh: Mg 7.456 / 7.988 against 7.449 / 7.987 eV,
+    Fermi energy within 2e-6 Ry; Al 12.486 against 12.494, 2e-5 Ry; Ni 6.971 against 6.894 (1.1 per cent),
+    2e-4 Ry. Four unit tests of the k·p routine, a golden test on aluminium, the end-to-end step on iron.
+    Gates (2026-12-29): 498 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed.
+  - *Limits of the plasma frequency.* The finer mesh is as good as k·p is: within a few parts in a thousand
+    for the sp metals, about one per cent for nickel, whose d bands the basis of one k-point holds least well
+    (each spin of nickel alone is off by 2 to 4 per cent, the two in opposite directions: 24.1 and 23.9 eV²
+    against 24.6 and 23.0). The fit of the states left out is one number per state, the same in every direction.
+    Only the plasma frequency is summed on the finer mesh: the transitions between the bands stay on the k-points
+    asked for. At most 2 million points; every point costs a diagonalisation among the states up to 1 Ry above
+    the Fermi energy, which is seconds for these metals and has not been timed for a large cell. No published
+    value for magnesium was found to compare with. The application does not test this. The damping is the user's number; a single Drude term
     per axis, the same damping for all axes and both spins in the application (per column on the command line).
-    Run on cubic metals and one hexagonal one; no metal of lower symmetry. No Drude term off the diagonal. Not with spin-orbit coupling.
+    The finer mesh was run on cubic metals and one hexagonal one; no metal of lower symmetry. No Drude term off the diagonal. Not with spin-orbit coupling.
   - *Limits of the spectra.* Independent particles in the bands of the functional: no local fields, no excitons,
     the gap of the bands (a shift can be given by hand; it is the user's number). They change with the number of
     k-points and are not converged on the meshes of the tests; the application does not test the convergence. For

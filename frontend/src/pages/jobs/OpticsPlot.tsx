@@ -66,6 +66,7 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
   const valueTicks = energyTicks(bottom, top);
   const energyAxis = energyTicks(low, high);
   const statics = spectra.components.filter((component) => component.diagonal && component.static !== null);
+  const mesh = spectra.plasma_frequency_mesh ?? null;
   const plasma = spectra.components.filter((component) => component.diagonal && (component.plasma_frequency_ev ?? null) !== null);
   return (
     <div className="stack">
@@ -168,6 +169,20 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
             <dd className="num">{(component.plasma_frequency_ev ?? 0).toFixed(2)} eV</dd>
           </div>
         ))}
+        {mesh && plasma.length > 0 && (
+          <div>
+            <dt>Mesh of the plasma frequency</dt>
+            <dd className="num">
+              {mesh.kpoints} k-points ({mesh.divisions.join(" × ")}), bands between the {spectra.kpoints} k-points from k·p
+            </dd>
+          </div>
+        )}
+        {mesh && plasma.length > 0 && (
+          <div>
+            <dt>Bands of k·p against the eigenvalues of the neighbouring k-points</dt>
+            <dd className="num">{(mesh.rms_difference_at_neighbours_ry * 1000).toFixed(2)} mRy (root mean square)</dd>
+          </div>
+        )}
         {statics.map((component) => (
           <div key={component.label}>
             <dt>Static dielectric constant of the electrons, {component.label}</dt>
@@ -181,9 +196,19 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
           </dd>
         </div>
       </dl>
+      {mesh && plasma.length > 0 && !mesh.neighbours_met && (
+        <p className="notice notice--warning" role="alert">
+          The bands between the k-points miss the eigenvalues of the neighbouring k-points by more than the {(mesh.rms_difference_wanted_ry * 1000).toFixed(0)} mRy wanted: the plasma
+          frequency is less sure than it could be. Ask for the spectra again with more k-points.
+        </p>
+      )}
       <p className="muted">
-        The result changes with the number of k-points, slowly for the static constant of a semiconductor and for the plasma frequency of a metal: repeat it with more k-points before
-        it is used. The files of kram
+        The result changes with the number of k-points, slowly for the static constant of a semiconductor
+        {mesh ? "" : " and for the plasma frequency of a metal"}: repeat it with more k-points before it is used.
+        {mesh
+          ? " The plasma frequency is summed on a finer mesh of its own, whose bands come from the momentum matrix elements of the nearest k-point (k·p)."
+          : ""}{" "}
+        The files of kram
         (epsilon, sigmak, absorp, eloss, refraction, reflectivity, sumrules) are among the files of the calculation.
       </p>
     </div>

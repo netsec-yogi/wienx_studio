@@ -482,6 +482,22 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   `σ = 134.59 γ ω_p² / (ω² + γ²)` 1/(Ω cm) with energies in eV. `kram` adds `Re ε − 1` and `Im ε` to its columns
   after the transform and the broadening, and the sum rules then count the term too. In `wienx optics` the diagonal
   products are the pairs of a band with itself among the matrix elements of the transitions.
+- **Finer mesh of the plasma frequency** (`kdotp.rs`, `optics.rs`; D-071). Not in the original. For a metal
+  `wienx optics` sums the plasma frequency on a mesh `M` times finer along each reciprocal vector. A point of it
+  at `k + q`, `k` the nearest point of the mesh of the transitions (rounded along each reciprocal vector; with an
+  even `M` the points half-way go to the upper one), has the bands of the matrix
+  `H_nm = (ε_n + (1 − α_n) q²) δ_nm + 2 q·p_nm` in the states of `k` up to 1 Ry above the Fermi energy, and the
+  momenta `p'_ij = Σ c*_ni p_nm c_mj + q (δ_ij − Σ_n α_n c*_ni c_nj)`, so that the momentum of a band stays half
+  its slope. The point `k` is known at its irreducible point `k₀ = R k`: the bands are taken at `k₀ + R q`, with
+  `q` turned into the Cartesian axes of the matrix elements (`BR1` times the coordinates of `case.klist`). The
+  products `p'_a p'_b` are averaged over the operations as `optic` does; degenerate states (closer than 1e-6 Ry)
+  share the trace over their set. `α_n`, zero at first, is fitted to the eigenvalues at `k ± b_i/n_i`: for each
+  neighbour the matrix is diagonalised, `(E_band − ε_neighbour)/q²` of the lowest bands (those with electrons and
+  four more) is added to every state with the weight `|c_n,band|²`, and `α_n` is raised by the weighted mean;
+  four rounds. Then the Fermi energy of the finer mesh (`EFERMI` with the number of states that the weights of
+  the mesh of the transitions add up to) and `ω_p²` as above with the tetrahedra of the finer mesh. Default `M`:
+  the smallest odd number with the widest step of the mesh over `M` at most 0.015 bohr⁻¹, at most 15, lowered
+  while the finer mesh has more than 2 million points.
 - **Spectra for the plots** (`optics.rs`, `wienx optics`; D-069). The same dense mesh and matrix elements; the lower
   band of a pair is any band with electrons at some k-point (for a metal the cut tetrahedra of `joint`, with the
   occupations of `case.weight`). `joint` per spin on a mesh of 1 mRy in eV, the columns of the spins added
