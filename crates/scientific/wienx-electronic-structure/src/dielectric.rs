@@ -29,6 +29,8 @@ use std::fmt::Write as _;
 use wienx_core::fortran::exponential;
 use wienx_core::{Error, Result};
 
+type M3 = [[f64; 3]; 3];
+
 /// One Rydberg in eV as `kram` has it.
 pub const RYDBERG_EV: f64 = 13.605698;
 
@@ -630,6 +632,70 @@ fn opt0(
         return 0..0;
     }
     (mn - 1) as usize..mx as usize
+}
+
+/// The derivative of a symmetric tensor with respect to the position of an atom, `T[a][b][c] = dε_ab/du_c`,
+/// from its changes: `measured` holds displacements `u` of the atom with the change `D` of the tensor they made
+/// (both Cartesian), `rotations` the rotations (Cartesian) of the operations that leave the site of the atom in
+/// place. With `Σ_c T_abc u_c = D_ab`, the displacement `R u` makes the change `R D Rᵀ` for each of them; `T` is
+/// the least-squares solution of all these equations.
+///
+/// # Errors
+/// If the displacements and their images do not span the three directions.
+pub fn derivative_by_position(measured: &[([f64; 3], M3)], rotations: &[M3]) -> Result<[M3; 3]> {
+    let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let rotations = if rotations.is_empty() {
+        &[identity][..]
+    } else {
+        rotations
+    };
+    let mut uu = [[0.0; 3]; 3];
+    let mut du = [[[0.0; 3]; 3]; 3];
+    for (u, d) in measured {
+        for r in rotations {
+            let ru: [f64; 3] = std::array::from_fn(|i| (0..3).map(|j| r[i][j] * u[j]).sum());
+            let rd: M3 = std::array::from_fn(|i| {
+                std::array::from_fn(|j| {
+                    (0..3)
+                        .flat_map(|k| (0..3).map(move |l| (k, l)))
+                        .map(|(k, l)| r[i][k] * d[k][l] * r[j][l])
+                        .sum()
+                })
+            });
+            for j in 0..3 {
+                for i in 0..3 {
+                    uu[i][j] += ru[i] * ru[j];
+                }
+                for (a, row) in du.iter_mut().enumerate() {
+                    for (b, sums) in row.iter_mut().enumerate() {
+                        sums[j] += rd[a][b] * ru[j];
+                    }
+                }
+            }
+        }
+    }
+    let scale = (uu[0][0] + uu[1][1] + uu[2][2]) / 3.0;
+    if scale <= 0.0 {
+        return Err(Error::Invalid("no displacement of the atom".into()));
+    }
+    let s: M3 = std::array::from_fn(|i| std::array::from_fn(|j| uu[i][j] / scale));
+    let det = s[0][0] * (s[1][1] * s[2][2] - s[1][2] * s[2][1]) - s[0][1] * (s[1][0] * s[2][2] - s[1][2] * s[2][0])
+        + s[0][2] * (s[1][0] * s[2][1] - s[1][1] * s[2][0]);
+    if det.abs() < 1e-8 {
+        return Err(Error::Invalid(
+            "the displacements of an atom and their images do not span the three directions".into(),
+        ));
+    }
+    let c = |a: usize, b: usize, c: usize, d: usize| s[a][b] * s[c][d] - s[a][d] * s[c][b];
+    let inverse: M3 = [
+        [c(1, 1, 2, 2), c(0, 2, 2, 1), c(0, 1, 1, 2)],
+        [c(1, 2, 2, 0), c(0, 0, 2, 2), c(0, 2, 1, 0)],
+        [c(1, 0, 2, 1), c(0, 1, 2, 0), c(0, 0, 1, 1)],
+    ]
+    .map(|row| row.map(|x| x / det / scale));
+    Ok(std::array::from_fn(|a| {
+        std::array::from_fn(|b| std::array::from_fn(|j| (0..3).map(|k| du[a][b][k] * inverse[k][j]).sum()))
+    }))
 }
 
 /// What `joint` makes: the imaginary part of the dielectric function on the energy mesh.
@@ -1768,6 +1834,46 @@ fn refraction(e: Complex64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_derivative_of_a_tensor_by_the_position_of_an_atom() {
+        // a site with the rotations of the group 3m about z: one displacement and its images span all directions
+        let (c, s) = (-0.5, 0.75f64.sqrt());
+        let third = [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]];
+        let twice = [[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]];
+        let mirror = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let times = |a: &M3, b: &M3| -> M3 {
+            std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+        };
+        let one = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let group = [
+            one,
+            third,
+            twice,
+            mirror,
+            times(&mirror, &third),
+            times(&mirror, &twice),
+        ];
+        // a tensor of the third rank with that symmetry: the average of an arbitrary one over the group
+        let arbitrary =
+            |a: usize, b: usize, c: usize| ((a + 1) * (b + 1)) as f64 + 0.3 * c as f64 - 0.7 * (a * b * c) as f64;
+        let mut t = [[[0.0; 3]; 3]; 3];
+        for r in &group {
+            for (i, j, k) in (0..27).map(|n| (n / 9, n / 3 % 3, n % 3)) {
+                for (a, b, c) in (0..27).map(|n| (n / 9, n / 3 % 3, n % 3)) {
+                    t[i][j][k] += r[i][a] * r[j][b] * r[k][c] * arbitrary(a.min(b), a.max(b), c) / 6.0;
+                }
+            }
+        }
+        let u = [0.011, 0.004, -0.007];
+        let d: M3 = std::array::from_fn(|a| std::array::from_fn(|b| (0..3).map(|c| t[a][b][c] * u[c]).sum()));
+        let found = derivative_by_position(&[(u, d)], &group).unwrap();
+        for (i, j, k) in (0..27).map(|n| (n / 9, n / 3 % 3, n % 3)) {
+            assert!((found[i][j][k] - t[i][j][k]).abs() < 1e-12, "{i}{j}{k}");
+        }
+        // one direction alone does not give the tensor
+        assert!(derivative_by_position(&[(u, d)], &[]).is_err());
+    }
 
     const INJOINT: &str = "    1  9999 9999              : LOWER,UPPER and (optional) UPPER-VAL BANDINDEX\n   0.0000    0.00100   1.0000 : EMIN DE EMAX FOR ENERGYGRID IN ryd\neV                            : output units  eV / ryd  / cm-1\n     4                        : SWITCH\n     2                        : NUMBER OF COLUMNS\n   0.1  0.1  0.3              : BROADENING\n";
 

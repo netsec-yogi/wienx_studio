@@ -42,6 +42,42 @@ pub(crate) struct Phonons {
     pub highest_temperature: f64,
     /// Born effective charges, if they are asked for.
     pub born: Option<Born>,
+    /// Raman activities, if they are asked for.
+    pub raman: Option<Raman>,
+}
+
+/// The settings of the Raman activities: how the dielectric tensor of the electrons of every displaced unit cell
+/// is calculated.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Raman {
+    /// k-points in the whole zone and the upper limit of the states.
+    pub asked: crate::optics::Asked,
+    /// The transitions are summed on a mesh this many times finer, with the bands between the k-points from k·p.
+    pub finer: Option<u32>,
+}
+
+impl Raman {
+    /// From `-raman N`, `-raman-de E` and `-raman-finer M`.
+    pub(crate) fn new(kpoints: &str, above: Option<&str>, finer: Option<&str>) -> Result<Self> {
+        let finer = match finer {
+            None => None,
+            Some(text) => Some(
+                text.parse::<u32>()
+                    .ok()
+                    .filter(|m| (2..=15).contains(m))
+                    .ok_or_else(|| {
+                        Error::Invalid(format!(
+                            "-raman-finer needs a whole number from 2 to 15: how many times finer the mesh of the \
+                     transitions is than the k-points of -raman; got '{text}'"
+                        ))
+                    })?,
+            ),
+        };
+        Ok(Self {
+            asked: crate::optics::Asked::new(Some(kpoints), above)?,
+            finer,
+        })
+    }
 }
 
 /// The settings of the Born effective charges.
@@ -161,6 +197,7 @@ impl Phonons {
                 "-tmax needs a temperature in K",
             )?,
             born: None,
+            raman: None,
         })
     }
 }
@@ -613,15 +650,22 @@ pub(crate) fn finished_in(record: &str, atoms: usize) -> Vec<(usize, Vec<[f64; 3
         .collect()
 }
 
-/// The displaced cells for the Born effective charges that an earlier run finished, from its record of
-/// events: their numbers and their phases (as `Polarization::kept`).
+/// The displaced unit cells (for the Born effective charges, the Raman activities or both) that an earlier run
+/// finished, from its record of events: their numbers and what was found in them, `phases` (as
+/// `Polarization::kept`) and `dielectric` (as `optics::static_dielectric`), null where it was not made.
 pub(crate) fn born_finished_in(record: &str) -> Vec<(usize, Value)> {
     record
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|e| e["event"] == "displacement" && e["state"] == "finished" && e["kind"] == "born")
-        .filter_map(|e| Some((usize::try_from(e["number"].as_u64()?).ok()?, e.get("phases")?.clone())))
-        .filter(|(_, phases)| phases.is_object())
+        .filter(|e| {
+            e["event"] == "displacement" && e["state"] == "finished" && (e["kind"] == "born" || e["kind"] == "raman")
+        })
+        .filter_map(|e| {
+            Some((
+                usize::try_from(e["number"].as_u64()?).ok()?,
+                json!({ "phases": e["phases"], "dielectric": e["dielectric"] }),
+            ))
+        })
         .collect()
 }
 

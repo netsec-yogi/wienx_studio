@@ -124,6 +124,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut cells, mut displacement, mut q_mesh, mut highest_temperature) = (None, None, None, None);
     let (mut born_mesh, mut dielectric) = (None, None);
     let (mut dielectric_points, mut dielectric_above) = (None, None);
+    let (mut raman_points, mut raman_above, mut raman_finer) = (None, None, None);
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -185,7 +186,8 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 }
             }
             (
-                "-phonons" | "-displacement" | "-qmesh" | "-tmax" | "-born" | "-epsilon" | "-epsilon-k" | "-epsilon-de",
+                "-phonons" | "-displacement" | "-qmesh" | "-tmax" | "-born" | "-epsilon" | "-epsilon-k" | "-epsilon-de"
+                | "-raman" | "-raman-de" | "-raman-finer",
                 0,
             ) => {
                 let value = words
@@ -199,6 +201,9 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     "-epsilon" => dielectric = Some(*value),
                     "-epsilon-k" => dielectric_points = Some(*value),
                     "-epsilon-de" => dielectric_above = Some(*value),
+                    "-raman" => raman_points = Some(*value),
+                    "-raman-de" => raman_above = Some(*value),
+                    "-raman-finer" => raman_finer = Some(*value),
                     _ => highest_temperature = Some(*value),
                 }
             }
@@ -332,6 +337,17 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 }
                 (None, _) => None,
             };
+            settings.raman = match raman_points {
+                Some(points) => Some(phonons::Raman::new(points, raman_above, raman_finer)?),
+                None if raman_above.or(raman_finer).is_some() => {
+                    return Err(Error::Invalid(
+                        "-raman-de and -raman-finer belong to -raman N, the k-points of the dielectric tensor of \
+                         every displaced cell"
+                            .into(),
+                    ));
+                }
+                None => None,
+            };
             Some(settings)
         }
         None if displacement
@@ -341,10 +357,13 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             .or(dielectric)
             .or(dielectric_points)
             .or(dielectric_above)
+            .or(raman_points)
+            .or(raman_above)
+            .or(raman_finer)
             .is_some() =>
         {
             return Err(Error::Invalid(
-                "-displacement, -qmesh, -tmax, -born and -epsilon belong to -phonons".into(),
+                "-displacement, -qmesh, -tmax, -born, -epsilon and -raman belong to -phonons".into(),
             ));
         }
         None => None,
@@ -381,6 +400,10 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             (
                 born_mesh.is_some() && for_scf.contains(&"-so"),
                 "-born together with spin-orbit coupling (the Berry phase is not made for spinors)",
+            ),
+            (
+                raman_points.is_some() && for_scf.contains(&"-so"),
+                "-raman together with spin-orbit coupling (the matrix elements are not made for spinors)",
             ),
         ];
         if let Some((_, what)) = not_with.iter().find(|n| n.0) {
@@ -1068,15 +1091,17 @@ impl BornCells {
     }
 }
 
-/// The displaced unit cells of the Born effective charges (`-born`), numbered after the `first` displaced
-/// supercells of the phonons: each is initialised and converged like those, then the states of a regular mesh
-/// over the whole zone give its Berry phases. Returns how the last cycle ended and, if all are there, the
-/// phases of every cell (as `Polarization::kept`) in the order of Phonopy.
+/// The displaced unit cells of the Born effective charges (`-born`) and of the Raman activities (`-raman`),
+/// numbered after the `first` displaced supercells of the phonons: each is initialised and converged like
+/// those; for the Raman activities its dielectric tensor of the electrons is calculated, for the charges the
+/// states of a regular mesh over the whole zone give its Berry phases. Returns how the last cycle ended and, if
+/// all are there, what was found in every cell in the order of Phonopy: `phases` (as `Polarization::kept`) and
+/// `dielectric` (as `optics::static_dielectric`), null where it was not asked for.
 #[allow(clippy::too_many_arguments)]
 fn born_cells(
     case: &str,
     settings: &Phonons,
-    born: &phonons::Born,
+    (born, raman): (Option<&phonons::Born>, Option<&phonons::Raman>),
     unit: &Unit,
     wanted: &BornCells,
     (for_init, hubbard): (&[&str], Option<&Hubbard>),
@@ -1105,11 +1130,16 @@ fn born_cells(
     if !for_cycle.contains(&"-cc") {
         for_cycle.extend(["-cc", "0.0001"]);
     }
-    let divisions = born.mesh.map(|n| n.to_string());
+    let kind = if born.is_some() { "born" } else { "raman" };
     let mut phases = Vec::new();
     for (index, cell) in wanted.cells().iter().enumerate() {
         let number = first + index + 1;
-        if let Some(done) = finished.iter().find(|f| f.0 == number) {
+        // finished before, with everything that is asked for now
+        let complete = |found: &Value| {
+            (born.is_none() || found["phases"].is_object())
+                && (raman.is_none() || found["dielectric"]["tensor"].is_array())
+        };
+        if let Some(done) = finished.iter().rfind(|f| f.0 == number && complete(&f.1)) {
             phases.push(done.1.clone());
             continue;
         }
@@ -1121,7 +1151,7 @@ fn born_cells(
         let displaced = unit.displaced([1, 1, 1], &own, &positions, &equivalent, number)?;
         let name = format!("{case}_displacement_{number:03}");
         let started = json!({ "event": "displacement", "state": "started", "number": number, "of": all_cells,
-            "kind": "born", "atom": cell["atom"].as_u64().map(|a| a + 1), "vector_angstrom": cell["vector"],
+            "kind": kind, "atom": cell["atom"].as_u64().map(|a| a + 1), "vector_angstrom": cell["vector"],
             "inequivalent_atoms": displaced.sites.len(), "atoms": atoms,
             "space_group": cell["space_group"], "operations": cell["operations"] });
         start_cell(
@@ -1140,55 +1170,84 @@ fn born_cells(
             return Ok((end, phases));
         }
         wienx_core::files::copy(format!("{case}.scf"), format!("{name}.scf"))?;
-        // the states of the whole zone on a regular mesh, in the potential of the cycle
-        record.add(json!({ "event": "stage", "stage": "berry", "displacement": number }));
-        let mut for_mesh = vec!["-fbz", "-div"];
-        for_mesh.extend(divisions.iter().map(String::as_str));
-        programs::kgen(case, &for_mesh)?;
-        let filled = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
-        let complex = filled("in1c");
-        let spins: &[&str] = if filled("clmup") && filled("clmdn") {
-            &["up", "dn"]
-        } else {
-            &[""]
+        let energy = last(case, ":ENE");
+        // the dielectric tensor of the electrons of this cell, in the axes of the vectors given to Phonopy
+        let dielectric = match raman {
+            Some(raman) => {
+                record.add(json!({ "event": "stage", "stage": "dielectric", "displacement": number }));
+                crate::optics::static_dielectric(
+                    case,
+                    &raman.asked,
+                    raman.finer,
+                    hubbard.is_some(),
+                    Some(&unit.vectors),
+                )
+                .map_err(|e| {
+                    Error::Invalid(format!(
+                        "displacement {number}: the dielectric tensor of the electrons: {e}"
+                    ))
+                })?
+            }
+            None => Value::Null,
         };
-        for spin in spins {
-            let mut for_states: Vec<String> = Vec::new();
-            if complex {
-                for_states.push("-c".into());
+        let (kept, total) = match born {
+            Some(born) => {
+                // the states of the whole zone on a regular mesh, in the potential of the cycle
+                record.add(json!({ "event": "stage", "stage": "berry", "displacement": number }));
+                let divisions = born.mesh.map(|n| n.to_string());
+                let mut for_mesh = vec!["-fbz", "-div"];
+                for_mesh.extend(divisions.iter().map(String::as_str));
+                programs::kgen(case, &for_mesh)?;
+                let filled =
+                    |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
+                let complex = filled("in1c");
+                let spins: &[&str] = if filled("clmup") && filled("clmdn") {
+                    &["up", "dn"]
+                } else {
+                    &[""]
+                };
+                for spin in spins {
+                    let mut for_states: Vec<String> = Vec::new();
+                    if complex {
+                        for_states.push("-c".into());
+                    }
+                    if !spin.is_empty() {
+                        for_states.push(format!("-{spin}"));
+                    }
+                    if hubbard.is_some() {
+                        for_states.push("-orb".into());
+                    }
+                    programs::lapw1(case, &for_states.iter().map(String::as_str).collect::<Vec<_>>())?;
+                }
+                let found = polarization::compute(case, complex, spins, born.mesh, polarization::Expansion::default())
+                    .map_err(|e| Error::Invalid(format!("displacement {number}: {e}")))?;
+                // the phases are along the reciprocal vectors of the cell of the cycle: it has to be the cell of Phonopy
+                let products = unit.products();
+                let same = (0..3).all(|i| {
+                    (0..3).all(|j| {
+                        let ours: f64 = (0..3)
+                            .map(|k| found.cell.vectors[i][k] * found.cell.vectors[j][k])
+                            .sum();
+                        (ours - products[i][j]).abs() < 1e-6 * products[i][i].max(products[j][j])
+                    })
+                });
+                if !same {
+                    return Err(Error::Invalid(format!(
+                    "displacement {number}: the primitive vectors of the displaced cell are not the vectors that the \
+                     positions of the unit cell refer to; the Born effective charges are not available for this lattice"
+                )));
+                }
+                let kept = found.kept();
+                (kept, json!(found.total()))
             }
-            if !spin.is_empty() {
-                for_states.push(format!("-{spin}"));
-            }
-            if hubbard.is_some() {
-                for_states.push("-orb".into());
-            }
-            programs::lapw1(case, &for_states.iter().map(String::as_str).collect::<Vec<_>>())?;
-        }
-        let found = polarization::compute(case, complex, spins, born.mesh, polarization::Expansion::default())
-            .map_err(|e| Error::Invalid(format!("displacement {number}: {e}")))?;
-        // the phases are along the reciprocal vectors of the cell of the cycle: it has to be the cell of Phonopy
-        let products = unit.products();
-        let same = (0..3).all(|i| {
-            (0..3).all(|j| {
-                let ours: f64 = (0..3)
-                    .map(|k| found.cell.vectors[i][k] * found.cell.vectors[j][k])
-                    .sum();
-                (ours - products[i][j]).abs() < 1e-6 * products[i][i].max(products[j][j])
-            })
-        });
-        if !same {
-            return Err(Error::Invalid(format!(
-                "displacement {number}: the primitive vectors of the displaced cell are not the vectors that the \
-                 positions of the unit cell refer to; the Born effective charges are not available for this lattice"
-            )));
-        }
-        let kept = found.kept();
+            None => (Value::Null, Value::Null),
+        };
         record.add(
-            json!({ "event": "displacement", "state": "finished", "number": number, "of": all_cells, "kind": "born",
-            "energy": last(case, ":ENE"), "occupied_bands": kept["bands"], "phase": found.total(),
-            "largest_spread": kept["spread"], "phases": kept }),
+            json!({ "event": "displacement", "state": "finished", "number": number, "of": all_cells, "kind": kind,
+            "energy": energy, "occupied_bands": kept["bands"], "phase": total,
+            "largest_spread": kept["spread"], "phases": kept, "dielectric": dielectric }),
         );
+        let kept = json!({ "phases": kept, "dielectric": dielectric });
         phases.push(kept);
     }
     Ok((End::Converged, phases))
@@ -1300,7 +1359,7 @@ fn born_charges(unit: &Unit, wanted: &BornCells, born: &phonons::Born, phases: &
             if back < forth {
                 continue;
             }
-            let change = polarization::change(&phases[forth], &phases[back])?;
+            let change = polarization::change(&phases[forth]["phases"], &phases[back]["phases"])?;
             largest_change = change.iter().fold(largest_change, |l, c| l.max(c.abs()));
             // the change of the dipole of the cell over e, angstrom: phases over 2π times the vectors of the cell
             let dipole: [f64; 3] = std::array::from_fn(|k| (0..3).map(|i| change[i] / tpi * lattice[i][k]).sum());
@@ -1349,6 +1408,124 @@ fn born_charges(unit: &Unit, wanted: &BornCells, born: &phonons::Born, phases: &
     }))
 }
 
+/// The derivatives of the polarizability of the cell with respect to the positions of all atoms of the unit cell,
+/// `dα_ab/du_c` with `α = Ω (ε − 1)/4π`, from the dielectric tensors of the displaced cells: for every atom
+/// moved, the changes of the tensor between its cells forth and back give the derivative with the operations of
+/// its site; those of the other atoms follow by symmetry. With them the mean over the atoms, which the
+/// invariance against a translation wants to be zero.
+fn raman_derivatives(unit: &Unit, wanted: &BornCells, raman: &phonons::Raman, found: &[Value]) -> Result<Value> {
+    type M3 = [[f64; 3]; 3];
+    let garbled = || Error::Invalid("the answer of Phonopy to the displaced unit cells cannot be read".into());
+    let unreadable = || Error::Invalid("the dielectric tensor of a displaced cell cannot be read".into());
+    let cells = wanted.cells();
+    let lattice: M3 = serde_json::from_value(wanted.asked["lattice"].clone()).map_err(|_| garbled())?;
+    let volume = (lattice[0][0] * (lattice[1][1] * lattice[2][2] - lattice[1][2] * lattice[2][1])
+        - lattice[0][1] * (lattice[1][0] * lattice[2][2] - lattice[1][2] * lattice[2][0])
+        + lattice[0][2] * (lattice[1][0] * lattice[2][1] - lattice[1][1] * lattice[2][0]))
+        .abs();
+    let moved: Vec<(usize, [f64; 3])> = cells
+        .iter()
+        .map(|c| {
+            Some((
+                usize::try_from(c["atom"].as_u64()?).ok()?,
+                serde_json::from_value(c["vector"].clone()).ok()?,
+            ))
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(garbled)?;
+    let tensors: Vec<M3> = found
+        .iter()
+        .map(|f| serde_json::from_value(f["dielectric"]["tensor"].clone()).map_err(|_| unreadable()))
+        .collect::<Result<_>>()?;
+    if tensors.len() != moved.len() {
+        return Err(unreadable());
+    }
+    let to_polarizability = volume / (4.0 * std::f64::consts::PI);
+    let mut independent: Vec<(usize, [M3; 3])> = Vec::new();
+    let mut largest_change = 0.0f64;
+    for (index, (atom, _)) in moved.iter().enumerate() {
+        if independent.iter().any(|i| i.0 == *atom) {
+            continue;
+        }
+        let mut measured = Vec::new();
+        for (forth, (_, u)) in moved.iter().enumerate().filter(|m| m.1 .0 == *atom) {
+            let Some(back) = moved
+                .iter()
+                .position(|(a, v)| a == atom && (0..3).all(|d| (v[d] + u[d]).abs() < 1e-9))
+            else {
+                return Err(Error::Invalid(
+                    "a displacement for the Raman activities has no partner in the opposite direction".into(),
+                ));
+            };
+            if back < forth {
+                continue;
+            }
+            let change: M3 =
+                std::array::from_fn(|a| std::array::from_fn(|b| tensors[forth][a][b] - tensors[back][a][b]));
+            largest_change = change.iter().flatten().fold(largest_change, |l, c| l.max(c.abs()));
+            measured.push((u.map(|x| 2.0 * x), change));
+        }
+        let rotations: Vec<M3> =
+            serde_json::from_value(cells[index]["site_rotations"].clone()).map_err(|_| garbled())?;
+        let derivative = wienx_electronic_structure::dielectric::derivative_by_position(&measured, &rotations)?;
+        independent.push((
+            *atom,
+            derivative.map(|m| m.map(|row| row.map(|x| x * to_polarizability))),
+        ));
+    }
+    let images = wanted.asked["images"].as_array().ok_or_else(garbled)?;
+    let mut all: Vec<[M3; 3]> = Vec::with_capacity(images.len());
+    for image in images {
+        let of = usize::try_from(image["of"].as_u64().ok_or_else(garbled)?).map_err(|_| garbled())?;
+        let r: M3 = serde_json::from_value(image["rotation"].clone()).map_err(|_| garbled())?;
+        let t = independent.iter().find(|i| i.0 == of).ok_or_else(garbled)?.1;
+        let mut turned = [[[0.0; 3]; 3]; 3];
+        for (i, j, k) in (0..27).map(|n| (n / 9, n / 3 % 3, n % 3)) {
+            for (a, b, c) in (0..27).map(|n| (n / 9, n / 3 % 3, n % 3)) {
+                turned[i][j][k] += r[i][a] * r[j][b] * r[k][c] * t[a][b][c];
+            }
+        }
+        all.push(turned);
+    }
+    if all.len() != unit.atoms.len() {
+        return Err(garbled());
+    }
+    let count = all.len() as f64;
+    let mean: [M3; 3] = std::array::from_fn(|i| {
+        std::array::from_fn(|j| std::array::from_fn(|k| all.iter().map(|t| t[i][j][k]).sum::<f64>() / count))
+    });
+    let largest_mean = mean.iter().flatten().flatten().fold(0.0f64, |l, x| l.max(x.abs()));
+    let largest = all
+        .iter()
+        .flatten()
+        .flatten()
+        .flatten()
+        .fold(0.0f64, |l, x| l.max(x.abs()));
+    let gaps: Vec<f64> = found
+        .iter()
+        .filter_map(|f| f["dielectric"]["gap_ry"].as_f64())
+        .collect();
+    Ok(json!({
+        "kpoints": raman.asked.kpoints, "above_fermi_ry": raman.asked.above, "finer": raman.finer,
+        "transitions_mesh": found.first().map_or(Value::Null, |f| f["dielectric"]["transitions_mesh"].clone()),
+        "cells": cells.len(),
+        "volume_angstrom3": volume,
+        // [a][b][c]: the polarizability component ab for a displacement along c
+        "atoms": all.iter().zip(&unit.atoms).enumerate().map(|(n, (t, atom))| json!({
+            "atom": n + 1, "name": unit.structure.sites[atom.0].name.trim(), "inequivalent_atom": atom.0 + 1,
+            "position": atom.1, "derivative": t })).collect::<Vec<_>>(),
+        "independent_atoms": independent.iter().map(|i| i.0 + 1).collect::<Vec<_>>(),
+        "sum_rule": { "mean": mean, "largest": largest_mean, "largest_derivative": largest },
+        "largest_change_of_dielectric": largest_change,
+        "smallest_gap_ry": gaps.iter().copied().fold(f64::INFINITY, f64::min),
+        "units": "angstrom^2",
+        "axes": "Cartesian, those of the vectors given to Phonopy",
+        "approximation": "the dielectric tensor of the electrons at zero frequency, independent particles in the \
+                          bands of the functional (no local fields, no excitons), differentiated by finite \
+                          displacements: Raman scattering far from resonance",
+    }))
+}
+
 /// The volumes that the record of events names as finished, in the order of their calculation.
 /// A phonon calculation (`-phonons`): Phonopy names the displaced supercells of the unit cell
 /// (`case_unit.struct`, as the initialisation left it); each becomes `case.struct` with the atoms grouped that
@@ -1375,16 +1552,15 @@ fn displaced_cells(
     let cells = asked["displacements"].as_array().ok_or_else(garbled)?;
     let atoms = unit_atom.len();
     // the displaced unit cells of the Born effective charges are counted after those of the phonons
-    let born = match &settings.born {
-        Some(born) => Some((
-            born,
-            BornCells {
-                asked: phonons::ask(&found, "born", &unit.born_request(settings))?,
-            },
-        )),
-        None => None,
+    // (those of the Raman activities are the same cells)
+    let born = if settings.born.is_some() || settings.raman.is_some() {
+        Some(BornCells {
+            asked: phonons::ask(&found, "born", &unit.born_request(settings))?,
+        })
+    } else {
+        None
     };
-    let born_count = born.as_ref().map_or(0, |b| b.1.cells().len());
+    let born_count = born.as_ref().map_or(0, |b| b.cells().len());
     // one more cell if the dielectric tensor of the electrons is calculated: the unit cell as it is
     let optics = settings.born.as_ref().and_then(|b| b.calculated.as_ref());
     let all_cells = cells.len() + born_count + usize::from(optics.is_some());
@@ -1393,6 +1569,8 @@ fn displaced_cells(
         "space_group": asked["space_group"], "supercell": settings.supercell, "atoms": atoms,
         "primitive_atoms": asked["primitive_atoms"], "displacements": all_cells,
         "for_forces": cells.len(), "for_born_charges": born_count,
+        "unit_cells_for": { "born_charges": settings.born.is_some(), "raman": settings.raman.is_some() },
+        "raman_kpoints": settings.raman.as_ref().map(|r| r.asked.kpoints),
         "for_dielectric": usize::from(optics.is_some()),
         "born_mesh": settings.born.as_ref().map(|b| b.mesh),
         "distance_angstrom": settings.distance }),
@@ -1476,12 +1654,12 @@ fn displaced_cells(
         finished.push((number, forces));
     }
     // the Born effective charges: Berry phases of the unit cell with an atom moved forth and back
-    let charges = match &born {
-        Some((born_settings, wanted)) => {
+    let (charges, raman) = match &born {
+        Some(wanted) => {
             let (end, phases) = born_cells(
                 case,
                 settings,
-                born_settings,
+                (settings.born.as_ref(), settings.raman.as_ref()),
                 &unit,
                 wanted,
                 (for_init, hubbard),
@@ -1494,12 +1672,26 @@ fn displaced_cells(
             if end != End::Converged {
                 return Ok(end);
             }
-            let charges = born_charges(&unit, wanted, born_settings, &phases)?;
-            record.add(json!({ "event": "born_charges", "charges": charges,
-                "dielectric": born_settings.dielectric }));
-            Some(charges)
+            let charges = match &settings.born {
+                Some(born_settings) => {
+                    let charges = born_charges(&unit, wanted, born_settings, &phases)?;
+                    record.add(json!({ "event": "born_charges", "charges": charges,
+                        "dielectric": born_settings.dielectric }));
+                    Some(charges)
+                }
+                None => None,
+            };
+            let raman = match &settings.raman {
+                Some(raman_settings) => {
+                    let derivatives = raman_derivatives(&unit, wanted, raman_settings, &phases)?;
+                    record.add(json!({ "event": "raman_derivatives", "derivatives": derivatives }));
+                    Some(derivatives)
+                }
+                None => None,
+            };
+            (charges, raman)
         }
-        None => None,
+        None => (None, None),
     };
     // the dielectric tensor of the electrons, if it is to be calculated: the unit cell without a displacement
     let calculated = match optics {
@@ -1544,6 +1736,10 @@ fn displaced_cells(
             "charges": charges["atoms"].as_array().into_iter().flatten().map(|a| a["charge"].clone()).collect::<Vec<_>>(),
             "dielectric": dielectric });
     }
+    if let Some(raman) = &raman {
+        request["raman"] = json!({
+            "derivatives": raman["atoms"].as_array().into_iter().flatten().map(|a| a["derivative"].clone()).collect::<Vec<_>>() });
+    }
     let answer = phonons::ask(&found, "results", &request)?;
     let lines = answer["bands"].as_array().cloned().unwrap_or_default();
     let on_path = lines
@@ -1580,8 +1776,10 @@ fn displaced_cells(
         "dielectric": dielectric, "dielectric_given": dielectric.is_some() && calculated.is_none(),
         "dielectric_calculated": calculated.clone().unwrap_or(Value::Bool(false)),
         "lo_to": answer["lo_to"],
-        // what a spectrum needs: infrared intensities come with the Born charges, Raman ones do not exist here
-        "intensities": { "infrared": !answer["gamma"]["infrared"].is_null(), "raman": false },
+        "raman": raman.clone().unwrap_or(Value::Bool(false)),
+        // what a spectrum needs: infrared intensities come with the Born charges, Raman activities with the
+        // dielectric tensors of the displaced unit cells
+        "intensities": { "infrared": !answer["gamma"]["infrared"].is_null(), "raman": !answer["gamma"]["raman"].is_null() },
     });
     programs::replace(&format!("{case}.phonons.json"), format!("{all}\n").as_bytes())?;
     record.add(
@@ -1589,6 +1787,7 @@ fn displaced_cells(
         "lowest_thz": lowest, "highest_thz": answer["mesh"]["highest"], "imaginary": imaginary,
         "dispersion": !lines.is_empty(), "born_charges": charges.is_some(), "lo_to": !answer["lo_to"].is_null(),
         "infrared_intensities": !answer["gamma"]["infrared"].is_null(),
+        "raman_activities": !answer["gamma"]["raman"].is_null(),
         "dielectric_calculated": calculated.is_some() }),
     );
     println!("phonons: {case}.phonons.json holds dispersion, density of states and thermal properties; FORCE_SETS and phonopy_params.yaml are for Phonopy");

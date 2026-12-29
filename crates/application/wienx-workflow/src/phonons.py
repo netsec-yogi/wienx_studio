@@ -195,6 +195,61 @@ def infrared(phonon, charges, nac_factor, dielectric):
     return out
 
 
+def raman(phonon, derivatives):
+    """The Raman tensors of the modes at the zone centre from the derivatives of the polarizability of the cell
+    with respect to the positions of the atoms of the primitive cell (angstrom^2; [k, a, b, c]: component ab for
+    atom k moved along c): `dα_ab/dQ_m = Σ_kc (dα_ab/du_kc) e_m(kc)/sqrt(M_k)` in angstrom^2/sqrt(amu), and the
+    activity of a powder `45 a² + 7 γ²` with the mean `a` and the anisotropy `γ` of that tensor."""
+    frequencies = np.array(phonon.qpoints.frequencies[0], dtype=float)
+    vectors = np.array(phonon.qpoints.eigenvectors[0])
+    masses = np.array(phonon.primitive.masses, dtype=float)
+    atoms = len(masses)
+    if derivatives.shape != (atoms, 3, 3, 3) or vectors.shape != (3 * atoms, 3 * atoms):
+        raise RuntimeError("the derivatives of the polarizability do not belong to the eigenvectors of the primitive cell")
+    weighted = (derivatives / np.sqrt(masses)[:, None, None, None]).transpose(1, 2, 0, 3).reshape(3, 3, 3 * atoms)
+    acoustic = set(int(i) for i in np.argsort(np.abs(frequencies))[:3])
+
+    def invariants(t):
+        mean = (t[0, 0] + t[1, 1] + t[2, 2]) / 3.0
+        anisotropy = (0.5 * (abs(t[0, 0] - t[1, 1]) ** 2 + abs(t[1, 1] - t[2, 2]) ** 2 + abs(t[2, 2] - t[0, 0]) ** 2)
+                      + 3.0 * (abs(t[0, 1]) ** 2 + abs(t[0, 2]) ** 2 + abs(t[1, 2]) ** 2))
+        return float(abs(mean) ** 2), float(anisotropy)
+
+    modes = []
+    for m in range(3 * atoms):
+        vector = vectors[:, m]
+        # at the zone centre an eigenvector is real up to a phase: the phase of its largest component is taken off
+        largest = vector[np.argmax(np.abs(vector))]
+        vector = vector * (np.conj(largest) / abs(largest))
+        tensor = weighted @ vector
+        tensor = 0.5 * (tensor + tensor.T)
+        mean2, anisotropy2 = invariants(tensor)
+        modes.append({"frequency": float(frequencies[m]), "acoustic": m in acoustic,
+                      "tensor": np.real(tensor).tolist(), "largest_imaginary_part": float(np.abs(np.imag(tensor)).max()),
+                      "mean_squared": mean2, "anisotropy_squared": anisotropy2,
+                      "activity": 45.0 * mean2 + 7.0 * anisotropy2})
+    lines = []
+    for m in np.argsort(frequencies):
+        m = int(m)
+        if lines and not modes[m]["acoustic"] and not lines[-1]["acoustic"] and abs(frequencies[m] - frequencies[lines[-1]["modes"][-1]]) < DEGENERATE_WITHIN:
+            lines[-1]["modes"].append(m)
+        elif lines and modes[m]["acoustic"] and lines[-1]["acoustic"]:
+            lines[-1]["modes"].append(m)
+        else:
+            lines.append({"modes": [m], "acoustic": modes[m]["acoustic"]})
+    for line in lines:
+        mean2 = sum(modes[m]["mean_squared"] for m in line["modes"])
+        anisotropy2 = sum(modes[m]["anisotropy_squared"] for m in line["modes"])
+        line["frequency"] = float(np.mean(frequencies[line["modes"]]))
+        line["mean_squared"], line["anisotropy_squared"] = mean2, anisotropy2
+        line["activity"] = 45.0 * mean2 + 7.0 * anisotropy2
+        # scattered light polarized across over along the polarization of the incoming light, for a powder
+        line["depolarization"] = None if 45.0 * mean2 + 4.0 * anisotropy2 <= 0.0 else 3.0 * anisotropy2 / (45.0 * mean2 + 4.0 * anisotropy2)
+        # what does not depend on the choice among degenerate eigenvectors: the sum of the squares of each element
+        line["squares"] = sum(np.array(modes[m]["tensor"]) ** 2 for m in line["modes"]).tolist()
+    return {"units": "angstrom^4/amu", "tensor_units": "angstrom^2/sqrt(amu)", "modes": modes, "lines": lines}
+
+
 def results(request):
     import phonopy
     from phonopy.file_IO import write_FORCE_SETS
@@ -239,6 +294,19 @@ def results(request):
             phonon.save("phonopy_params.yaml", settings={"force_sets": True, "force_constants": True})
             answer["lo_to"] = {"sum_rule_removed": mean.tolist()}
 
+    # the derivatives of the polarizability by the positions of the atoms: Raman tensors at the zone centre
+    derivatives = request.get("raman")
+    if derivatives is not None:
+        of_unit = np.array(derivatives["derivatives"], dtype=float)
+        supercell = phonon.supercell
+        unit_atom = [int(supercell.u2u_map[i]) for i in supercell.s2u_map]
+        if of_unit.shape != (max(unit_atom) + 1, 3, 3, 3):
+            raise RuntimeError("the derivatives of the polarizability do not belong to the atoms of the unit cell")
+        # a translation of the crystal changes nothing: the mean over the atoms is taken off, and told
+        raman_mean = of_unit.mean(axis=0)
+        of_unit = of_unit - raman_mean
+        raman_primitive = np.array([of_unit[unit_atom[s]] for s in phonon.primitive.p2s_map])
+
     # the dispersion: every segment with its own points
     paths = [np.linspace(np.array(s["from"], dtype=float), np.array(s["to"], dtype=float), int(s["points"])) for s in request["path"]]
     if paths:
@@ -271,6 +339,9 @@ def results(request):
     if born is not None:
         gamma["infrared"] = infrared(phonon, born_primitive, nac_factor, born.get("dielectric"))
         gamma["infrared"]["sum_rule_removed"] = mean.tolist()
+    if derivatives is not None:
+        gamma["raman"] = raman(phonon, raman_primitive)
+        gamma["raman"]["sum_rule_removed"] = raman_mean.tolist()
     if born is not None and born.get("dielectric") is not None:
         # the limit of small wave vectors along each reciprocal vector of the primitive cell and along the
         # Cartesian axes: the frequencies with the field of the longitudinal modes
@@ -306,6 +377,8 @@ def results(request):
                                   "raman": allowed[n][1] and not translation})
             if "infrared" in gamma:
                 gamma["sets"][-1]["intensity"] = float(sum(gamma["infrared"]["modes"][int(i)]["intensity"] for i in indices))
+            if "raman" in gamma:
+                gamma["sets"][-1]["raman_activity"] = float(sum(gamma["raman"]["modes"][int(i)]["activity"] for i in indices))
     except Exception as error:  # the representations are an extra: the frequencies stand without them
         gamma["no_representations"] = str(error) or type(error).__name__
     answer["gamma"] = gamma
