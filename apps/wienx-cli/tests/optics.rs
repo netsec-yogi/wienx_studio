@@ -2,6 +2,7 @@
 //! files of the original after its cycle with 200 k-points, and what its three programs wrote with the
 //! templates), and the static dielectric tensor that `wienx epsilon` makes from the same density.
 
+use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -152,6 +153,153 @@ fn the_static_dielectric_tensor_of_silicon() {
         (vec!["epsilon", "si", "-k", "5"], "from 10 to 1000000"),
         (vec!["epsilon", "si", "-de", "0.1"], "0.5 to 50"),
         (vec!["epsilon", "si", "-so"], "does not know the option"),
+    ] {
+        let out = wienx(&dir, &args);
+        let message = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success() && message.contains(word), "{word}: {message}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_optical_spectra_of_silicon() {
+    let dir = with_files(
+        "spectra",
+        &["struct", "in1", "in2", "vsp", "vns", "clmsum", "klist", "kgen"],
+    );
+    let said = done(&dir, &["optics", "si", "-numk", "200", "-de", "2.0", "-gamma", "0.05"]);
+    assert!(
+        said.contains("si.optics.json holds the spectra up to 27.21 eV"),
+        "{said}"
+    );
+    let found: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("si.optics.json")).unwrap()).unwrap();
+    assert!(
+        found["approximation"]
+            .as_str()
+            .unwrap()
+            .contains("independent particles"),
+        "{found}"
+    );
+    // cubic: one component stands for the three, and nothing off the diagonal is written
+    let components = found["components"].as_array().unwrap();
+    assert_eq!(components.len(), 1, "{}", found["components"]);
+    let only = &components[0];
+    assert_eq!(
+        (&only["label"], &only["diagonal"]),
+        (&json!("xx = yy = zz"), &json!(true))
+    );
+    let energies: Vec<f64> = found["energies_ev"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e.as_f64().unwrap())
+        .collect();
+    let of = |key: &str| -> Vec<f64> {
+        only[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect()
+    };
+    for key in [
+        "epsilon_re",
+        "epsilon_im",
+        "conductivity",
+        "absorption",
+        "loss",
+        "refractive_index",
+        "extinction",
+        "reflectivity",
+    ] {
+        assert_eq!(of(key).len(), energies.len(), "{key}");
+    }
+    // what the file says about itself
+    assert_eq!(
+        (&found["kpoints"], &found["metal"], &found["intraband"]),
+        (&json!(200), &json!(false), &json!(false))
+    );
+    assert_eq!(
+        (&found["broadening_ev"], &found["shift_ev"]),
+        (&json!(0.05), &json!(0.0))
+    );
+    let complete = found["complete_up_to_ev"].as_f64().unwrap();
+    assert!(
+        (complete - 2.0 * 13.605_698).abs() < 1e-3 && energies.last().unwrap() <= &(complete + 1e-9),
+        "{complete}"
+    );
+    // the static value is the one wienx epsilon finds on the same mesh (the test above: 14.7 within 0.3)
+    let fixed = only["static"].as_f64().unwrap();
+    assert!((fixed - 14.7).abs() < 0.3, "{fixed}");
+    // the curves are those of the file of kram, row by row: energy, Re, Im of the first column
+    let table = rows(&std::fs::read_to_string(dir.join("si.epsilon")).unwrap());
+    let (re, im) = (of("epsilon_re"), of("epsilon_im"));
+    for (i, energy) in energies.iter().enumerate() {
+        let row = &table[i];
+        assert!((row[0] - energy).abs() < 1e-5, "{row:?} {energy}");
+        assert!(
+            (row[1] - re[i]).abs() < 1e-5 * re[i].abs().max(1.0),
+            "{row:?} {}",
+            re[i]
+        );
+        assert!(
+            (row[2] - im[i]).abs() < 1e-5 * im[i].abs().max(1.0),
+            "{row:?} {}",
+            im[i]
+        );
+    }
+    // n and k are the root of epsilon, the reflectivity that of normal incidence, the loss -Im 1/epsilon
+    let (n, k, r, loss) = (of("refractive_index"), of("extinction"), of("reflectivity"), of("loss"));
+    for i in (0..energies.len()).step_by(17) {
+        assert!(
+            (n[i] * n[i] - k[i] * k[i] - re[i]).abs() < 1e-8 * re[i].abs().max(1.0),
+            "n, k at {i}"
+        );
+        assert!(
+            (2.0 * n[i] * k[i] - im[i]).abs() < 1e-8 * im[i].abs().max(1.0),
+            "n, k at {i}"
+        );
+        let normal = ((n[i] - 1.0).powi(2) + k[i] * k[i]) / ((n[i] + 1.0).powi(2) + k[i] * k[i]);
+        assert!((r[i] - normal).abs() < 1e-10, "reflectivity at {i}");
+        assert!(
+            (loss[i] - im[i] / (re[i] * re[i] + im[i] * im[i])).abs() < 1e-10,
+            "loss at {i}"
+        );
+    }
+    // the files of the cycle are put back
+    for extension in ["in1", "klist", "kgen"] {
+        assert_eq!(
+            std::fs::read(dir.join(format!("si.{extension}"))).unwrap(),
+            std::fs::read(golden().join(format!("si.{extension}"))).unwrap(),
+            "si.{extension}"
+        );
+    }
+    // a shift moves the absorption edge up, and no static value is given with it
+    done(&dir, &["optics", "si", "-numk", "200", "-de", "2.0", "-shift", "1.0"]);
+    let shifted: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("si.optics.json")).unwrap()).unwrap();
+    assert_eq!(
+        (&shifted["shift_ev"], &shifted["components"][0]["static"]),
+        (&json!(1.0), &serde_json::Value::Null)
+    );
+    // what is refused: no k-points, values out of range, options that do not exist
+    for (args, word) in [
+        (vec!["optics", "si"], "optics needs -numk N"),
+        (vec!["optics", "si", "-numk", "5"], "from 10 to 1000000"),
+        (vec!["optics", "si", "-numk", "200", "-gamma", "9"], "from 0 to 5"),
+        (vec!["optics", "si", "-numk", "200", "-shift", "-1"], "from 0 to 20"),
+        (vec!["optics", "si", "-numk", "200", "-so"], "does not know the option"),
+        (vec!["calculate", "si", "-post"], "-post needs -bands, -dos or -optics"),
+        (vec!["calculate", "si", "-post", "-optics"], "optics needs -numk N"),
+        (
+            vec!["calculate", "si", "-scf", "-so", "-optics", "-numk", "200"],
+            "does not go with spin-orbit",
+        ),
+        (
+            vec!["calculate", "si", "-phonons", "2,2,2", "-optics", "-numk", "200"],
+            "-bands, -dos or -optics",
+        ),
     ] {
         let out = wienx(&dir, &args);
         let message = String::from_utf8_lossy(&out.stderr).to_string();

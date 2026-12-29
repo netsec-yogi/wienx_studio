@@ -340,8 +340,19 @@ const USAGE: &str = "usage:
                                     matrix elements between full and empty bands, the tetrahedron method and
                                     the Kramers-Kronig relation without broadening. Prints the tensor, writes
                                     CASE.epsilon0.json. Independent particles in the bands of the functional:
-                                    no local fields, no excitons. CASE.vector, .energy and .weight are then
-                                    those of the dense mesh. Not for a metal, not with spin-orbit coupling
+                                    no local fields, no excitons. The files of the k-mesh of the cycle are
+                                    put back afterwards. Not for a metal, not with spin-orbit coupling
+  wienx optics CASE -numk N [-de E] [-gamma G] [-shift S] [-orb]
+                                    the optical spectra of a converged calculation: as wienx epsilon on N
+                                    k-points of the whole zone (nothing is assumed for N), then joint and
+                                    kram with the Lorentzian broadening G in eV (default 0.1) and the shift
+                                    S in eV of the transitions (scissors operator, default none, not for a
+                                    metal). Writes CASE.joint, the seven files of kram and CASE.optics.json:
+                                    dielectric function, conductivity, absorption, loss function, refraction
+                                    and reflectivity, complete up to E Ry (default 4). Spin up and down are
+                                    summed. For a metal the transitions between the bands only: no Drude
+                                    term. The files of the k-mesh of the cycle are put back afterwards. Not
+                                    with spin-orbit coupling
   wienx phonopy                     whether Phonopy is found on this machine and which: one line of JSON
                                     (the Python named by WIENX_PHONOPY_PYTHON, that of the command
                                     phonopy, python3, ~/.local/phonopy-venv/bin/python, in this order)
@@ -443,7 +454,9 @@ const USAGE: &str = "usage:
                    [-born K1,K2,K3 [-epsilon E | EX,EY,EZ | nine numbers | calculated
                    [-epsilon-k N] [-epsilon-de E]]]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
+                  [-optics OPTIONS...]
   wienx calculate CASE [-events FILE] -post [-hubbard ...] [-bands OPTIONS...] [-dos OPTIONS...]
+                  [-optics OPTIONS...]
                                     a whole calculation from CASE.struct: with -sgroup first the conventional
                                     cell and the equivalent atoms of wienx sgroup (-exact T: of wienx sgroup
                                     -tol T -exact), with -setrmt the sphere
@@ -463,7 +476,9 @@ const USAGE: &str = "usage:
                                     with these options; a path that cannot be made (a lattice without a usual
                                     path and no -corners) is refused right after the initialisation.
                                     -dos: after that the densities of states, as wienx dos with these options.
-                                    -post: only -bands and -dos, for a calculation that has converged; no
+                                    -optics: after that the optical spectra, as wienx optics with these
+                                    options (-numk N is needed); not with spin-orbit coupling.
+                                    -post: only -bands, -dos and -optics, for a calculation that has converged; no
                                     initialisation and no iteration, FILE is continued.
                                     The history of the mixer is kept (as with -NI) if the cycle had ended by
                                     itself, stopped by .stop or out of iterations; else it starts anew
@@ -643,6 +658,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["joint", case, ref options @ ..] => programs::joint(case, options),
         ["kram", case, ref options @ ..] => programs::kram(case, options),
         ["epsilon", case, ref options @ ..] => optics::epsilon(case, options),
+        ["optics", case, ref options @ ..] => optics::optics(case, options),
         ["berry", case, ref options @ ..] => polarization::berry(case, options),
         ["struct_afm_check", case] => programs::struct_afm_check(case),
         ["instgen", case, ref options @ ..] => init::instgen(case, options),

@@ -616,7 +616,7 @@ try {
     await page.reload();
     await page.getByRole("heading", { level: 1, name: "iron" }).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Band structure" }).count(), 0);
-    await page.getByRole("button", { name: "Bands and densities of states" }).click();
+    await page.getByRole("button", { name: "Bands, densities of states, optical spectra" }).click();
     await dialog.getByLabel("Band structure").selectOption({ label: "Yes" });
     await dialog.getByLabel("Atom that weights the bands").fill("1");
     await dialog.getByLabel("Part of its charge").selectOption({ label: "d" });
@@ -683,6 +683,87 @@ try {
     // only a calculation that has converged can be asked
     const open = (await api("GET", "/jobs")).body.find((j) => !j.can_post_process && j.job.state !== "running" && j.job.state !== "queued");
     if (open !== undefined) assert.equal((await api("POST", `/jobs/${open.job.id}/postprocess`, { density_of_states: true })).status, 400);
+  });
+
+  await step("optical spectra: the silicon calculation is asked for them afterwards, the iron one too, and what the real engine wrote is drawn", async () => {
+    const silicon = (await api("GET", "/jobs")).body.find((j) => j.job.name === "si bands");
+    assert.equal(silicon.can_post_process, true);
+    const before = (await api("GET", `/jobs/${silicon.job.id}`)).body;
+    const bands = (await api("GET", `/jobs/${silicon.job.id}/bands`)).body;
+    assert.equal((await api("GET", `/jobs/${silicon.job.id}/optics`)).status, 404);
+    await page.goto(`${base}/#/jobs/${silicon.job.id}`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "si bands" }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Optical spectra" }).count(), 0);
+    await page.getByRole("button", { name: "Bands, densities of states, optical spectra" }).click();
+    await dialog.getByLabel("Optical spectra").selectOption({ label: "Yes" });
+    // the number of k-points is not assumed
+    await dialog.getByRole("button", { name: "Start" }).click();
+    await dialog.getByText("The number of k-points is needed.").waitFor();
+    await dialog.getByLabel(/k-points of the optical spectra/).fill("300");
+    await dialog.getByLabel("States of the optical spectra up to").fill("2");
+    await dialog.getByRole("button", { name: "Start" }).click();
+    const finished = async (id, runs) => {
+      for (let n = 0; n < 1200; n += 1) {
+        const now = (await api("GET", `/jobs/${id}`)).body;
+        if (now.job.post_runs === runs && now.job.state === "completed") return now;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw new Error("the job does not come back");
+    };
+    const after = await finished(silicon.job.id, (silicon.job.post_runs ?? 0) + 1);
+    assert.equal(after.job.message, "");
+    assert.deepEqual(after.job.optics_options, ["-numk", "300", "-de", "2"]);
+    assert.deepEqual(after.iteration_records, before.iteration_records);
+    assert.deepEqual(after.end, before.end);
+    await page.getByRole("tab", { name: "Optical spectra" }).click();
+    await page.getByRole("img", { name: /^Dielectric function, imaginary part, xx = yy = zz: / }).waitFor();
+    const optics = (await api("GET", `/jobs/${silicon.job.id}/optics`)).body;
+    assert.deepEqual([optics.kpoints, optics.metal, optics.intraband, optics.broadening_ev, optics.shift_ev], [300, false, false, 0.1, 0]);
+    assert.equal(optics.components.length, 1);
+    const [only] = optics.components;
+    assert.deepEqual(only.members, ["xx", "yy", "zz"]);
+    // silicon in the local density approximation, far from converged in k: a gap below 1 eV, a static constant
+    // above 10, no absorption below the gap but for the broadening, and its strongest absorption between 3 and 5 eV
+    assert.ok(optics.gap_ev > 0.3 && optics.gap_ev < 1.0, `gap ${optics.gap_ev} eV`);
+    assert.ok(only.static > 10 && only.static < 20, `static dielectric constant ${only.static}`);
+    const peak = optics.energies_ev[only.epsilon_im.indexOf(Math.max(...only.epsilon_im))];
+    assert.ok(peak > 3 && peak < 5, `strongest absorption at ${peak} eV`);
+    assert.ok(optics.sum_rule_electrons > 5 && optics.sum_rule_electrons < 8, `sum rule ${optics.sum_rule_electrons}`);
+    await page.getByText(/on 300 k-points in the whole Brillouin zone/).waitFor();
+    await page.getByText(/Static dielectric constant of the electrons, xx = yy = zz/).waitFor();
+    assert.equal(await page.getByRole("note").count(), 0);
+    await page.getByLabel("Spectrum shown").selectOption({ label: "Reflectivity" });
+    await page.getByRole("img", { name: /^Reflectivity, xx = yy = zz: / }).waitFor();
+    // the band structure the calculation had is as it was, and the files of the k-mesh of the cycle are back
+    assert.deepEqual((await api("GET", `/jobs/${silicon.job.id}/bands`)).body, bands);
+    const files = (await api("GET", `/jobs/${silicon.job.id}/files`)).body.map((f) => f.name);
+    for (const name of ["case.vector", "case.energy", "case.klist", "case.joint", "case.epsilon", "case.sigmak", "case.absorp", "case.eloss", "case.refraction", "case.reflectivity", "case.sumrules", "case.optics.json"]) assert.ok(files.includes(name), name);
+    assert.deepEqual(files.filter((name) => name.endsWith(".of_the_mesh")), []);
+
+    // iron, a metal with two spins: the spectra of the transitions between the bands, and the page says what is missing
+    const iron = (await api("GET", "/jobs")).body.find((j) => j.job.name === "iron");
+    const asked = await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_above_fermi_ry: 2 });
+    assert.equal(asked.status, 200, JSON.stringify(asked.body));
+    const metal = await finished(iron.job.id, (iron.job.post_runs ?? 0) + 1);
+    assert.equal(metal.job.message, "");
+    const spectra = (await api("GET", `/jobs/${iron.job.id}/optics`)).body;
+    assert.deepEqual([spectra.metal, spectra.intraband, spectra.gap_ev, spectra.components[0].static], [true, false, null, null]);
+    assert.equal(spectra.spins.length, 2);
+    await page.goto(`${base}/#/jobs/${iron.job.id}`);
+    await page.reload();
+    await page.getByRole("tab", { name: "Optical spectra" }).click();
+    await page.getByRole("img", { name: /^Dielectric function, imaginary part, / }).waitFor();
+    await page.getByText(/Drude term, plasma frequency\) is not\s+computed/).waitFor();
+    // a shift of the transitions is refused for a metal: the job stays completed and says why
+    const shifted = await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_above_fermi_ry: 2, optics_shift_ev: 1 });
+    assert.equal(shifted.status, 200, JSON.stringify(shifted.body));
+    const refused = await finished(iron.job.id, (iron.job.post_runs ?? 0) + 2);
+    assert.match(refused.job.message, /the optical spectra were not made: the optical spectra: -shift moves the transitions across a gap/);
+    assert.deepEqual((await api("GET", `/jobs/${iron.job.id}/optics`)).body, spectra);
+    // settings out of range do not reach the engine
+    assert.equal((await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true })).status, 400);
+    assert.equal((await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_broadening_ev: 9 })).status, 400);
   });
 
   await step("a volume optimization: the real engine runs the series, fits the equation of state and ends at its minimum", async () => {
@@ -935,7 +1016,7 @@ try {
     await page.getByText(/This is not an\s+infrared or Raman spectrum/).waitFor();
     await page.getByLabel("Unit of the frequencies").selectOption("cm-1");
     await modes.getByText((result.gamma.sets[1].frequency * 33.3564095198152).toFixed(1)).waitFor();
-    assert.equal(await page.getByRole("button", { name: "Bands and densities of states" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Bands, densities of states, optical spectra" }).count(), 0);
     await page.getByRole("tab", { name: "Files" }).click();
     await page.getByRole("button", { name: "FORCE_SETS", exact: true }).waitFor();
     await page.getByRole("button", { name: "case_displacement_001.struct", exact: true }).waitFor();

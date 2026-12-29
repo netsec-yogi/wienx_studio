@@ -473,6 +473,12 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   1 mRy from zero to the widest transition, six columns, summed over the spins; the electrons counted by
   `Ω/(8π²) ∫ ω Im ε dω` are reported beside the valence electrons. Only full lower bands (an insulator).
   Independent particles: no local fields.
+- **Spectra for the plots** (`optics.rs`, `wienx optics`; D-069). The same dense mesh and matrix elements; the lower
+  band of a pair is any band with electrons at some k-point (for a metal the cut tetrahedra of `joint`, with the
+  occupations of `case.weight`). `joint` per spin on a mesh of 1 mRy in eV, the columns of the spins added
+  (`addjoint-updn_lapw`), then `kram` once with the broadening and the shift asked for. The energies are not
+  rounded in between (through `case.joint` they would be, to 1e-5 eV: 5e-5 of ε at a broadening of 0.1 eV). Shown
+  up to the limit of the states; the transitions above it still enter the Kramers-Kronig relation. No Drude term.
 
 ## Total energy
 

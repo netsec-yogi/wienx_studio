@@ -21,6 +21,11 @@ lapw2 -fermi, optic, joint, kram of the original with the templates (two columns
   (e) joint of the original reading case.symmat of `wienx optic -as-wien2k`.
   (f) `wienx epsilon` (insulators): against the static limit from the chain optic, joint, kram of WienX without
       broadening on the same k-points and states; for the metal it has to refuse.
+  (g) `wienx optics` (what the application plots): the curves of case.optics.json against the chain lapw1,
+      lapw2 -fermi, optic, joint, kram of WienX on the same k-points and states with the same broadening, the two
+      spins added as addjoint-updn_lapw adds them; and that the files of the k-mesh of the cycle are put back.
+      case.joint agrees to the digits of case.symmat; the spectra to about 1e-4, because kram of the chain reads
+      energies rounded to 1e-5 eV from case.joint, which a broadening of 0.1 eV turns into that much.
 """
 import json
 import os
@@ -149,6 +154,69 @@ def linked(d, source, name, extensions):
             shutil.copy(source / f"{name}.{extension}", d / f"{name}.{extension}")
 
 
+def spectra(name, o, c, sp, points, above):
+    """(g): what `wienx optics` writes for the plot against the chain of the separate programs."""
+    extensions = ["struct", "in1", "in1c", "in2", "in2c", "vsp", "vspup", "vspdn", "vns", "vnsup", "vnsdn", "clmsum", "clmup", "clmdn", "klist", "kgen"]
+    h = work / name / "spectra" / name
+    linked(h, o, name, extensions)
+    out = run(h, "optics", name, "-numk", str(points), "-de", str(above), may_fail=True)
+    if out.returncode != 0:
+        report(False, f"(g) {name}: wienx optics failed: {(out.stdout + out.stderr)[-400:]}"); return
+    found = json.loads((h / f"{name}.optics.json").read_text())
+    kept = all((h / f"{name}.{x}").read_bytes() == (o / f"{name}.{x}").read_bytes() for x in ["klist", "kgen", "in1c" if c else "in1"])
+    left = sorted(x.name for x in h.iterdir() if x.name.endswith(".of_the_mesh"))
+    g = work / name / "chain_ev" / name
+    linked(g, o, name, extensions)
+    in1 = g / f"{name}.in1{'c' if c else ''}"
+    lines = [f"K-VECTORS FROM UNIT:4   -9.0{above:10.1f} 99999   emin / de (emax=Ef+de) / nband" if line.startswith("K-VECTORS") else line for line in in1.read_text().splitlines()]
+    in1.write_text("\n".join(lines) + "\n")
+    (g / f"{name}.inop").write_text("99999 1\n-1000.0 1000.0 9999\n6\n1\n2\n3\n4\n5\n6\nOFF\n")
+    # the energies of the file: every second point of the mesh of joint
+    # case.injoint gives them in Ry whatever the unit of the output; the Rydberg of joint is a single precision number
+    rydberg = 13.605697631835938
+    step = (found["energies_ev"][1] - found["energies_ev"][0]) / 2 / rydberg
+    (g / f"{name}.injoint").write_text(f"    1  9999 9999\n   0.0000    {step:.8f}   {found['transitions_up_to_ev'] / rydberg + 0.4 * step:.8f}\neV\n     4\n     6\n")
+    (g / f"{name}.inkram").write_text(f"  {found['broadening_ev']}\n  0.0\n  0\n")
+    spins = ["up", "dn"] if sp else [""]
+    flags = lambda s: [f"-{s}"] if s else []
+    run(g, "kgen", name, "-n", str(points))
+    for s in spins: run(g, "lapw1", name, *c, *flags(s))
+    for s in spins: run(g, "lapw2", name, *c, "-fermi", *flags(s))
+    for s in spins:
+        run(g, "optic", name, *c, *flags(s)); run(g, "joint", name, *flags(s))
+    if sp:
+        # addjoint-updn_lapw: three lines of head, an energy of 13 characters, columns of 19
+        up, dn = ((g / f"{name}.joint{s}").read_text().splitlines() for s in spins)
+        if len(up) != len(dn):
+            report(False, f"(g) {name}: the joint files of the two spins have {len(up)} and {len(dn)} lines"); return
+        rows = up[:3]
+        for a, b in zip(up[3:], dn[3:]):
+            rows.append(a[:13] + "".join(f" {float(a[13 + 19 * i:32 + 19 * i]) + float(b[13 + 19 * i:32 + 19 * i]):18.8E}" for i in range(6)))
+        (g / f"{name}.joint").write_text("\n".join(rows) + "\n")
+    run(g, "kram", name)
+    table = columns(g / f"{name}.epsilon")
+    energies = found["energies_ev"]
+    order = ["xx", "yy", "zz", "xy", "xz", "yz"]
+    worst, said = 0.0, []
+    if len(table) < len(energies) or max(abs(table[i][0] - e) for i, e in enumerate(energies)) > 2e-5:
+        report(False, f"(g) {name}: the energies of case.optics.json are not those of the chain"); return
+    for component in found["components"]:
+        for member in component["members"]:
+            m = order.index(member)
+            for key, column in (("epsilon_re", 1 + 2 * m), ("epsilon_im", 2 + 2 * m)):
+                largest = max(abs(row[column]) for row in table[:len(energies)]) or 1.0
+                worst = max(worst, max(abs(table[i][column] - v) for i, v in enumerate(component[key])) / largest)
+        said.append(component["label"])
+    # the other curves follow from these two: the files of kram written beside the JSON are compared with the chain's
+    others = max(compare_columns(h / f"{name}.{x}", g / f"{name}.{x}")[0] for x in ["sigmak", "absorp", "eloss", "refraction", "reflectivity"])
+    joint = compare_columns(h / f"{name}.joint", g / f"{name}.joint")[0]
+    report(joint <= 2e-5 and worst <= 2e-4 and others <= 2e-3 and kept and not left,
+           f"(g) {name}: wienx optics, {points} k-points, states up to {above} Ry, {len(energies)} energies up to {energies[-1]:.2f} eV, components {'; '.join(said)}"
+           f"{', metal' if found['metal'] else ''}{', two spins added' if sp else ''}: case.joint against the chain's {joint:.1e} of the largest value; the dielectric function "
+           f"{worst:.1e} and the files of the other spectra {others:.1e} (kram of the chain reads the energies from case.joint, which has them to 1e-5 eV; wienx optics "
+           f"keeps them in full); files of the cycle {'put back' if kept and not left else 'NOT put back'}")
+
+
 def one(name):
     struct, numk, sp, points, above, cc = CASES[name]
     o = work / name / "original" / name
@@ -212,6 +280,7 @@ def one(name):
             report(worst <= 2e-5, f"(e) {label}: joint of the original on case.symmat of wienx optic -as-wien2k: largest difference {worst:.1e} of the largest value")
         else:
             report(False, f"(e) {label}: joint of the original did not read case.symmat of wienx: {out.stdout[-300:]}")
+    spectra(name, o, c, sp, points, above)
     # (f) the static limit
     f = work / name / "static" / name
     extensions = ["struct", "in1", "in1c", "in2", "in2c", "vsp", "vspup", "vspdn", "vns", "vnsup", "vnsdn", "clmsum", "clmup", "clmdn", "klist", "kgen"]

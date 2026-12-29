@@ -13,6 +13,7 @@ import { useApp } from "../../state/contexts";
 import type { IterationRecord, JobDetail } from "../../types/api";
 import { BandPlot } from "./BandPlot";
 import { DosPlot } from "./DosPlot";
+import { OpticsPlot } from "./OpticsPlot";
 import { EosPanel } from "./EosPlot";
 import { EV_ANGSTROM_PER_MRY_BOHR, PositionsPanel } from "./ForcePlot";
 import { JobActionDialog, JobStateBadge } from "./JobsPage";
@@ -251,7 +252,7 @@ function Files({ jobId, live }: { jobId: string; live: boolean }) {
   );
 }
 
-type Tab = "eos" | "positions" | "phonons" | "convergence" | "bands" | "dos" | "output" | "files";
+type Tab = "eos" | "positions" | "phonons" | "convergence" | "bands" | "dos" | "optics" | "output" | "files";
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: "eos", label: "Equation of state" },
   { id: "positions", label: "Position optimization" },
@@ -259,6 +260,7 @@ const TABS: readonly { id: Tab; label: string }[] = [
   { id: "convergence", label: "Convergence" },
   { id: "bands", label: "Band structure" },
   { id: "dos", label: "Densities of states" },
+  { id: "optics", label: "Optical spectra" },
   { id: "output", label: "Output" },
   { id: "files", label: "Files" },
 ];
@@ -320,6 +322,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   // what the calculation has, or is making now because it was asked for afterwards
   const bandsOptions = job.post?.bands_options ?? job.bands_options ?? null;
   const dosOptions = job.post?.dos_options ?? job.dos_options ?? null;
+  const opticsOptions = job.post?.optics_options ?? job.optics_options ?? null;
   // a series of volumes opens on its equation of state
   const series = job.volume_options != null;
   const relaxed = job.position_options != null;
@@ -346,7 +349,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
             )}
             {data.can_post_process && (
               <Button icon={<ChartLine size={15} aria-hidden />} onClick={() => setAsking(true)}>
-                Bands and densities of states
+                Bands, densities of states, optical spectra
               </Button>
             )}
             {live && !data.post_processing && (
@@ -410,6 +413,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               { label: "Engine options", value: options === "" ? "defaults" : <code>{options}</code> },
               ...(bandsOptions === null ? [] : [{ label: "Band structure", value: bandsOptions.length === 0 ? "on the usual path of the lattice" : <code>{bandsOptions.join(" ")}</code> }]),
               ...(dosOptions === null ? [] : [{ label: "Densities of states", value: dosOptions.length === 0 ? "from the k-mesh of the cycle" : <code>{dosOptions.join(" ")}</code> }]),
+              ...(opticsOptions === null ? [] : [{ label: "Optical spectra", value: <code>{opticsOptions.join(" ")}</code> }]),
               ...((job.post_runs ?? 0) > 0 ? [{ label: "Asked for afterwards", value: job.post_runs === 1 ? "once" : `${job.post_runs ?? 0} times` }] : []),
               { label: "Structure", value: job.from_structure ? "of the project, written atom by atom" : "struct file" },
               {
@@ -474,7 +478,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
       </div>
       <Panel title="Details">
         <div className="tabs" role="tablist" aria-label="Details of the calculation">
-          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null) && (entry.id !== "eos" || series) && (entry.id !== "positions" || relaxed) && (entry.id !== "phonons" || phonons)).map((entry) => (
+          {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null) && (entry.id !== "optics" || opticsOptions !== null) && (entry.id !== "eos" || series) && (entry.id !== "positions" || relaxed) && (entry.id !== "phonons" || phonons)).map((entry) => (
             <button
               key={entry.id}
               type="button"
@@ -496,6 +500,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
           {shownTab === "convergence" && <Convergence detail={data} />}
           {shownTab === "bands" && <BandPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
           {shownTab === "dos" && <DosPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
+          {shownTab === "optics" && <OpticsPlot key={`${job.state}-${job.post_runs ?? 0}`} jobId={job.id} done={!live} />}
           {shownTab === "output" && <Log jobId={job.id} live={live} />}
           {shownTab === "files" && <Files jobId={job.id} live={live} />}
         </div>

@@ -127,6 +127,9 @@ pub struct Request {
     /// With it the densities of states follow a cycle that converged: the options of `wienx dos`.
     #[serde(default)]
     pub dos_options: Option<Vec<String>>,
+    /// With it the optical spectra follow a cycle that converged: the options of `wienx optics`.
+    #[serde(default)]
+    pub optics_options: Option<Vec<String>>,
     /// With it the calculation is a series of volumes with the fit of the equation of state: the options
     /// `-volumes …` of `wienx calculate`, with `-eos`, `-refine` and `-vtol` if given.
     #[serde(default)]
@@ -153,15 +156,20 @@ pub struct Post {
     pub bands_options: Option<Vec<String>>,
     /// The options of `wienx dos`, if densities of states are asked for.
     pub dos_options: Option<Vec<String>>,
+    /// The options of `wienx optics`, if optical spectra are asked for.
+    #[serde(default)]
+    pub optics_options: Option<Vec<String>>,
 }
 
 impl Post {
     /// What is asked for, as the subject of a sentence with its verb.
     fn subject(&self) -> &'static str {
-        match (&self.bands_options, &self.dos_options) {
-            (Some(_), None) => "the band structure was",
-            (None, Some(_)) => "the densities of states were",
-            _ => "the band structure and the densities of states were",
+        match (&self.bands_options, &self.dos_options, &self.optics_options) {
+            (Some(_), None, None) => "the band structure was",
+            (None, Some(_), None) => "the densities of states were",
+            (None, None, Some(_)) => "the optical spectra were",
+            (Some(_), Some(_), None) => "the band structure and the densities of states were",
+            _ => "what was asked for after the calculation was",
         }
     }
 }
@@ -214,6 +222,10 @@ pub struct Job {
     /// of states made later, the options of those.
     #[serde(default)]
     pub dos_options: Option<Vec<String>>,
+    /// The options of the optical spectra that follow the cycle, if they were asked for; after spectra made
+    /// later, the options of those.
+    #[serde(default)]
+    pub optics_options: Option<Vec<String>>,
     /// The options of the series of volumes, if the calculation is one (`wienx calculate -volumes …`).
     #[serde(default)]
     pub volume_options: Option<Vec<String>>,
@@ -351,6 +363,7 @@ impl Job {
             if state == State::Completed && exit_code == Some(0) {
                 self.bands_options = post.bands_options.or(self.bands_options.take());
                 self.dos_options = post.dos_options.or(self.dos_options.take());
+                self.optics_options = post.optics_options.or(self.optics_options.take());
                 message = String::new();
             } else {
                 message = match state {
@@ -391,7 +404,7 @@ impl Job {
 /// What the record of events says about a job.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Progress {
-    /// `init`, `scf`, `bands` or `dos`: the stage that began last.
+    /// `init`, `scf`, `bands`, `dos` or `optics`: the stage that began last.
     pub stage: Option<String>,
     /// The program of the cycle that runs now.
     pub program: Option<String>,
@@ -762,7 +775,10 @@ impl Inner {
         command
             .args(&engine.arguments)
             .args(["calculate", CASE, "-events", "../events.jsonl"]);
-        let after = |command: &mut Command, bands: &Option<Vec<String>>, dos: &Option<Vec<String>>| {
+        let after = |command: &mut Command,
+                     bands: &Option<Vec<String>>,
+                     dos: &Option<Vec<String>>,
+                     optics: &Option<Vec<String>>| {
             command
                 .args(
                     bands
@@ -772,14 +788,24 @@ impl Inner {
                 .args(
                     dos.iter()
                         .flat_map(|o| std::iter::once("-dos").chain(o.iter().map(String::as_str))),
+                )
+                .args(
+                    optics
+                        .iter()
+                        .flat_map(|o| std::iter::once("-optics").chain(o.iter().map(String::as_str))),
                 );
         };
         if let Some(post) = &job.post {
             command.arg("-post").args(job.hubbard_options.iter().flatten());
-            after(&mut command, &post.bands_options, &post.dos_options);
+            after(
+                &mut command,
+                &post.bands_options,
+                &post.dos_options,
+                &post.optics_options,
+            );
         } else {
             whole(&mut command, job);
-            after(&mut command, &job.bands_options, &job.dos_options);
+            after(&mut command, &job.bands_options, &job.dos_options, &job.optics_options);
         }
         command
             .current_dir(dir.join("case"))
@@ -1244,6 +1270,7 @@ impl Manager {
             threads: request.threads,
             bands_options: request.bands_options.clone(),
             dos_options: request.dos_options.clone(),
+            optics_options: request.optics_options.clone(),
             volume_options: request.volume_options.clone(),
             position_options: request.position_options.clone(),
             hubbard_options: request.hubbard_options.clone(),
@@ -1488,9 +1515,9 @@ impl Manager {
                 "this installation has no engine to run calculations".into(),
             ));
         }
-        if post.bands_options.is_none() && post.dos_options.is_none() {
+        if post.bands_options.is_none() && post.dos_options.is_none() && post.optics_options.is_none() {
             return Err(Error::Invalid(
-                "neither a band structure nor densities of states are asked for".into(),
+                "neither a band structure nor densities of states nor optical spectra are asked for".into(),
             ));
         }
         {
@@ -1499,8 +1526,8 @@ impl Manager {
             if !job.can_post_process() {
                 return Err(Error::Invalid(match job.state {
                     State::Queued | State::Running => "the job has not ended".into(),
-                    _ => "the calculation has not converged: a band structure and densities of states need one \
-                          that has"
+                    _ => "the calculation has not converged: a band structure, densities of states and optical \
+                          spectra need one that has"
                         .into(),
                 }));
             }

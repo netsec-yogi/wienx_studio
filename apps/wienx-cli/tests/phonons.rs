@@ -32,7 +32,12 @@ fn wienx(dir: &Path, args: &[&str]) -> Output {
 }
 
 fn phonopy() -> Value {
-    let dir = work("look");
+    // tests run side by side in one process: each look gets a directory of its own
+    static LOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = work(&format!(
+        "look{}",
+        LOOKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let out = wienx(&dir, &["phonopy"]);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(out.status.success());

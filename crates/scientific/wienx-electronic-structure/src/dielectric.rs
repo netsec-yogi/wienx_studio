@@ -1201,12 +1201,41 @@ impl Spectra {
         Complex64::new(0.0, -1.0) * (self.to_ev() * sigf) * self.epsilon[column][i] * self.energies[i]
     }
 
-    /// The optical conductivity in 1/(Ω cm) and the absorption coefficient in 10⁴/cm (`case.absorp`).
-    pub fn absorption_file(&self) -> String {
+    /// The real part of the optical conductivity of a column at an energy of the list, in 1/(Ω cm).
+    pub fn conductivity(&self, column: usize, i: usize) -> f64 {
         let hbar = PLANCK / 2.0 / KRAM_PI;
         let sigf = EV_J / PLANCK / 2.0 * 1.0e-15;
         let sigf1 = EV_J / hbar * EPS0 * 1.0e-2;
+        self.sigma(column, i).re * sigf1 / sigf
+    }
+
+    /// The absorption coefficient, in 10⁴/cm.
+    pub fn absorption(&self, column: usize, i: usize) -> f64 {
+        let hbar = PLANCK / 2.0 / KRAM_PI;
         let absf = 1.0e-6 * 2.0f64.sqrt() * EV_J / hbar / LIGHT * self.to_ev();
+        let e = self.epsilon[column][i];
+        absf * self.energies[i] * (-e.re + e.norm()).sqrt()
+    }
+
+    /// The loss function `-Im(1/ε)`.
+    pub fn loss(&self, column: usize, i: usize) -> f64 {
+        let e = self.epsilon[column][i];
+        e.im / e.norm_sqr()
+    }
+
+    /// Refractive index and extinction coefficient.
+    pub fn refraction(&self, column: usize, i: usize) -> (f64, f64) {
+        refraction(self.epsilon[column][i])
+    }
+
+    /// The reflectivity at normal incidence.
+    pub fn reflectivity(&self, column: usize, i: usize) -> f64 {
+        let (n, k) = refraction(self.epsilon[column][i]);
+        ((n - 1.0).powi(2) + k * k) / ((n + 1.0).powi(2) + k * k)
+    }
+
+    /// The optical conductivity in 1/(Ω cm) and the absorption coefficient in 10⁴/cm (`case.absorp`).
+    pub fn absorption_file(&self) -> String {
         let unit = &self.unit.label()[1..];
         let mut out = self.head();
         out.push_str("# optical conductivity sigma in [1 / (Ohm cm)]       absorption in [10^4 / cm)]\n#\n");
@@ -1220,11 +1249,8 @@ impl Spectra {
         out.truncate(out.trim_end().len());
         out.push_str("\n#\n");
         out + &self.rows(|i, n| {
-            let mut row: Vec<f64> = (0..n).map(|j| self.sigma(j, i).re * sigf1 / sigf).collect();
-            row.extend((0..n).map(|j| {
-                let e = self.epsilon[j][i];
-                absf * self.energies[i] * (-e.re + e.norm()).sqrt()
-            }));
+            let mut row: Vec<f64> = (0..n).map(|j| self.conductivity(j, i)).collect();
+            row.extend((0..n).map(|j| self.absorption(j, i)));
             row
         })
     }

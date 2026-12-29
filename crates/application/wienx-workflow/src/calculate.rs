@@ -116,6 +116,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut for_init, mut for_scf): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     let mut for_bands: Option<Vec<&str>> = None;
     let mut for_dos: Option<Vec<&str>> = None;
+    let mut for_optics: Option<Vec<&str>> = None;
     let (mut volumes, mut eos_order, mut refinements, mut volume_tolerance) = (None, None, None, None);
     let (mut method, mut threshold, mut steps, mut largest_step, mut fixed) = (None, None, None, None, None);
     let mut layer = None;
@@ -212,11 +213,17 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 target = 4;
                 for_dos = Some(Vec::new());
             }
+            // and after either, or alone
+            ("-optics", 0..=4) => {
+                target = 5;
+                for_optics = Some(Vec::new());
+            }
             (other, 0) => return Err(Error::Invalid(format!("unknown option {other} of calculate"))),
             (other, 1) => for_init.push(other),
             (other, 2) => for_scf.push(other),
             (other, 3) => for_bands.get_or_insert_with(Vec::new).push(other),
-            (other, _) => for_dos.get_or_insert_with(Vec::new).push(other),
+            (other, 4) => for_dos.get_or_insert_with(Vec::new).push(other),
+            (other, _) => for_optics.get_or_insert_with(Vec::new).push(other),
         }
     }
     // what an earlier run recorded: its iterations are counted on, and its start of the cycle tells that the
@@ -236,6 +243,15 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     };
     if let Some(options) = &for_dos {
         crate::dos::check(options).map_err(|e| Error::Invalid(format!("the densities of states: {e}")))?;
+    }
+    if let Some(options) = &for_optics {
+        crate::optics::check(options).map_err(|e| Error::Invalid(format!("the optical spectra: {}", plain(&e))))?;
+        if for_scf.contains(&"-so") {
+            return Err(Error::Invalid(
+                "-optics does not go with spin-orbit coupling: the matrix elements between spinors are not available"
+                    .into(),
+            ));
+        }
     }
     let series = match volumes {
         Some(changes) => Some(Series::new(changes, eos_order, refinements, volume_tolerance)?),
@@ -293,7 +309,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             )));
         }
         for_scf.push("-orb");
-        for options in [&mut for_bands, &mut for_dos].into_iter().flatten() {
+        for options in [&mut for_bands, &mut for_dos, &mut for_optics].into_iter().flatten() {
             options.push("-orb");
         }
     }
@@ -359,8 +375,8 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                 "-moments (the atoms of a supercell are not those of the unit cell)",
             ),
             (
-                for_bands.is_some() || for_dos.is_some(),
-                "-bands or -dos (the case is left as a displaced supercell)",
+                for_bands.is_some() || for_dos.is_some() || for_optics.is_some(),
+                "-bands, -dos or -optics (the case is left as a displaced supercell)",
             ),
             (
                 born_mesh.is_some() && for_scf.contains(&"-so"),
@@ -390,6 +406,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             events,
             for_bands.as_deref(),
             for_dos.as_deref(),
+            for_optics.as_deref(),
             go_on || target == 1 || target == 2,
         );
     }
@@ -429,6 +446,15 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             Err(e) => outcome = Err(Error::Invalid(format!("the densities of states: {e}"))),
         }
     }
+    // and its optical spectra
+    if let (Ok(End::Converged), Some(options)) = (&outcome, &for_optics) {
+        record.add(json!({ "event": "stage", "stage": "optics" }));
+        let started = std::time::Instant::now();
+        match crate::optics::optics(case, options) {
+            Ok(_) => record.add(json!({ "event": "optics", "seconds": started.elapsed().as_secs_f64() })),
+            Err(e) => outcome = Err(Error::Invalid(format!("the optical spectra: {}", plain(&e)))),
+        }
+    }
     match &outcome {
         Ok(end) => {
             let result = match end {
@@ -453,19 +479,24 @@ fn after(
     events: Option<&str>,
     for_bands: Option<&[&str]>,
     for_dos: Option<&[&str]>,
+    for_optics: Option<&[&str]>,
     more: bool,
 ) -> Result<bool> {
     if more {
         return Err(Error::Invalid(
-            "-post makes only the band structure and the densities of states: do not give -continue, -init or -scf"
+            "-post makes only the band structure, the densities of states and the optical spectra: do not give \
+             -continue, -init or -scf"
                 .into(),
         ));
     }
-    if for_bands.is_none() && for_dos.is_none() {
-        return Err(Error::Invalid("-post needs -bands or -dos".into()));
+    if for_bands.is_none() && for_dos.is_none() && for_optics.is_none() {
+        return Err(Error::Invalid("-post needs -bands, -dos or -optics".into()));
     }
     let mut record = Record::open(events)?;
-    record.add(json!({ "event": "post", "state": "started", "bands": for_bands.is_some(), "dos": for_dos.is_some() }));
+    record.add(
+        json!({ "event": "post", "state": "started", "bands": for_bands.is_some(), "dos": for_dos.is_some(),
+        "optics": for_optics.is_some() }),
+    );
     let outcome = (|| {
         if !std::path::Path::new(&format!("{case}.scf")).exists() {
             return Err(Error::Invalid(format!(
@@ -490,6 +521,13 @@ fn after(
             crate::dos::dos(case, options)
                 .map_err(|e| Error::Invalid(format!("the densities of states: {}", plain(&e))))?;
             record.add(json!({ "event": "dos", "seconds": started.elapsed().as_secs_f64() }));
+        }
+        if let Some(options) = for_optics {
+            record.add(json!({ "event": "stage", "stage": "optics" }));
+            let started = std::time::Instant::now();
+            crate::optics::optics(case, options)
+                .map_err(|e| Error::Invalid(format!("the optical spectra: {}", plain(&e))))?;
+            record.add(json!({ "event": "optics", "seconds": started.elapsed().as_secs_f64() }));
         }
         Ok(true)
     })();

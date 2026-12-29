@@ -578,7 +578,10 @@ impl App {
                         "this installation has no engine to run calculations",
                     ));
                 }
-                let asked: jobs::PostProcessing = parse(body, "request for a band structure or densities of states")?;
+                let asked: jobs::PostProcessing = parse(
+                    body,
+                    "request for a band structure, densities of states or optical spectra",
+                )?;
                 let job = self.jobs.post_process(id, jobs::post(asked).map_err(Failure::bad)?)?;
                 tracing::info!(
                     id,
@@ -607,6 +610,17 @@ impl App {
                 let dos: Value = serde_json::from_str(&text)
                     .map_err(|_| Failure::not_found("the densities of states of this calculation cannot be read"))?;
                 ok(&dos)
+            }
+            ("GET", ["jobs", id, "optics"]) => {
+                let file = self
+                    .jobs
+                    .case_dir(id)?
+                    .join(format!("{}.optics.json", wienx_jobs::CASE));
+                let text = std::fs::read_to_string(&file)
+                    .map_err(|_| Failure::not_found("this calculation has no optical spectra"))?;
+                let optics: Value = serde_json::from_str(&text)
+                    .map_err(|_| Failure::not_found("the optical spectra of this calculation cannot be read"))?;
+                ok(&optics)
             }
             ("GET", ["jobs", id, "phonons"]) => {
                 let file = self

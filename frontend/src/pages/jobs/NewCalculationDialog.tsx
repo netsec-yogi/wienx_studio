@@ -4,7 +4,8 @@ import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { formatBytes } from "../../lib/format";
-import { PARTS, bandPathError, decimalError, hubbardError, integerError, spinOperationError, tripleError, type HubbardRow } from "../../lib/jobs";
+import { NO_OPTICS, PARTS, bandPathError, decimalError, hubbardError, integerError, opticsErrors, opticsSettings, spinOperationError, tripleError, type HubbardRow } from "../../lib/jobs";
+import { OpticsFields } from "./OpticsFields";
 import { ApiError, api } from "../../services/api";
 import { useApp } from "../../state/contexts";
 import type { CalculationSettings, JobSummary, KMeshPreview, NewCalculation, PhonopyAvailability, Project } from "../../types/api";
@@ -185,6 +186,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [bandPart, setBandPart] = useState<"total" | "s" | "p" | "d" | "f">("total");
   const [dos, setDos] = useState<"no" | "yes">("no");
   const [dosKpoints, setDosKpoints] = useState("");
+  const [optics, setOptics] = useState(NO_OPTICS);
   const [kpoints, setKpoints] = useState("");
   const [divisions, setDivisions] = useState<[string, string, string]>(["", "", ""]);
   const [kshift, setKshift] = useState<"shifted" | "centre">("shifted");
@@ -311,8 +313,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
           ? "With phonons the shells of Hubbard U are named by element, not by the number of an atom: the inequivalent atoms of a displaced supercell are not those of the cell."
           : spin === "yes" && (spinOperation.trim() !== "" || fixedMoment.trim() !== "" || moments.trim() !== "")
             ? "Phonons are not available yet with starting moments atom by atom, a fixed spin moment or an operation between the spins."
-            : bands === "yes" || dos === "yes"
-              ? "A phonon calculation ends in a displaced supercell: ask for band structure and densities of states in a calculation of their own."
+            : bands === "yes" || dos === "yes" || optics.wanted === "yes"
+              ? "A phonon calculation ends in a displaced supercell: ask for band structure, densities of states and optical spectra in a calculation of their own."
               : null,
     hubbard:
       hubbard !== "yes"
@@ -339,6 +341,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     bandPath: bands === "yes" ? bandPathError(bandPath) : null,
     bandAtom: bands === "yes" ? integerError(bandAtom, "The atom", 1, 9999) : null,
     dosKpoints: dos === "yes" ? integerError(dosKpoints, "The number of k-points", 1, 1000000) : null,
+    opticsKpoints: opticsErrors(optics).kpoints,
+    opticsAbove: opticsErrors(optics).above,
+    opticsBroadening: opticsErrors(optics).broadening,
+    opticsShift: opticsErrors(optics).shift,
     kpoints: integerError(kpoints, "The number of k-points", 1, 1000000),
     divisions: divisionsError(divisions, kpoints),
     rkmax: decimalError(rkmax, "RKmax") ?? rkmaxRange,
@@ -427,6 +433,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     }
     if (dos === "yes") settings.density_of_states = true;
     if (dos === "yes" && dosKpoints.trim() !== "") settings.dos_kpoints = Number(dosKpoints);
+    Object.assign(settings, opticsSettings(optics));
     if (source === "file" && radii === "set") settings.set_radii = true;
     if (reduction.trim() !== "") settings.radius_reduction = reduction.trim();
     if (series) {
@@ -1130,6 +1137,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               numeric
             />
           )}
+          <OpticsFields choice={optics} onChange={setOptics} touched={touched} />
         </div>
         <div className="row row--end">
           <Button onClick={onClose}>Cancel</Button>

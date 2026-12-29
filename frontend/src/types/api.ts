@@ -312,6 +312,8 @@ export interface Job {
   bands_options?: string[] | null;
   /** Options of the densities of states that follow the cycle; null if none were asked for. Absent in jobs of older versions. */
   dos_options?: string[] | null;
+  /** Options of the optical spectra that follow the cycle; null if none were asked for. Absent in jobs of older versions. */
+  optics_options?: string[] | null;
   /** Options of the series of volumes, if the calculation is one (equation of state); null or absent otherwise. */
   volume_options?: string[] | null;
   /** Options of the optimization of the atomic positions, if the calculation does one; null or absent otherwise. */
@@ -320,8 +322,8 @@ export interface Job {
   hubbard_options?: string[] | null;
   /** Options of a phonon calculation, if it is one: -phonons n1,n2,n3 and what was given of -displacement, -qmesh, -tmax. */
   phonon_options?: string[] | null;
-  /** While the job is queued or running only for a band structure or densities of states asked for afterwards: their options. */
-  post?: { bands_options: string[] | null; dos_options: string[] | null } | null;
+  /** While the job is queued or running only for a band structure, densities of states or optical spectra asked for afterwards: their options. */
+  post?: { bands_options: string[] | null; dos_options: string[] | null; optics_options?: string[] | null } | null;
   /** How many times the engine was started only for what follows the calculation. */
   post_runs?: number;
   scf_options: string[];
@@ -367,7 +369,7 @@ export interface JobSummary {
   post_processing: boolean;
   /** What the engine expects the cycle to hold at most, estimated after the initialisation; null before. */
   estimated_memory_bytes: number | null;
-  stage: "init" | "scf" | "bands" | "dos" | "phonons" | null;
+  stage: "init" | "scf" | "bands" | "dos" | "optics" | "phonons" | null;
   /** Program of the cycle that runs now. */
   program: string | null;
   /** Iteration that began last. */
@@ -780,13 +782,78 @@ export interface CalculationSettings {
   density_of_states?: boolean;
   /** k-points in the whole zone of a mesh for the densities of states alone; absent: the mesh of the cycle. */
   dos_kpoints?: number;
+  /** After a cycle that converged also the optical spectra, on a dense k-mesh of their own; needs optics_kpoints. */
+  optical_spectra?: boolean;
+  /** k-points in the whole zone of the mesh of the optical spectra, 10 to 1000000; nothing is assumed. */
+  optics_kpoints?: number;
+  /** States up to this many Ry above the Fermi energy, 0.5 to 50 (default 4). */
+  optics_above_fermi_ry?: number;
+  /** Lorentzian broadening in eV, 0 to 5 (default 0.1). */
+  optics_broadening_ev?: number;
+  /** Shift of the transitions to higher energies in eV, 0 to 20 (scissors operator); not for a metal. */
+  optics_shift_ev?: number;
 }
 
 /** Body of POST /jobs/{id}/postprocess: what a calculation that has converged is asked to do afterwards. */
 export type PostProcessing = Pick<
   CalculationSettings,
-  "band_structure" | "band_path" | "band_points" | "band_weight_atom" | "band_weight_part" | "density_of_states" | "dos_kpoints"
+  | "band_structure"
+  | "band_path"
+  | "band_points"
+  | "band_weight_atom"
+  | "band_weight_part"
+  | "density_of_states"
+  | "dos_kpoints"
+  | "optical_spectra"
+  | "optics_kpoints"
+  | "optics_above_fermi_ry"
+  | "optics_broadening_ev"
+  | "optics_shift_ev"
 >;
+
+/** One component of the dielectric tensor with its spectra, on the energies of the file. */
+export interface OpticalComponent {
+  /** The components that are equal by symmetry, such as "xx = yy = zz". */
+  label: string;
+  members: string[];
+  diagonal: boolean;
+  epsilon_re: number[];
+  epsilon_im: number[];
+  /** Real part of the optical conductivity. */
+  conductivity: number[];
+  /** Static value of the real part without broadening; null for a metal or with a shift. */
+  static: number | null;
+  /** Written for diagonal components only. */
+  absorption?: number[];
+  loss?: number[];
+  refractive_index?: number[];
+  extinction?: number[];
+  reflectivity?: number[];
+}
+
+/** The optical spectra of a calculation, as the engine wrote them (case.optics.json). */
+export interface OpticalSpectra {
+  energies_ev: number[];
+  components: OpticalComponent[];
+  units: { energy: string; conductivity: string; absorption: string };
+  axes: string;
+  kpoints: number;
+  irreducible_kpoints: number;
+  tetrahedra: number;
+  above_fermi_ry: number;
+  /** Up to this photon energy every transition is counted. */
+  complete_up_to_ev: number;
+  transitions_up_to_ev: number;
+  broadening_ev: number;
+  shift_ev: number;
+  metal: boolean;
+  /** Whether the contribution of the electrons at the Fermi energy is included: never so far. */
+  intraband: boolean;
+  gap_ev: number | null;
+  sum_rule_electrons: number;
+  valence_electrons: number;
+  approximation: string;
+}
 
 /** One density of states on the energies of its spin. */
 export interface DensityColumn {

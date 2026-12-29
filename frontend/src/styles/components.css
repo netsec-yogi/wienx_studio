@@ -650,6 +650,11 @@
   stroke-dasharray: 5 3;
 }
 
+.chart__line--tertiary {
+  stroke: var(--chart-line-3);
+  stroke-dasharray: 1.5 3;
+}
+
 .chart__tick {
   position: absolute;
   left: 4px;
@@ -702,6 +707,10 @@
 
 .chart__key--secondary::before {
   border-top: 2px dashed var(--chart-line-2);
+}
+
+.chart__key--tertiary::before {
+  border-top: 2px dotted var(--chart-line-3);
 }
 
 .meter__head {

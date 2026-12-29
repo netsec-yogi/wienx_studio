@@ -5,7 +5,7 @@ import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { cornerName } from "./pages/jobs/BandPlot";
 import { JOB, PHONONS, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
-import type { BandStructure, DensityOfStates, EquationOfState, GeometryRecord, JobDetail } from "./types/api";
+import type { BandStructure, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -579,24 +579,133 @@ describe("calculations", () => {
     expect(screen.queryByRole("tab", { name: "Densities of states" })).toBeNull();
   });
 
+  it("draws the optical spectra the engine wrote and says what they leave out", async () => {
+    const component = (label: string, members: string[], scale: number): OpticalComponent => ({
+      label,
+      members,
+      diagonal: true,
+      epsilon_re: [12, 14, -4, 2, 1].map((value) => value * scale),
+      epsilon_im: [0, 1, 4, 2, 0].map((value) => value * scale),
+      conductivity: [0, 10, 40, 20, 0],
+      static: 12.5 * scale,
+      absorption: [0, 1, 2, 3, 4],
+      loss: [0, 0.1, 0.2, 0.3, 0.4],
+      refractive_index: [3.5, 3.7, 1, 1.5, 1],
+      extinction: [0, 0.1, 2, 0.6, 0],
+      reflectivity: [0.3, 0.33, 0.5, 0.1, 0],
+    });
+    const spectra: OpticalSpectra = {
+      energies_ev: [1, 2, 3, 4, 5],
+      components: [component("xx = yy", ["xx", "yy"], 1), component("zz", ["zz"], 0.5)],
+      units: { energy: "eV", conductivity: "1/(Ohm cm)", absorption: "10^4/cm" },
+      axes: "Cartesian, those of the matrix elements of optic",
+      kpoints: 3000,
+      irreducible_kpoints: 114,
+      tetrahedra: 500,
+      above_fermi_ry: 4,
+      complete_up_to_ev: 54.4,
+      transitions_up_to_ev: 60,
+      broadening_ev: 0.1,
+      shift_ev: 0,
+      metal: false,
+      intraband: false,
+      gap_ev: 0.577,
+      sum_rule_electrons: 7.1,
+      valence_electrons: 8,
+      approximation: "independent particles in the bands of the functional: no local fields, no excitons",
+    };
+    const withOptics = { ...JOB, job: { ...JOB.job, id: "j-o", name: "zno optics", optics_options: ["-numk", "3000"] } };
+    installFakeBackend({ jobs: [withOptics, JOB], optics: spectra });
+    window.location.hash = "#/jobs/j-o";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "zno optics" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Optical spectra" }));
+    const plot = await screen.findByRole("img", { name: "Dielectric function, imaginary part, xx = yy, zz: 5 energies up to 5.00 eV" });
+    // the axis runs from 0 to 4.2 (the largest value and a twentieth), 340 high; the energies from 0 to 5 eV, 600 wide
+    const lines = plot.querySelectorAll("path");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.getAttribute("d")).toBe("M120.0,340.0L240.0,259.0L360.0,16.2L480.0,178.1L600.0,340.0");
+    expect(lines[1]?.getAttribute("d")).toBe("M120.0,340.0L240.0,299.5L360.0,178.1L480.0,259.0L600.0,340.0");
+    expect(screen.getByText(/on 3000 k-points in the whole Brillouin zone \(114 inequivalent, tetrahedron method\), states up to 4 Ry above the Fermi energy/)).toBeTruthy();
+    expect(screen.getByText(/Approximation: independent particles in the bands of the functional: no local fields, no excitons\./)).toBeTruthy();
+    expect(screen.getByText("Static dielectric constant of the electrons, xx = yy").nextElementSibling?.textContent).toBe("12.500");
+    expect(screen.getByText("Static dielectric constant of the electrons, zz").nextElementSibling?.textContent).toBe("6.250");
+    expect(screen.getByText("Gap on this mesh").nextElementSibling?.textContent).toBe("0.577 eV");
+    expect(screen.getByText("7.10 of 8 valence electrons")).toBeTruthy();
+    expect(screen.queryByRole("note")).toBeNull();
+    // another spectrum: the real part goes below zero, and the axis with it
+    fireEvent.change(screen.getByLabelText("Spectrum shown"), { target: { value: "epsilon_re" } });
+    const real = await screen.findByRole("img", { name: "Dielectric function, real part, xx = yy, zz: 5 energies up to 5.00 eV" });
+    expect(real.querySelectorAll("path")[0]?.getAttribute("d")).toBe("M120.0,49.8L240.0,15.5L360.0,324.5L480.0,221.5L600.0,238.7");
+    fireEvent.change(screen.getByLabelText("Spectrum shown"), { target: { value: "reflectivity" } });
+    expect(await screen.findByRole("img", { name: "Reflectivity, xx = yy, zz: 5 energies up to 5.00 eV" })).toBeTruthy();
+    // no off-diagonal component: nothing to choose
+    expect(screen.queryByLabelText("Components")).toBeNull();
+
+    // a metal: transitions between the bands only, and the page says so; no gap, no static constant
+    cleanup();
+    const metal = { ...spectra, metal: true, gap_ev: null, components: spectra.components.map((entry) => ({ ...entry, static: null })) };
+    installFakeBackend({ jobs: [withOptics], optics: metal });
+    window.location.hash = "#/jobs/j-o";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toContain("Drude term, plasma frequency) is not");
+    expect(screen.queryByText("Gap on this mesh")).toBeNull();
+    expect(screen.queryByText(/Static dielectric constant/)).toBeNull();
+
+    // a calculation for which none were asked has no such tab
+    cleanup();
+    installFakeBackend({ jobs: [JOB], optics: spectra });
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Optical spectra" })).toBeNull();
+  });
+
+  it("asks for optical spectra of a calculation that has converged, and not without the number of k-points", async () => {
+    const backend = installFakeBackend({ jobs: [JOB] });
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Bands, densities of states, optical spectra" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByLabelText(/k-points of the optical spectra/)).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Optical spectra"), { target: { value: "yes" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start" }));
+    expect(await dialog.findByText("The number of k-points is needed.")).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText(/k-points of the optical spectra/), { target: { value: "3000" } });
+    fireEvent.change(dialog.getByLabelText("Broadening"), { target: { value: "7" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start" }));
+    expect(await dialog.findByText("The broadening must be a decimal number from 0 to 5.")).toBeTruthy();
+    expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Broadening"), { target: { value: "0.05" } });
+    fireEvent.change(dialog.getByLabelText("Shift of the transitions"), { target: { value: "0.8" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(1));
+    expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)[0]?.body).toEqual({ optical_spectra: true, optics_kpoints: 3000, optics_broadening_ev: 0.05, optics_shift_ev: 0.8 });
+    expect(await screen.findByText("Optical spectra on their k-mesh")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Optical spectra" })).toBeTruthy();
+  });
+
   it("asks for bands and densities of states of a calculation that has converged, and only of such a one", async () => {
     const open = { ...JOB, job: { ...JOB.job, id: "j-open", name: "not converged", exit_code: 1 }, can_continue: true, can_post_process: false, result: "not_converged" as const };
     const backend = installFakeBackend({ jobs: [JOB, open] });
     window.location.hash = "#/jobs/j-open";
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "not converged" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Bands and densities of states" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bands, densities of states, optical spectra" })).toBeNull();
 
     cleanup();
     window.location.hash = `#/jobs/${JOB.job.id}`;
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: JOB.job.name })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Densities of states" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Bands and densities of states" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bands, densities of states, optical spectra" }));
     const dialog = within(await screen.findByRole("dialog"));
     // nothing chosen: nothing is sent
     fireEvent.click(dialog.getByRole("button", { name: "Start" }));
-    expect(await dialog.findByText("Choose the band structure, the densities of states or both.")).toBeTruthy();
+    expect(await dialog.findByText("Choose the band structure, the densities of states or the optical spectra.")).toBeTruthy();
     expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(0);
     fireEvent.change(dialog.getByLabelText("Band structure"), { target: { value: "yes" } });
     fireEvent.change(dialog.getByLabelText("Atom that weights the bands"), { target: { value: "1" } });
@@ -617,7 +726,7 @@ describe("calculations", () => {
     expect(screen.getByRole("tab", { name: "Band structure" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Densities of states" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Stop after this iteration" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Bands and densities of states" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bands, densities of states, optical spectra" })).toBeNull();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
     // the result of the cycle stays on the page
     expect(screen.getByText("Converged")).toBeTruthy();
@@ -635,7 +744,7 @@ describe("calculations", () => {
     const notice = within(screen.getByRole("alert"));
     expect(notice.getByText("The calculation itself is as it was.")).toBeTruthy();
     expect(notice.getByText(/the band structure was not made: the band structure: there is no usual path for this lattice/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Bands and densities of states" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bands, densities of states, optical spectra" })).toBeTruthy();
   });
 
   it("lists the calculations of a project on its page", async () => {
@@ -841,7 +950,7 @@ describe("calculations", () => {
     fireEvent.change(screen.getByLabelText("Unit of the frequencies"), { target: { value: "cm-1" } });
     expect(modes.getByText("515.4")).toBeTruthy();
     // no bands or densities of states are offered for a displaced supercell
-    expect(screen.queryByRole("button", { name: "Bands and densities of states" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bands, densities of states, optical spectra" })).toBeNull();
   });
 
   it("marks imaginary phonon frequencies as an instability", async () => {

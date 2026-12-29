@@ -8,6 +8,9 @@
 //! This is the dielectric function of independent particles in the bands of the functional: no local fields
 //! and no excitonic effects, and the gap is the one of the bands. For an insulator only: a metal has no finite
 //! value. Not with spin-orbit coupling.
+//!
+//! The same transitions give the optical spectra (`optics`): the dielectric function over the energy with what
+//! follows from it, also for a metal, where only the transitions between the bands are there (no Drude term).
 
 use crate::programs::{self, read};
 use serde_json::{json, Value};
@@ -157,14 +160,46 @@ fn rotation_to(vectors: &M3, br1: &M3) -> Result<M3> {
     }
 }
 
-/// The dielectric tensor of the electrons at zero frequency for the calculation in this directory, whose
-/// density has converged. `vectors` are the vectors of the position coordinates in the axes the tensor is
-/// wanted in (one per row, bohr); without them the axes are those of the matrix elements. `orbital`: the
-/// states are those of an orbital potential (`lapw1 -orb`).
-///
-/// Writes the k-points, the states and the occupations of the dense mesh in place of those of the cycle;
-/// `case.in1`, `case.klist` and `case.kgen` are put back.
-pub(crate) fn static_dielectric(case: &str, asked: &Asked, orbital: bool, vectors: Option<&M3>) -> Result<Value> {
+/// What the transitions between the bands on a dense mesh gave, for every spin.
+struct Dense {
+    /// The imaginary part of the dielectric function of every spin: six columns (xx, yy, zz, xy, xz, yz).
+    joints: Vec<dielectric::Joint>,
+    /// What is told about every spin.
+    spins: Vec<Value>,
+    irreducible: usize,
+    tetrahedra: usize,
+    /// Whether bands are filled in part.
+    metal: bool,
+    /// The smallest gap between full and empty bands over the spins, Ry; for an insulator.
+    gap: Option<f64>,
+    br1: M3,
+    /// Valence electrons of `case.in2`.
+    valence: Option<f64>,
+}
+
+/// The files of the k-mesh of the cycle that the dense mesh takes the names of.
+fn of_the_mesh(case: &str, spins: &[&str], in1: &str) -> Vec<String> {
+    let mut names: Vec<String> = [in1, "klist", "kgen", "outputkgen"]
+        .iter()
+        .map(|e| format!("{case}.{e}"))
+        .collect();
+    for spin in spins {
+        names.extend(
+            [
+                "energy", "vector", "output1", "scf1", "nsh", "weight", "scf2", "output2",
+            ]
+            .iter()
+            .map(|e| format!("{case}.{e}{spin}")),
+        );
+    }
+    names
+}
+
+/// The transitions between the bands of the calculation in this directory on a dense mesh of its own. The
+/// files of the k-mesh of the cycle (and `case.in1`, which gets another limit of the eigenvalues) are set
+/// aside and brought back at the end, also after an error; nothing of the dense mesh is left.
+fn transitions(case: &str, asked: &Asked, orbital: bool, unit: Unit, insulator_only: bool) -> Result<Dense> {
+    crate::bands::bring_back(case)?;
     let filled = |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
     let complex = filled("in1c");
     let spins: &[&str] = if filled("clmup") && filled("clmdn") {
@@ -172,17 +207,37 @@ pub(crate) fn static_dielectric(case: &str, asked: &Asked, orbital: bool, vector
     } else {
         &[""]
     };
-    let in1 = if complex { "in1c" } else { "in1" };
-    let kept: Vec<(&str, Option<Vec<u8>>)> = [in1, "klist", "kgen"]
-        .into_iter()
-        .map(|e| (e, std::fs::read(format!("{case}.{e}")).ok()))
-        .collect();
-    let result = on_dense_mesh(case, asked, orbital, vectors, (complex, spins, in1));
-    for (extension, bytes) in kept {
-        if let Some(bytes) = bytes {
-            programs::replace(&format!("{case}.{extension}"), &bytes)?;
+    for spin in spins {
+        if !filled(&format!("vsp{spin}")) {
+            return Err(Error::Invalid(format!(
+                "{case}.vsp{spin} is not there: the optical properties need the potential of a converged calculation"
+            )));
         }
     }
+    if ["energyso", "energysoup", "vectorso", "vectorsoup"]
+        .iter()
+        .any(|e| filled(e))
+    {
+        return Err(Error::Invalid(format!(
+            "{case} is a calculation with spin-orbit coupling: the matrix elements between spinors are not available"
+        )));
+    }
+    let in1 = if complex { "in1c" } else { "in1" };
+    let in1_text = with_limits(&read(case, in1)?, asked.above)?;
+    let names = of_the_mesh(case, spins, in1);
+    let aside = crate::bands::Aside::files(&names)?;
+    let result = on_dense_mesh(
+        case,
+        asked,
+        orbital,
+        unit,
+        insulator_only,
+        (complex, spins, in1, &in1_text),
+    );
+    for name in &names {
+        let _ = std::fs::remove_file(name);
+    }
+    drop(aside);
     result
 }
 
@@ -190,20 +245,15 @@ fn on_dense_mesh(
     case: &str,
     asked: &Asked,
     orbital: bool,
-    vectors: Option<&M3>,
-    (complex, spins, in1): (bool, &[&str], &str),
-) -> Result<Value> {
+    unit: Unit,
+    insulator_only: bool,
+    (complex, spins, in1, in1_text): (bool, &[&str], &str, &str),
+) -> Result<Dense> {
     let structure = crate::load(&format!("{case}.struct"))?;
     let geometry = Geometry::new(&structure, &System::new(&structure)?)?;
-    let to_axes = match vectors {
-        Some(vectors) => Some(rotation_to(vectors, &geometry.br1)?),
-        None => None,
-    };
-    let in1_text = read(case, in1)?;
-    let edited = with_limits(&in1_text, asked.above)?;
-    programs::replace(&format!("{case}.{in1}"), edited.as_bytes())?;
+    programs::replace(&format!("{case}.{in1}"), in1_text.as_bytes())?;
     programs::kgen(case, &["-n", &asked.kpoints.to_string()])?;
-    for spin in spins {
+    let of = |spin: &str, more: &[&str]| -> Vec<String> {
         let mut options: Vec<String> = Vec::new();
         if complex {
             options.push("-c".into());
@@ -211,30 +261,34 @@ fn on_dense_mesh(
         if !spin.is_empty() {
             options.push(format!("-{spin}"));
         }
-        if orbital {
-            options.push("-orb".into());
-        }
+        options.extend(more.iter().map(|m| (*m).to_string()));
+        options
+    };
+    for spin in spins {
+        let options = of(spin, if orbital { &["-orb"] } else { &[] });
         programs::lapw1(case, &options.iter().map(String::as_str).collect::<Vec<_>>())?;
     }
     let operations = momentum::operations(&structure)?;
-    let mut tensor = [[0.0; 3]; 3];
-    let mut electrons = 0.0;
-    let mut of_spins = Vec::new();
-    let (mut irreducible, mut tetrahedra_count, mut highest) = (0, 0, 0.0f64);
+    let mut dense = Dense {
+        joints: Vec::new(),
+        spins: Vec::new(),
+        irreducible: 0,
+        tetrahedra: 0,
+        metal: false,
+        gap: None,
+        br1: geometry.br1,
+        valence: None,
+    };
+    // the occupations of both spins before the matrix elements of either: a metal is known early
+    let mut occupations = Vec::new();
     for spin in spins {
-        let mut options: Vec<String> = Vec::new();
-        if complex {
-            options.push("-c".into());
-        }
-        if !spin.is_empty() {
-            options.push(format!("-{spin}"));
-        }
-        options.push("-fermi".into());
+        let options = of(spin, &["-fermi"]);
         programs::lapw2(case, &options.iter().map(String::as_str).collect::<Vec<_>>())?;
         let weight = format!("weight{spin}");
         let occupation =
             Occupation::read(&read(case, &weight)?).map_err(|e| Error::Invalid(format!("{case}.{weight}: {e}")))?;
-        let Some((occupied, gap)) = occupation.insulating() else {
+        let insulating = occupation.insulating();
+        if insulating.is_none() && insulator_only {
             return Err(Error::Invalid(format!(
                 "the dielectric tensor of the electrons is calculated for an insulator only: on the mesh of \
                  {} k-points{} bands are filled in part (a metal, or occupations that case.in2 smears)",
@@ -245,23 +299,36 @@ fn on_dense_mesh(
                     format!(" spin {spin}")
                 }
             )));
+        }
+        dense.metal |= insulating.is_none();
+        occupations.push((occupation, insulating));
+    }
+    let (lowest, top) = occupations
+        .iter()
+        .flat_map(|o| o.0.states.iter().flatten())
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), s| (l.min(s.0), h.max(s.0)));
+    for (spin, (occupation, insulating)) in spins.iter().zip(&occupations) {
+        // the bands that hold electrons anywhere: only they are the lower one of a pair
+        let occupied = match insulating {
+            Some((full, _)) => *full,
+            None => occupation
+                .states
+                .iter()
+                .map(|states| states.iter().rposition(|s| s.1.abs() > 1.0e-12).map_or(0, |n| n + 1))
+                .max()
+                .unwrap_or(0),
         };
         let points = occupation.states.len();
         let most = occupation.states.iter().map(Vec::len).max().unwrap_or(0);
         let memory = points as f64 * occupied as f64 * most as f64 * 6.0 * 8.0;
         if memory > MOST_MEMORY {
             return Err(Error::Invalid(format!(
-                "the matrix elements of {points} k-points, {occupied} full and {most} bands in all would take \
-                 {:.1} GB: take fewer k-points or a lower limit of the states",
+                "the matrix elements of {points} k-points, {occupied} bands with electrons and {most} bands in all \
+                 would take {:.1} GB: take fewer k-points or a lower limit of the states",
                 memory / 1e9
             )));
         }
         let tetrahedra = tetrahedron::read(&read(case, "kgen")?, points)?;
-        let (lowest, top) = occupation
-            .states
-            .iter()
-            .flatten()
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), s| (l.min(s.0), h.max(s.0)));
         let input = momentum::Input {
             points: 1_000_000_000,
             first_point: 1,
@@ -282,7 +349,7 @@ fn on_dense_mesh(
         };
         momentum::elements(
             &structure,
-            &in1_text,
+            in1_text,
             &read(case, &format!("vsp{spin}"))?,
             Source::File(Path::new(&vector)),
             complex,
@@ -305,33 +372,67 @@ fn on_dense_mesh(
             emin: 0.0,
             step: STEP,
             emax: top - lowest + 2.0 * STEP,
-            unit: Unit::Ry,
+            unit,
             columns: 6,
         };
-        let joint = dielectric::joint(&joint_input, &products, &occupation, &tetrahedra, geometry.volume)
+        let joint = dielectric::joint(&joint_input, &products, occupation, &tetrahedra, geometry.volume)
             .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
         drop(products);
-        let mut parts = [0.0; 6];
-        for (column, part) in parts.iter_mut().enumerate() {
-            *part = dielectric::static_part(&joint, column)?;
-        }
-        for (column, (i, j)) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)].into_iter().enumerate() {
-            tensor[i][j] += parts[column];
-            if i != j {
-                tensor[j][i] += parts[column];
-            }
-        }
         let counted: f64 = (0..3)
             .map(|c| dielectric::electrons_of_sum_rule(&joint, c))
             .sum::<f64>()
             / 3.0;
-        electrons += counted;
-        irreducible = points;
-        tetrahedra_count = tetrahedra.list.len();
-        highest = highest.max(joint.energies.last().copied().unwrap_or(0.0));
-        of_spins.push(json!({ "spin": if spin.is_empty() { Value::Null } else { json!(spin) },
-            "full_bands": occupied, "bands": most, "gap_ry": gap, "fermi_ry": occupation.fermi,
-            "sum_rule_electrons": counted }));
+        dense.irreducible = points;
+        dense.tetrahedra = tetrahedra.list.len();
+        if let Some((_, gap)) = insulating {
+            dense.gap = Some(dense.gap.map_or(*gap, |g: f64| g.min(*gap)));
+        }
+        dense
+            .spins
+            .push(json!({ "spin": if spin.is_empty() { Value::Null } else { json!(spin) },
+            "full_bands": insulating.map(|i| i.0), "bands_with_electrons": occupied, "bands": most,
+            "gap_ry": insulating.map(|i| i.1), "fermi_ry": occupation.fermi, "sum_rule_electrons": counted }));
+        dense.joints.push(joint);
+    }
+    dense.valence = {
+        let extension = if complex { "in2c" } else { "in2" };
+        wienx_electronic_structure::valence::input::read(&read(case, extension)?, structure.sites.len())
+            .map(|i| i.electrons)
+            .ok()
+    };
+    Ok(dense)
+}
+
+/// The columns of the spins added up: without spin polarization the one there is.
+fn summed(joints: &[dielectric::Joint]) -> dielectric::Joint {
+    let mut total = joints[0].clone();
+    for other in &joints[1..] {
+        for (column, more) in total.columns.iter_mut().zip(&other.columns) {
+            for (value, add) in column.iter_mut().zip(more) {
+                *value += add;
+            }
+        }
+        total.weight_sum += other.weight_sum;
+    }
+    total
+}
+
+/// The dielectric tensor of the electrons at zero frequency for the calculation in this directory, whose
+/// density has converged. `vectors` are the vectors of the position coordinates in the axes the tensor is
+/// wanted in (one per row, bohr); without them the axes are those of the matrix elements. `orbital`: the
+/// states are those of an orbital potential (`lapw1 -orb`).
+pub(crate) fn static_dielectric(case: &str, asked: &Asked, orbital: bool, vectors: Option<&M3>) -> Result<Value> {
+    let dense = transitions(case, asked, orbital, Unit::Ry, true)?;
+    let to_axes = match vectors {
+        Some(vectors) => Some(rotation_to(vectors, &dense.br1)?),
+        None => None,
+    };
+    let total = summed(&dense.joints);
+    let mut tensor = [[0.0; 3]; 3];
+    for (column, (i, j)) in COLUMNS.into_iter().enumerate() {
+        let part = dielectric::static_part(&total, column)?;
+        tensor[i][j] = part;
+        tensor[j][i] = part;
     }
     for (i, row) in tensor.iter_mut().enumerate() {
         row[i] += 1.0;
@@ -351,22 +452,218 @@ fn on_dense_mesh(
             }
         })
     });
-    let valence = {
-        let extension = if complex { "in2c" } else { "in2" };
-        wienx_electronic_structure::valence::input::read(&read(case, extension)?, structure.sites.len())
-            .map(|i| i.electrons)
-            .ok()
-    };
+    let electrons: f64 = dense
+        .spins
+        .iter()
+        .filter_map(|s| s["sum_rule_electrons"].as_f64())
+        .sum();
     Ok(json!({
         "tensor": in_axes,
-        "axes": if to_axes.is_some() { "Cartesian, those of the vectors given to Phonopy" } else { "Cartesian, those of the matrix elements of optic" },
-        "kpoints": asked.kpoints, "irreducible_kpoints": irreducible, "tetrahedra": tetrahedra_count,
-        "above_fermi_ry": asked.above, "transitions_up_to_ry": highest, "step_ry": STEP,
-        "spins": of_spins,
-        "gap_ry": of_spins.iter().filter_map(|s| s["gap_ry"].as_f64()).fold(f64::INFINITY, f64::min),
-        "sum_rule_electrons": electrons, "valence_electrons": valence,
-        "approximation": "independent particles in the bands of the functional: no local fields, no excitons",
+        "axes": if to_axes.is_some() { "Cartesian, those of the vectors given to Phonopy" } else { AXES },
+        "kpoints": asked.kpoints, "irreducible_kpoints": dense.irreducible, "tetrahedra": dense.tetrahedra,
+        "above_fermi_ry": asked.above, "transitions_up_to_ry": total.energies.last().copied().unwrap_or(0.0),
+        "step_ry": STEP,
+        "spins": dense.spins,
+        "gap_ry": dense.gap,
+        "sum_rule_electrons": electrons, "valence_electrons": dense.valence,
+        "approximation": APPROXIMATION,
     }))
+}
+
+/// The pairs of axes of the six columns.
+const COLUMNS: [(usize, usize); 6] = [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)];
+const AXES: &str = "Cartesian, those of the matrix elements of optic";
+const APPROXIMATION: &str = "independent particles in the bands of the functional: no local fields, no excitons";
+
+/// The options of `optics`.
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    mesh: Asked,
+    /// Lorentzian broadening, eV; zero for none.
+    broadening: f64,
+    /// Shift of the imaginary part to higher energies, eV (scissors operator).
+    shift: f64,
+    orbital: bool,
+}
+
+fn shown(options: &[&str]) -> Result<Shown> {
+    let mut words = options.iter();
+    let (mut kpoints, mut above, mut orbital) = (None, None, false);
+    let (mut broadening, mut shift) = (0.1, 0.0);
+    let number = |word: &str, text: Option<&&str>, low: f64, high: f64, what: &str| -> Result<f64> {
+        text.and_then(|t| t.parse::<f64>().ok())
+            .filter(|v| (low..=high).contains(v))
+            .ok_or_else(|| Error::Invalid(format!("{word} needs {what}, from {low} to {high}")))
+    };
+    while let Some(word) = words.next() {
+        match *word {
+            "-numk" => {
+                kpoints = Some(
+                    *words
+                        .next()
+                        .ok_or_else(|| Error::Invalid("-numk needs a number".into()))?,
+                )
+            }
+            "-de" => {
+                above = Some(
+                    *words
+                        .next()
+                        .ok_or_else(|| Error::Invalid("-de needs a number".into()))?,
+                )
+            }
+            "-gamma" => broadening = number(word, words.next(), 0.0, 5.0, "the broadening in eV")?,
+            "-shift" => shift = number(word, words.next(), 0.0, 20.0, "the shift in eV")?,
+            "-orb" => orbital = true,
+            other => return Err(Error::Invalid(format!("optics does not know the option '{other}'"))),
+        }
+    }
+    if kpoints.is_none() {
+        return Err(Error::Invalid(
+            "optics needs -numk N, the k-points in the whole zone: nothing is assumed for them".into(),
+        ));
+    }
+    Ok(Shown {
+        mesh: Asked::new(kpoints, above)?,
+        broadening,
+        shift,
+        orbital,
+    })
+}
+
+/// Whether `optics` understands these options; nothing is written.
+pub(crate) fn check(options: &[&str]) -> Result<()> {
+    shown(options).map(|_| ())
+}
+
+/// `wienx optics CASE -numk N [-de E] [-gamma G] [-shift S] [-orb]`: the optical spectra of a calculation that
+/// has converged, from the interband transitions on a dense mesh: the complex dielectric function with the
+/// conductivity, the absorption coefficient, the loss function, refraction and reflectivity. Writes
+/// `CASE.optics.json` for the application and the files of `joint` and `kram` (`CASE.joint`, summed over the
+/// spins, `CASE.epsilon`, `.sigmak`, `.absorp`, `.eloss`, `.refraction`, `.reflectivity`, `.sumrules`).
+pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
+    let asked = shown(options)?;
+    let dense = transitions(case, &asked.mesh, asked.orbital, Unit::Ev, false)?;
+    if dense.metal && asked.shift > 0.0 {
+        return Err(Error::Invalid(
+            "-shift moves the transitions across a gap (scissors operator): this calculation has none".into(),
+        ));
+    }
+    let total = summed(&dense.joints);
+    let spectra = dielectric::kram(
+        dielectric::KramInput {
+            broadening: asked.broadening,
+            shift: asked.shift,
+        },
+        &total,
+    )
+    .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+    for (extension, text) in [
+        ("joint", total.file()),
+        ("epsilon", spectra.epsilon_file()),
+        ("sigmak", spectra.sigma_file()),
+        ("absorp", spectra.absorption_file()),
+        ("eloss", spectra.loss_file()),
+        ("refraction", spectra.refraction_file()),
+        ("reflectivity", spectra.reflectivity_file()),
+        ("sumrules", spectra.sum_rules_file()),
+    ] {
+        programs::replace(&format!("{case}.{extension}"), text.as_bytes())?;
+    }
+    // transitions of an energy up to the limit of the states are all there: so far the spectra are shown
+    let ev = Unit::Ev.from_rydberg();
+    let complete = asked.mesh.above * ev;
+    let count = spectra.energies.iter().take_while(|e| **e <= complete).count();
+    // components that are the same by symmetry are one curve; off-diagonal ones only if they are not zero
+    let largest = total.columns[..3]
+        .iter()
+        .flatten()
+        .fold(0.0f64, |l, v| l.max(v.abs()))
+        .max(1e-300);
+    let same = |a: usize, b: usize| {
+        total.columns[a]
+            .iter()
+            .zip(&total.columns[b])
+            .all(|(x, y)| (x - y).abs() <= 1e-6 * largest)
+    };
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for column in 0..3 {
+        match groups.iter_mut().find(|g| same(g[0], column)) {
+            Some(group) => group.push(column),
+            None => groups.push(vec![column]),
+        }
+    }
+    for (column, values) in total.columns.iter().enumerate().take(6).skip(3) {
+        if values.iter().any(|v| v.abs() > 1e-6 * largest) {
+            groups.push(vec![column]);
+        }
+    }
+    let names = ["xx", "yy", "zz", "xy", "xz", "yz"];
+    let unshifted = asked.shift == 0.0 && !dense.metal;
+    let mut components = Vec::new();
+    for group in &groups {
+        let column = group[0];
+        let diagonal = column < 3;
+        let series = |value: &dyn Fn(usize) -> f64| -> Vec<f64> { (0..count).map(value).collect() };
+        let mut component = json!({
+            "label": group.iter().map(|c| names[*c]).collect::<Vec<_>>().join(" = "),
+            "members": group.iter().map(|c| names[*c]).collect::<Vec<_>>(),
+            "diagonal": diagonal,
+            "epsilon_re": series(&|i| spectra.epsilon[column][i].re),
+            "epsilon_im": series(&|i| spectra.epsilon[column][i].im),
+            "conductivity": series(&|i| spectra.conductivity(column, i)),
+            // without broadening and shift, for an insulator: the real part at zero frequency
+            "static": if unshifted {
+                json!(dielectric::static_part(&total, column)? + if diagonal { 1.0 } else { 0.0 })
+            } else {
+                Value::Null
+            },
+        });
+        if diagonal {
+            // what follows from one element alone holds for light polarized along a principal axis
+            component["absorption"] = json!(series(&|i| spectra.absorption(column, i)));
+            component["loss"] = json!(series(&|i| spectra.loss(column, i)));
+            component["refractive_index"] = json!(series(&|i| spectra.refraction(column, i).0));
+            component["extinction"] = json!(series(&|i| spectra.refraction(column, i).1));
+            component["reflectivity"] = json!(series(&|i| spectra.reflectivity(column, i)));
+        }
+        components.push(component);
+    }
+    let electrons: f64 = dense
+        .spins
+        .iter()
+        .filter_map(|s| s["sum_rule_electrons"].as_f64())
+        .sum();
+    let all = json!({
+        "energies_ev": &spectra.energies[..count],
+        "components": components,
+        "units": { "energy": "eV", "conductivity": "1/(Ohm cm)", "absorption": "10^4/cm" },
+        "axes": AXES,
+        "kpoints": asked.mesh.kpoints, "irreducible_kpoints": dense.irreducible, "tetrahedra": dense.tetrahedra,
+        "above_fermi_ry": asked.mesh.above, "complete_up_to_ev": complete,
+        "transitions_up_to_ev": total.energies.last().copied().unwrap_or(0.0),
+        "broadening_ev": spectra.broadening, "broadening_asked_ev": asked.broadening, "shift_ev": asked.shift,
+        "metal": dense.metal, "intraband": false,
+        "gap_ev": dense.gap.map(|g| g * ev),
+        "spins": dense.spins,
+        "sum_rule_electrons": electrons, "valence_electrons": dense.valence,
+        "approximation": APPROXIMATION,
+    });
+    programs::replace(&format!("{case}.optics.json"), format!("{all}\n").as_bytes())?;
+    println!(
+        "optics: {case}.optics.json holds the spectra up to {complete:.2} eV ({} energies, components {}); {} k-points \
+         ({} irreducible), broadening {} eV{}; {case}.joint and the files of kram are written as well",
+        count,
+        groups
+            .iter()
+            .map(|g| g.iter().map(|c| names[*c]).collect::<Vec<_>>().join("="))
+            .collect::<Vec<_>>()
+            .join(", "),
+        asked.mesh.kpoints,
+        dense.irreducible,
+        spectra.broadening,
+        if dense.metal { "; a metal: transitions between the bands only, no Drude term" } else { "" }
+    );
+    Ok(true)
 }
 
 /// `wienx epsilon CASE [-k N] [-de E] [-orb]`: the dielectric tensor of the electrons at zero frequency of a
@@ -411,7 +708,6 @@ pub fn epsilon(case: &str, options: &[&str]) -> Result<bool> {
             .as_f64()
             .map_or(String::new(), |n| format!(" of {n} valence electrons")),
     );
-    println!("{case}.vector, {case}.energy and {case}.weight are now those of the dense mesh");
     Ok(true)
 }
 

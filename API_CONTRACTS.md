@@ -170,6 +170,7 @@ and queued jobs become `interrupted`.
 | DELETE | `/jobs/{id}` | – | `{ deleted: true }`; removes the job with all its files; 400 unless the job has ended |
 | GET | `/jobs/{id}/bands` | – | `BandStructure`: what the engine wrote into `case.bands.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet). While a band structure asked for afterwards is made, the one of before is answered |
 | GET | `/jobs/{id}/dos` | – | `DensityOfStates`: what the engine wrote into `case.dos.json` after the cycle; 404 if the calculation has none (not asked for, or not converged yet) |
+| GET | `/jobs/{id}/optics` | – | `OpticalSpectra`: what the engine wrote into `case.optics.json`; 404 if the calculation has none |
 | GET | `/jobs/{id}/phonons` | – | `PhononResult`: what the engine wrote into `case.phonons.json` (see "Phonons"); 404 if the calculation has none (not a phonon calculation, or not all displaced cells converged yet) |
 | GET | `/jobs/{id}/log` | – | `{ text: string }`: the end of the engine's output, at most 256 KiB |
 | GET | `/jobs/{id}/files` | – | `[{ name: string, size: int }]`: the files of the calculation |
@@ -258,6 +259,15 @@ CalculationSettings   all optional; unknown entries are refused
   dos_kpoints: int                 only with density_of_states: k-points in the whole Brillouin zone (1 to
                                    1000000) of a mesh for the densities of states alone (kgen and lapw1 once
                                    more; the files of the mesh of the cycle stay); default: the mesh of the cycle
+  optical_spectra: bool            after a cycle that converged also the optical spectra (wienx optics), on a
+                                   dense k-mesh of their own; needs optics_kpoints; default false. The other
+                                   four only with it
+  optics_kpoints: int              k-points in the whole Brillouin zone, 10 to 1000000; no default
+  optics_above_fermi_ry: number    states up to this many Ry above the Fermi energy, 0.5 to 50; default 4. The
+                                   spectra are complete up to this photon energy
+  optics_broadening_ev: number     Lorentzian broadening in eV, 0 to 5; default 0.1
+  optics_shift_ev: number          shift of the transitions to higher energies in eV (scissors operator), 0 to
+                                   20; default none. For a metal the engine refuses it
   band_path: string                only with band_structure: the corners of the path, "NAME x y z" separated
                                    by commas, "|" where the path jumps; coordinates as in case.klist, as
                                    fractions (1/3) or decimals. Default: the usual path of the lattice, which
@@ -563,7 +573,7 @@ spin-orbit coupling.
 ### After a calculation has converged
 
 ```
-PostProcessing {                   all optional, at least band_structure or density_of_states; meaning and ranges
+PostProcessing {                   all optional, at least band_structure, density_of_states or optical_spectra; meaning and ranges
   band_structure: bool               as the settings of the same names in CalculationSettings
   band_path: string
   band_points: int
@@ -571,6 +581,11 @@ PostProcessing {                   all optional, at least band_structure or dens
   band_weight_part: string
   density_of_states: bool
   dos_kpoints: int
+  optical_spectra: bool
+  optics_kpoints: int
+  optics_above_fermi_ry: number
+  optics_broadening_ev: number
+  optics_shift_ev: number
 }                                  any other field is refused (400): nothing of the calculation itself changes
 ```
 
@@ -683,6 +698,42 @@ The setting `density_of_states: bool` (default false) of a new calculation asks 
 `dos_options` (the options of `wienx dos`, or null), `stage` is `"dos"` while they are made, and the record of
 events has `{"event":"stage","stage":"dos"}` and `{"event":"dos","seconds":…}` before the event `end`, after
 those of the band structure if both were asked for.
+
+### OpticalSpectra
+
+The setting `optical_spectra: bool` asks for them; the job then carries `optics_options` (the options of `wienx
+optics`, or null), `stage` is `"optics"` while they are made, and the record of events has
+`{"event":"stage","stage":"optics"}` and `{"event":"optics","seconds":…}`, after those of the band structure and
+the densities of states. The event `post` has `optics: bool` beside `bands` and `dos`.
+
+```
+energies_ev: [number]              photon energies, up to complete_up_to_ev
+components: [{
+  label: string                    the components equal by symmetry as one, such as "xx = yy = zz"
+  members: [string]                of "xx", "yy", "zz", "xy", "xz", "yz"
+  diagonal: bool                   off-diagonal components are present only if they are not zero
+  epsilon_re, epsilon_im: [number] the dielectric function at every energy
+  conductivity: [number]           real part of the optical conductivity, units.conductivity
+  static: number | null            real part at zero frequency without broadening; null for a metal or with a shift
+  absorption, loss, refractive_index, extinction, reflectivity: [number]
+                                   only for diagonal components; absorption in units.absorption, reflectivity at
+                                   normal incidence, loss = -Im 1/epsilon
+}]
+units: { energy: "eV", conductivity: "1/(Ohm cm)", absorption: "10^4/cm" }
+axes: string                       the Cartesian axes of the components
+kpoints: int                       as asked for, in the whole zone
+irreducible_kpoints, tetrahedra: int
+above_fermi_ry: number
+complete_up_to_ev: number          above_fermi_ry in eV: up to here every transition is counted
+transitions_up_to_ev: number       the widest transition that entered the Kramers-Kronig relation and the sum rule
+broadening_ev, shift_ev: number
+metal: bool                        bands filled in part on this mesh
+intraband: false                   the contribution of the electrons at the Fermi energy is not computed
+gap_ev: number | null              the gap of the bands on this mesh; null for a metal
+spins: [{ spin, bands, bands_with_electrons, full_bands, fermi_ry, gap_ry, sum_rule_electrons }]
+sum_rule_electrons, valence_electrons: number
+approximation: string              what the spectra leave out, in words
+```
 
 ### BandStructure
 

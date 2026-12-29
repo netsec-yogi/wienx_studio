@@ -2,7 +2,7 @@
 // fixed, contract-shaped fixtures and records every request. Used by tests only.
 
 import { vi } from "vitest";
-import type { BandStructure, Checked, DensityOfStates, Feature, JobDetail, NewCalculation, PhononResult, PhonopyAvailability, PostProcessing, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
+import type { BandStructure, Checked, DensityOfStates, Feature, JobDetail, NewCalculation, OpticalSpectra, PhononResult, PhonopyAvailability, PostProcessing, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
 
 export const STRUCTURE: Structure = {
   name: "rock salt",
@@ -146,6 +146,8 @@ export interface FakeBackendOptions {
   bands?: BandStructure;
   /** What GET /jobs/{id}/dos answers; without it there are no densities of states. */
   dos?: DensityOfStates;
+  /** What GET /jobs/{id}/optics answers; without it there are no optical spectra. */
+  optics?: OpticalSpectra;
   /** What GET /jobs/{id}/phonons answers; without it there are no phonons. */
   phonons?: PhononResult;
   /** What GET /system/phonopy answers; without it Phonopy 4.16.0 is there. */
@@ -291,6 +293,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       const rest = jobPath[2] ?? "";
       if (method === "GET" && rest === "") return json(200, found);
       if (method === "GET" && rest === "/log") return json(200, { text: "cycle 2: energy -1160.14339288 Ry\n\nconverged after 2 iterations\n" });
+      if (method === "GET" && rest === "/optics") return options.optics === undefined ? notFound("The optical spectra") : json(200, options.optics);
       if (method === "GET" && rest === "/dos") return options.dos === undefined ? notFound("The densities of states") : json(200, options.dos);
       if (method === "GET" && rest === "/phonons") return options.phonons === undefined ? notFound("The phonons") : json(200, options.phonons);
       if (method === "GET" && rest === "/bands") return options.bands === undefined ? notFound("The band structure") : json(200, options.bands);
@@ -318,11 +321,12 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
         const post = {
           bands_options: asked.band_structure === true ? (asked.band_weight_atom === undefined ? [] : ["-atom", String(asked.band_weight_atom), "-part", asked.band_weight_part ?? "total"]) : null,
           dos_options: asked.density_of_states === true ? (asked.dos_kpoints === undefined ? [] : ["-numk", String(asked.dos_kpoints)]) : null,
+          optics_options: asked.optical_spectra === true ? ["-numk", String(asked.optics_kpoints ?? "")] : null,
         };
         found.job = { ...found.job, state: "running", message: "", finished_at: null, exit_code: null, post, post_runs: (found.job.post_runs ?? 0) + 1 };
         found.can_post_process = false;
         found.post_processing = true;
-        found.stage = post.bands_options === null ? "dos" : "bands";
+        found.stage = post.bands_options !== null ? "bands" : post.dos_options !== null ? "dos" : "optics";
         return json(200, found);
       }
       if (method === "DELETE" && rest === "") {

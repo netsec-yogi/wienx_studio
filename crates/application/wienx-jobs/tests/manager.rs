@@ -147,6 +147,7 @@ fn request(name: &str, what: &str) -> Request {
         threads: Some(3),
         bands_options: None,
         dos_options: None,
+        optics_options: None,
         volume_options: None,
         position_options: None,
         hubbard_options: None,
@@ -470,6 +471,7 @@ fn a_calculation_that_converged_is_given_more_to_do_and_stays_completed() {
     let dos = |options: &[&str]| Post {
         bands_options: None,
         dos_options: Some(options.iter().map(|o| (*o).to_string()).collect()),
+        optics_options: None,
     };
     let job = manager.submit(&request("a", "ok")).unwrap();
     wait(&manager, &job.id, State::is_final);
@@ -502,6 +504,7 @@ fn a_calculation_that_converged_is_given_more_to_do_and_stays_completed() {
     let bands = Post {
         bands_options: Some(vec!["-corners".into(), "nowhere".into()]),
         dos_options: None,
+        optics_options: None,
     };
     manager.post_process(&job.id, bands).unwrap();
     wait(&manager, &job.id, State::is_final);
@@ -544,6 +547,7 @@ fn a_calculation_that_converged_is_given_more_to_do_and_stays_completed() {
     let nothing = Post {
         bands_options: None,
         dos_options: None,
+        optics_options: None,
     };
     assert!(manager.post_process(&job.id, nothing).is_err());
     assert!(manager.post_process("no-such-job", dos(&[])).is_err());

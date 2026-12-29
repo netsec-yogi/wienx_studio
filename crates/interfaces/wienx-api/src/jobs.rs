@@ -113,6 +113,26 @@ pub struct CalculationSettings {
     /// 1 to 1000000; without it the mesh of the cycle. Only with `density_of_states`.
     #[serde(default)]
     pub dos_kpoints: Option<u64>,
+    /// After a cycle that converged also the optical spectra (`wienx optics`): the dielectric function from the
+    /// transitions between the bands on a dense k-mesh of their own, with conductivity, absorption, loss
+    /// function, refraction and reflectivity. Needs `optics_kpoints`.
+    #[serde(default)]
+    pub optical_spectra: bool,
+    /// k-points in the whole Brillouin zone of the mesh of the optical spectra, 10 to 1000000. Nothing is
+    /// assumed for it.
+    #[serde(default)]
+    pub optics_kpoints: Option<u64>,
+    /// The states are taken up to this many Ry above the Fermi energy, 0.5 to 50 (default 4): so far the
+    /// spectra are complete.
+    #[serde(default)]
+    pub optics_above_fermi_ry: Option<f64>,
+    /// Lorentzian broadening of the spectra in eV, 0 to 5 (default 0.1, as the template of `kram`).
+    #[serde(default)]
+    pub optics_broadening_ev: Option<f64>,
+    /// Shift of the transitions to higher energies in eV, 0 to 20 (scissors operator; default none). Not for a
+    /// metal.
+    #[serde(default)]
+    pub optics_shift_ev: Option<f64>,
     /// Sphere radii from `setrmt` reduced by this many per cent below touching spheres, a decimal number from
     /// 0 to 50 (`init_lapw -red`). A series of volumes needs spheres that do not overlap at its smallest
     /// volume.
@@ -642,6 +662,26 @@ pub struct PostProcessing {
     /// k-points of a mesh for the densities of states alone.
     #[serde(default)]
     pub dos_kpoints: Option<u64>,
+    /// After a cycle that converged also the optical spectra (`wienx optics`): the dielectric function from the
+    /// transitions between the bands on a dense k-mesh of their own, with conductivity, absorption, loss
+    /// function, refraction and reflectivity. Needs `optics_kpoints`.
+    #[serde(default)]
+    pub optical_spectra: bool,
+    /// k-points in the whole Brillouin zone of the mesh of the optical spectra, 10 to 1000000. Nothing is
+    /// assumed for it.
+    #[serde(default)]
+    pub optics_kpoints: Option<u64>,
+    /// The states are taken up to this many Ry above the Fermi energy, 0.5 to 50 (default 4): so far the
+    /// spectra are complete.
+    #[serde(default)]
+    pub optics_above_fermi_ry: Option<f64>,
+    /// Lorentzian broadening of the spectra in eV, 0 to 5 (default 0.1, as the template of `kram`).
+    #[serde(default)]
+    pub optics_broadening_ev: Option<f64>,
+    /// Shift of the transitions to higher energies in eV, 0 to 20 (scissors operator; default none). Not for a
+    /// metal.
+    #[serde(default)]
+    pub optics_shift_ev: Option<f64>,
 }
 
 /// What the job manager is asked for: the options of `wienx bands` and of `wienx dos`.
@@ -657,15 +697,23 @@ pub fn post(asked: PostProcessing) -> Result<Post, String> {
         band_weight_part: asked.band_weight_part,
         density_of_states: asked.density_of_states,
         dos_kpoints: asked.dos_kpoints,
+        optical_spectra: asked.optical_spectra,
+        optics_kpoints: asked.optics_kpoints,
+        optics_above_fermi_ry: asked.optics_above_fermi_ry,
+        optics_broadening_ev: asked.optics_broadening_ev,
+        optics_shift_ev: asked.optics_shift_ev,
         ..CalculationSettings::default()
     };
     let post = Post {
         bands_options: band_options(Some(&settings))?,
         dos_options: dos_options(Some(&settings))?,
+        optics_options: optics_options(Some(&settings))?,
     };
-    if post.bands_options.is_none() && post.dos_options.is_none() {
+    if post.bands_options.is_none() && post.dos_options.is_none() && post.optics_options.is_none() {
         return Err(
-            "ask for a band structure (band_structure), for densities of states (density_of_states) or for both".into(),
+            "ask for a band structure (band_structure), for densities of states (density_of_states), for optical \
+             spectra (optical_spectra) or for several of them"
+                .into(),
         );
     }
     Ok(post)
@@ -958,6 +1006,67 @@ pub fn band_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec
     Ok(Some(options))
 }
 
+/// The options of `wienx optics` if the settings ask for optical spectra.
+///
+/// # Errors
+/// A message if settings of the spectra are given without them, the k-points are missing, or a value is out of
+/// range.
+pub fn optics_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
+    let Some(s) = settings else { return Ok(None) };
+    let given = s.optics_kpoints.is_some()
+        || s.optics_above_fermi_ry.is_some()
+        || s.optics_broadening_ev.is_some()
+        || s.optics_shift_ev.is_some();
+    if !s.optical_spectra {
+        return if given {
+            Err("settings of the optical spectra were given, but no optical spectra are asked for".into())
+        } else {
+            Ok(None)
+        };
+    }
+    let points = match s.optics_kpoints {
+        Some(n @ 10..=1_000_000) => n,
+        Some(n) => {
+            return Err(format!(
+                "the mesh of the optical spectra has between 10 and 1000000 k-points, got {n}"
+            ))
+        }
+        None => return Err("the optical spectra need the number of k-points of their mesh (optics_kpoints)".into()),
+    };
+    let mut options = vec!["-numk".to_string(), points.to_string()];
+    for (value, option, low, high, what) in [
+        (
+            s.optics_above_fermi_ry,
+            "-de",
+            0.5,
+            50.0,
+            "the upper limit of the states of the optical spectra, in Ry",
+        ),
+        (
+            s.optics_broadening_ev,
+            "-gamma",
+            0.0,
+            5.0,
+            "the broadening of the optical spectra, in eV",
+        ),
+        (
+            s.optics_shift_ev,
+            "-shift",
+            0.0,
+            20.0,
+            "the shift of the optical spectra, in eV",
+        ),
+    ] {
+        if let Some(v) = value {
+            if !(low..=high).contains(&v) {
+                return Err(format!("{what}, must be between {low} and {high}, got {v}"));
+            }
+            options.extend([option.to_string(), v.to_string()]);
+        }
+    }
+    Ok(Some(options))
+}
+
 /// The options of `wienx dos` if the settings ask for densities of states.
 ///
 /// # Errors
@@ -998,6 +1107,7 @@ pub fn request(
     let (init_options, scf_options) = options(new.settings.as_ref())?;
     let bands_options = band_options(new.settings.as_ref())?;
     let dos_options = dos_options(new.settings.as_ref())?;
+    let optics_options = optics_options(new.settings.as_ref())?;
     let volume_options = volume_options(new.settings.as_ref())?;
     let position_options = position_options(new.settings.as_ref())?;
     let hubbard_options = hubbard_options(new.settings.as_ref())?;
@@ -1031,6 +1141,7 @@ pub fn request(
         threads,
         bands_options,
         dos_options,
+        optics_options,
         volume_options,
         position_options,
         hubbard_options,
@@ -1547,6 +1658,58 @@ mod tests {
             None
         )
         .is_err());
+    }
+
+    #[test]
+    fn optical_spectra_become_the_options_of_optics() {
+        let of = |settings: Value| {
+            let settings: CalculationSettings = serde_json::from_value(settings).unwrap();
+            optics_options(Some(&settings))
+        };
+        assert_eq!(of(json!({})).unwrap(), None);
+        assert_eq!(
+            of(json!({ "optical_spectra": true, "optics_kpoints": 3000 }))
+                .unwrap()
+                .unwrap(),
+            ["-numk", "3000"]
+        );
+        assert_eq!(
+            of(
+                json!({ "optical_spectra": true, "optics_kpoints": 3000, "optics_above_fermi_ry": 3.5,
+                "optics_broadening_ev": 0.05, "optics_shift_ev": 0.9 })
+            )
+            .unwrap()
+            .unwrap(),
+            ["-numk", "3000", "-de", "3.5", "-gamma", "0.05", "-shift", "0.9"]
+        );
+        for (settings, word) in [
+            (json!({ "optical_spectra": true }), "need the number of k-points"),
+            (json!({ "optics_kpoints": 3000 }), "no optical spectra are asked for"),
+            (
+                json!({ "optical_spectra": true, "optics_kpoints": 5 }),
+                "between 10 and 1000000",
+            ),
+            (
+                json!({ "optical_spectra": true, "optics_kpoints": 3000, "optics_broadening_ev": 9.0 }),
+                "between 0 and 5",
+            ),
+            (
+                json!({ "optical_spectra": true, "optics_kpoints": 3000, "optics_shift_ev": -1.0 }),
+                "between 0 and 20",
+            ),
+            (
+                json!({ "optical_spectra": true, "optics_kpoints": 3000, "optics_above_fermi_ry": 0.1 }),
+                "between 0.5 and 50",
+            ),
+        ] {
+            let error = of(settings).unwrap_err();
+            assert!(error.contains(word), "{word}: {error}");
+        }
+        let asked: PostProcessing =
+            serde_json::from_value(json!({ "optical_spectra": true, "optics_kpoints": 800 })).unwrap();
+        let only = post(asked).unwrap();
+        assert_eq!((only.bands_options, only.dos_options), (None, None));
+        assert_eq!(only.optics_options.unwrap(), ["-numk", "800"]);
     }
 
     #[test]

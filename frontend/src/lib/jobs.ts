@@ -1,5 +1,5 @@
 import type { Tone } from "../components/ui/Status";
-import type { JobState, JobSummary } from "../types/api";
+import type { CalculationSettings, JobState, JobSummary } from "../types/api";
 
 export const JOB_STATES: Record<JobState, { tone: Tone; label: string }> = {
   queued: { tone: "neutral", label: "Queued" },
@@ -32,6 +32,7 @@ export function activity(summary: JobSummary): string {
       if (stage === "scf") return `SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}${job.stop_requested ? "; stops when it is finished" : ""}`;
       if (stage === "bands") return "Band structure along the path";
       if (stage === "dos") return "Densities of states";
+      if (stage === "optics") return "Optical spectra on their k-mesh";
       if (summary.post_processing) return "Starting what was asked afterwards";
       return stage === "init" ? "Initialisation" : "Starting";
     case "completed":
@@ -151,6 +152,47 @@ export function describeHubbard(options: readonly string[]): string | null {
     return `${who} ${shell}: U = ${u} eV, J = ${j ?? "0"} eV`;
   });
   return `${words.join("; ")} (double counting: ${DOUBLE_COUNTING[scheme ?? ""] ?? scheme ?? "–"})`;
+}
+
+/** Checks a decimal number within limits, both included; returns the message to show, or null. Empty is no error. */
+export function rangeError(text: string, what: string, low: number, high: number): string | null {
+  const value = text.trim();
+  if (value === "") return null;
+  return /^(\d+\.?\d*|\.\d+)$/.test(value) && Number(value) >= low && Number(value) <= high ? null : `${what} must be a decimal number from ${low} to ${high}.`;
+}
+
+/** What the dialogs hold for the optical spectra: the texts of their fields. */
+export interface OpticsChoice {
+  wanted: "no" | "yes";
+  kpoints: string;
+  above: string;
+  broadening: string;
+  shift: string;
+}
+
+export const NO_OPTICS: OpticsChoice = { wanted: "no", kpoints: "", above: "", broadening: "", shift: "" };
+
+/** What is wrong with the choices for the optical spectra, field by field, as the backend checks them. */
+export function opticsErrors(choice: OpticsChoice): { kpoints: string | null; above: string | null; broadening: string | null; shift: string | null } {
+  if (choice.wanted !== "yes") return { kpoints: null, above: null, broadening: null, shift: null };
+  return {
+    kpoints: choice.kpoints.trim() === "" ? "The number of k-points is needed." : integerError(choice.kpoints, "The number of k-points", 10, 1000000),
+    above: rangeError(choice.above, "The upper limit of the states", 0.5, 50),
+    broadening: rangeError(choice.broadening, "The broadening", 0, 5),
+    shift: rangeError(choice.shift, "The shift", 0, 20),
+  };
+}
+
+/** The settings the choices stand for; what is left empty is not sent, and the engine takes its default. */
+export function opticsSettings(choice: OpticsChoice): Pick<CalculationSettings, "optical_spectra" | "optics_kpoints" | "optics_above_fermi_ry" | "optics_broadening_ev" | "optics_shift_ev"> {
+  if (choice.wanted !== "yes") return {};
+  return {
+    optical_spectra: true,
+    optics_kpoints: Number(choice.kpoints),
+    ...(choice.above.trim() === "" ? {} : { optics_above_fermi_ry: Number(choice.above) }),
+    ...(choice.broadening.trim() === "" ? {} : { optics_broadening_ev: Number(choice.broadening) }),
+    ...(choice.shift.trim() === "" ? {} : { optics_shift_ev: Number(choice.shift) }),
+  };
 }
 
 export function integerError(text: string, what: string, min: number, max: number): string | null {

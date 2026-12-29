@@ -2,10 +2,11 @@ import { useState, type SubmitEvent } from "react";
 import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
-import { PARTS, bandPathError, integerError } from "../../lib/jobs";
+import { NO_OPTICS, PARTS, bandPathError, integerError, opticsErrors, opticsSettings } from "../../lib/jobs";
 import { api } from "../../services/api";
 import { useApp } from "../../state/contexts";
 import type { JobSummary, PostProcessing } from "../../types/api";
+import { OpticsFields } from "./OpticsFields";
 
 const WANTED = [
   { value: "no", label: "No" },
@@ -19,8 +20,8 @@ interface Props {
 }
 
 /**
- * Asks for a band structure or densities of states of a calculation that has converged. Nothing is decided
- * here: the choices go to the backend, and the engine makes both from the potential the calculation left.
+ * Asks for a band structure, densities of states or optical spectra of a calculation that has converged. Nothing
+ * is decided here: the choices go to the backend, and the engine makes them from the potential the calculation left.
  */
 export function PostProcessDialog({ job, onClose, onAsked }: Props) {
   const { reportError } = useApp();
@@ -30,18 +31,20 @@ export function PostProcessDialog({ job, onClose, onAsked }: Props) {
   const [bandPart, setBandPart] = useState<"total" | "s" | "p" | "d" | "f">("total");
   const [dos, setDos] = useState<"no" | "yes">("no");
   const [dosKpoints, setDosKpoints] = useState("");
+  const [optics, setOptics] = useState(NO_OPTICS);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const errors = {
-    nothing: bands === "no" && dos === "no" ? "Choose the band structure, the densities of states or both." : null,
+    nothing: bands === "no" && dos === "no" && optics.wanted === "no" ? "Choose the band structure, the densities of states or the optical spectra." : null,
     bandPath: bands === "yes" ? bandPathError(bandPath) : null,
     bandAtom: bands === "yes" ? integerError(bandAtom, "The atom", 1, 9999) : null,
     dosKpoints: dos === "yes" ? integerError(dosKpoints, "The number of k-points", 1, 1000000) : null,
+    ...opticsErrors(optics),
   };
   const invalid = Object.values(errors).some((error) => error !== null);
   const shown = (error: string | null) => (touched ? error : null);
-  const had = { bands: (job.job.bands_options ?? null) !== null, dos: (job.job.dos_options ?? null) !== null };
+  const had = (job.job.bands_options ?? null) !== null || (job.job.dos_options ?? null) !== null || (job.job.optics_options ?? null) !== null;
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -56,6 +59,7 @@ export function PostProcessDialog({ job, onClose, onAsked }: Props) {
     }
     if (dos === "yes") asked.density_of_states = true;
     if (dos === "yes" && dosKpoints.trim() !== "") asked.dos_kpoints = Number(dosKpoints);
+    Object.assign(asked, opticsSettings(optics));
     setBusy(true);
     try {
       onAsked(await api.postProcessJob(job.job.id, asked));
@@ -67,12 +71,12 @@ export function PostProcessDialog({ job, onClose, onAsked }: Props) {
   };
 
   return (
-    <Dialog title="Band structure and densities of states" onClose={onClose} size="lg">
+    <Dialog title="Band structure, densities of states and optical spectra" onClose={onClose} size="lg">
       <form className="stack" onSubmit={(event) => void submit(event)} noValidate>
         <p className="muted">
           For “{job.job.name}”, which has converged. The engine starts once more and makes only what is chosen here, from the potential the
           calculation left; the cycle is not run again and its results stay as they are.
-          {had.bands || had.dos ? " What is made again replaces the plot the calculation has now." : ""}
+          {had ? " What is made again replaces the plot the calculation has now." : ""}
         </p>
         <div className="grid grid--2">
           <SelectField
@@ -119,6 +123,7 @@ export function PostProcessDialog({ job, onClose, onAsked }: Props) {
               numeric
             />
           )}
+          <OpticsFields choice={optics} onChange={setOptics} touched={touched} />
         </div>
         {shown(errors.nothing) !== null && (
           <span className="field__error" role="alert">

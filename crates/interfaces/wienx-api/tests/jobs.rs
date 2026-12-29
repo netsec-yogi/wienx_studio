@@ -14,6 +14,7 @@ case "$*" in *" -post "*)
   echo '{"event":"post","state":"started"}' >> "$events"
   echo '{"event":"stage","stage":"dos"}' >> "$events"
   case "$*" in *"-dos"*) echo '{"unit":"eV","own_mesh":true,"spins":[]}' > case.dos.json;; esac
+  case "$*" in *"-optics"*) echo '{"energies_ev":[0.1],"components":[],"kpoints":800}' > case.optics.json;; esac
   echo '{"event":"post","state":"finished"}' >> "$events"; exit 0;;
 esac
 echo '{"event":"stage","stage":"init"}' >> "$events"
@@ -291,6 +292,30 @@ fn a_running_calculation_is_cancelled_and_the_next_one_starts() {
     assert_eq!(
         log["text"].as_str().unwrap().lines().last().unwrap(),
         "engine called with: engine calculate case -events ../events.jsonl -post -bands -atom 1 -part total -dos -numk 500"
+    );
+    // optical spectra the same way: the k-points are not assumed
+    assert_eq!(f.call("GET", &format!("/jobs/{id}/optics"), Value::Null).0, 404);
+    assert_eq!(f.call("POST", &path, json!({ "optical_spectra": true })).0, 400);
+    f.ok(
+        "POST",
+        &path,
+        json!({ "optical_spectra": true, "optics_kpoints": 800, "optics_broadening_ev": 0.05 }),
+    );
+    let after = f.wait(id, "completed");
+    assert_eq!(
+        after["job"]["optics_options"],
+        json!(["-numk", "800", "-gamma", "0.05"])
+    );
+    assert_eq!(
+        after["job"]["dos_options"],
+        json!(["-numk", "500"]),
+        "what was made before stays"
+    );
+    assert_eq!(f.ok("GET", &format!("/jobs/{id}/optics"), Value::Null)["kpoints"], 800);
+    let log = f.ok("GET", &format!("/jobs/{id}/log"), Value::Null);
+    assert_eq!(
+        log["text"].as_str().unwrap().lines().last().unwrap(),
+        "engine called with: engine calculate case -events ../events.jsonl -post -optics -numk 800 -gamma 0.05"
     );
     // nothing asked for, something of the calculation itself, no such job, a calculation that did not converge
     assert_eq!(f.call("POST", &path, json!({})).0, 400);

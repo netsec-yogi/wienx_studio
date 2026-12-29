@@ -83,6 +83,7 @@
   --viewport-grid: #aab2bd;
   --chart-line: #1f5fa8;
   --chart-line-2: #8a5300;
+  --chart-line-3: #1d7a4c;
   --chart-grid: #d3d7de;
 }
 
@@ -124,5 +125,6 @@
   --viewport-grid: #56606e;
   --chart-line: #6aa9ec;
   --chart-line-2: #e5b25d;
+  --chart-line-3: #6fcf97;
   --chart-grid: #323a46;
 }

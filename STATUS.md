@@ -1125,12 +1125,38 @@ without symmetry, 7 in which the original fails.
     beside the transverse 8.21; ZnO 4.73 and 4.74 (1000 k-points; measured 3.70 and 3.75). A golden test runs
     `optic`, `joint`, `kram` and `epsilon` on the files of the original for silicon.
     Gates (2026-12-29): 488 Rust tests, 97 frontend tests, 24 end-to-end steps, all passed.
+  - *Optical spectra in the application* (2026-12-29; D-069). A new calculation, or one that has converged (the
+    button "Bands, densities of states, optical spectra" of its page), can be asked for optical spectra: the number
+    of k-points of their mesh (required, nothing is assumed), the limit of the states (default 4 Ry above the Fermi
+    energy), the Lorentzian broadening (default 0.1 eV) and a shift of the transitions (scissors operator, not for
+    a metal). The engine (`wienx optics`, `calculate -optics`) makes them on a dense k-mesh of their own and puts
+    the files of the mesh of the cycle back; the tab "Optical spectra" draws what it wrote: imaginary and real part
+    of the dielectric function, conductivity, absorption, loss function, refractive index, extinction coefficient
+    and reflectivity, one curve per component that symmetry leaves different (xx = yy and zz for a hexagonal
+    crystal), off-diagonal components where they are not zero. Below the plot: the gap on that mesh, the static
+    dielectric constant (insulator without shift), what the sum rule counts. The caption names the k-points, the
+    range in which the spectra are complete, the broadening, the shift and the approximation; for a metal a note
+    says that only the transitions between the bands are there and that the Drude term is missing. `case.joint`
+    and the seven files of `kram` are among the files of the job. Evidence: `compare_optic.py`, 43 of 43 checks
+    agree; check (g) compares the spectra with the chain of the separate programs on GaAs, ZnO, Si and Ni (two
+    spins, metal): `case.joint` within 4e-6, the dielectric function within 6e-5 (the rounding of the energies in
+    `case.joint`, which `wienx optics` does not go through; shown by writing them in full). A golden test on
+    silicon; an end-to-end step asks the silicon job for spectra through the dialog and the iron job (metal, two
+    spins) through the API, and checks the refusal of a shift for the metal.
+    A test of the phonon file raced with another over one scratch directory (seen once in the gate): each now has
+    its own. Gates (2026-12-29): 490 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed.
+  - *Limits of the spectra.* Independent particles in the bands of the functional: no local fields, no excitons,
+    the gap of the bands (a shift can be given by hand; it is the user's number). They change with the number of
+    k-points and are not converged on the meshes of the tests; the application does not test the convergence. For
+    a metal no Drude term and no plasma frequency, so the curves are not those of the real metal at low energies.
+    Not with spin-orbit coupling (refused), not for a phonon job. No comparison with a measurement was made. The
+    plot has no zoom other than the choice of the energy range, and no export other than the files of `kram`.
   - *Limits.* The calculated dielectric tensor of the electrons is that of independent particles and lies above
     the measured one (20 to 30 % in the two examples), so the splitting comes out too small with it; it converges
     slowly with the k-points and is not tested automatically; not for a metal, not with spin-orbit coupling, not
     compared for a spin-polarized insulator, with Hubbard U, or for monoclinic and rhombohedral cells (the
     calculation stops if the axes do not fit). Optics: no Drude term or plasma frequency, no other switch of
-    `joint`, no XMCD, no plots of the spectra in the application (command line only). Without a tensor, given or
+    `joint`, no XMCD. Without a tensor, given or
     calculated, the splitting of longitudinal and transverse optical modes of a polar crystal is missing. Born charges: not
     with spin-orbit coupling; a magnetic insulator and a rhombohedral lattice were not compared (two spins only
     on non-magnetic GaAs); the k-mesh of the phases and the size of the displacement are the user's to test;
