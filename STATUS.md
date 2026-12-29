@@ -1151,7 +1151,9 @@ without symmetry, 7 in which the original fails.
     dialogs, `-drude D`; not calculated, no default) the Drude term is added to every curve, the page says that
     the damping was given, and the metal reflects at low energy as it should (nickel 0.98 instead of 0.52 at
     14 meV). On the command line `wienx joint` knows switch 6 and 7 of `case.injoint` and `wienx kram` the Drude
-    term of `case.inkram`. Evidence: `compare_optic.py`, 63 of 63 checks agree, aluminium added as a fifth case;
+    term of `case.inkram`. Evidence: `compare_optic.py`, 76 of 76 checks agree, aluminium added as a fifth case
+    and hcp magnesium as a sixth (two plasma frequencies, across and along the axis: 6.4848 and 5.3146 eV on the
+    original's files with 500 k-points, the same in both programs);
     against the original on Ni and Al the plasma frequency to its four printed decimals (5.3216 and 4.6171 eV for
     the spins of Ni, 11.6316 eV for Al on 500 k-points) and the seven files of `kram` digit for digit. Two more
     defects of the original were found and are not repeated: D-42, the conductivity of `case.sigma_intra` in eV
@@ -1159,10 +1161,13 @@ without symmetry, 7 in which the original fails.
     test on nickel; the end-to-end step asks iron for the Drude term and silicon in vain.
     Gates (2026-12-29): 492 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed.
   - *Limits of the plasma frequency.* It converges slowly and not monotonically with the k-points: aluminium
-    11.75, 12.22, 12.15, 12.36 eV with 1000, 3000, 10000, 30000 (published 12.3 to 12.6), nickel 5.69 and 7.05 eV
-    with 300 and 500. The application does not test this. The damping is the user's number; a single Drude term
+    11.75, 12.22, 12.15, 12.36 eV with 1000, 3000, 10000, 30000 (measured 12.5 ± 0.3, a published FLAPW
+    calculation 12.6), nickel 5.69 and 7.05 eV with 300 and 500. For hcp magnesium not even the order of the two
+    axes is settled on a small mesh: across / along the axis 6.48 / 5.31 eV with 500 k-points, 5.83 / 5.82 with
+    1000, 6.26 / 7.15 with 3000, 7.23 / 7.80 with 10000, 7.31 / 8.03 with 30000, 7.42 / 8.16 with 100000 (still
+    rising; no published value was found to compare with). The application does not test this. The damping is the user's number; a single Drude term
     per axis, the same damping for all axes and both spins in the application (per column on the command line).
-    Only cubic metals were run. No Drude term off the diagonal. Not with spin-orbit coupling.
+    Run on cubic metals and one hexagonal one; no metal of lower symmetry. No Drude term off the diagonal. Not with spin-orbit coupling.
   - *Limits of the spectra.* Independent particles in the bands of the functional: no local fields, no excitons,
     the gap of the bands (a shift can be given by hand; it is the user's number). They change with the number of
     k-points and are not converged on the meshes of the tests; the application does not test the convergence. For

@@ -47,7 +47,7 @@ here = pathlib.Path(__file__).resolve().parent
 wienx = here.parent / "target/release/wienx"
 wienroot = here.parent / ".reference/wienroot"
 work = pathlib.Path(sys.argv[1]).resolve()
-cases = sys.argv[2:] or ["gaas", "zno", "si", "ni", "al"]
+cases = sys.argv[2:] or ["gaas", "zno", "si", "ni", "al", "mg"]
 env = dict(os.environ, OMP_NUM_THREADS=os.environ.get("OMP_NUM_THREADS", "4"))
 ref = dict(env, WIENROOT=str(wienroot), PATH=f"{wienroot}:{os.environ['PATH']}", SCRATCH="./", EDITOR="cat")
 failed = []
@@ -67,7 +67,22 @@ CASES = {
 CASES["al"] = (CASES["ni"][0].replace("ni_fll", "al_fcc").replace("  6.650000  6.650000  6.650000", "  7.650000  7.650000  7.650000")
                .replace("Ni         NPT=  781  R0=0.00005000 RMT=    2.2000   Z: 28.0", "Al         NPT=  781  R0=0.00010000 RMT=    2.5000   Z: 13.0"),
                "500", False, 1000, 3.0, "0.0001")
-METALS = {"ni", "al"}
+# magnesium, hexagonal close packed: a metal whose axes differ (a = 3.2094, c = 5.2105 angstrom)
+MG = """mg_hcp
+H   LATTICE,NONEQUIV.ATOMS:  1
+MODE OF CALC=RELA unit=bohr
+  6.064900  6.064900  9.846400 90.000000 90.000000120.000000
+ATOM  -1: X=0.33333333 Y=0.66666667 Z=0.25000000
+          MULT= 2          ISPLIT= 4
+      -1: X=0.66666667 Y=0.33333333 Z=0.75000000
+Mg         NPT=  781  R0=0.00010000 RMT=    2.6000   Z: 12.0
+LOCAL ROT MATRIX:    1.0000000 0.0000000 0.0000000
+                     0.0000000 1.0000000 0.0000000
+                     0.0000000 0.0000000 1.0000000
+   0      NUMBER OF SYMMETRY OPERATIONS
+"""
+CASES["mg"] = (MG, "500", False, 1000, 3.0, "0.0005")
+METALS = {"ni", "al", "mg"}
 
 
 def run(d, *cmd, original=False, may_fail=False, threads=None):
@@ -127,14 +142,23 @@ def heads(path):
     return [line.rstrip() for line in path.read_text().splitlines()[:9] if line.startswith("#")]
 
 
-def compare_columns(a, b):
-    """Largest difference over all columns but the first, relative to the largest value of its column; and of the
-    first (the energies) as it is."""
+def diagonal_columns(path):
+    """The columns of a file of kram that belong to xx, yy or zz, from the line that names them."""
+    for line in path.read_text().split("\n"):
+        if line.startswith("# Energy"):
+            names = line[1:].replace("Energy [eV]", "Energy").split()
+            return [i for i, x in enumerate(names) if i > 0 and x[-3:] in ("_xx", "_yy", "_zz")]
+    return []
+
+
+def compare_columns(a, b, only=None):
+    """Largest difference over all columns but the first (or over those of `only`), relative to the largest value of
+    its column; and of the first (the energies) as it is."""
     a, b = columns(a), columns(b)
-    if len(a) != len(b) or any(len(x) != len(y) for x, y in zip(a, b)):
+    if len(a) != len(b) or any(len(x) != len(y) for x, y in zip(a, b)) or only == []:
         return float("inf"), float("inf")
     worst = 0.0
-    for i in range(1, len(a[0])):
+    for i in (range(1, len(a[0])) if only is None else only):
         largest = max(abs(row[i]) for row in a) or 1.0
         worst = max(worst, max(abs(x[i] - y[i]) for x, y in zip(a, b)) / largest)
     return worst, max(abs(x[0] - y[0]) for x, y in zip(a, b))
@@ -160,9 +184,9 @@ def first_point(path):
 
 
 # The table of the step function of the original's optic (D-41) is right for the first k-point only. How far its
-# elements are off at the others depends on the crystal: 1e-5 for the others, 1e-4 for aluminium, whose states are
-# plane waves between the spheres. The first k-point has to agree in every case.
-LATER_POINTS = {"al": 1e-4}
+# elements are off at the others depends on the crystal: 1e-5 for the others, 1e-4 for aluminium and 3e-5 for
+# magnesium, whose states are plane waves between the spheres. The first k-point has to agree in every case.
+LATER_POINTS = {"al": 1e-4, "mg": 3e-5}
 
 
 def mommat(path):
@@ -370,12 +394,17 @@ def spectra(name, o, c, sp, points, above):
                 worst = max(worst, max(abs(table[i][column] - v) for i, v in enumerate(component[key])) / largest)
         said.append(component["label"])
     # the other curves follow from these two: the files of kram written beside the JSON are compared with the chain's
-    others = max(compare_columns(h / f"{name}.{x}", g / f"{name}.{x}")[0] for x in ["sigmak", "absorp", "eloss", "refraction", "reflectivity"])
+    # Only xx, yy and zz of them: kram makes the loss function, the refractive index and the reflectivity of an
+    # off-diagonal component from that component alone, as if it were a dielectric function of its own. Where it is
+    # zero by symmetry (xy of a hexagonal crystal comes out as rounding noise) the loss function is 0/0, some 1e21,
+    # and says nothing about either program.
+    others = max(compare_columns(h / f"{name}.{x}", g / f"{name}.{x}", diagonal_columns(g / f"{name}.{x}"))[0]
+                 for x in ["sigmak", "absorp", "eloss", "refraction", "reflectivity"])
     joint = compare_columns(h / f"{name}.joint", g / f"{name}.joint")[0]
     report(joint <= 2e-5 and worst <= 2e-4 and others <= 2e-3 and kept and not left,
            f"(g) {name}: wienx optics, {points} k-points, states up to {above} Ry, {len(energies)} energies up to {energies[-1]:.2f} eV, components {'; '.join(said)}"
            f"{', metal' if found['metal'] else ''}{', two spins added' if sp else ''}: case.joint against the chain's {joint:.1e} of the largest value; the dielectric function "
-           f"{worst:.1e} and the files of the other spectra {others:.1e} (kram of the chain reads the energies from case.joint, which has them to 1e-5 eV; wienx optics "
+           f"{worst:.1e} and xx, yy, zz of the files of the other spectra {others:.1e} (kram of the chain reads the energies from case.joint, which has them to 1e-5 eV; wienx optics "
            f"keeps them in full); files of the cycle {'put back' if kept and not left else 'NOT put back'}")
     if name in METALS:
         with_drude(name, g, c, sp, points, above)
