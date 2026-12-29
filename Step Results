@@ -1,0 +1,580 @@
+Bash Add the usual path of simple orthorhombic lattices
+16 lines
+IN
+export PATH=$HOME/.cargo/bin:$HOME/.local/node/bin:$PATH && python3 - <<'E'
+def edit(p, pairs):
+    s=open(p).read()
+69 more lines
+    for a,b in pairs:
+        assert a in s, (p,a[:70]); s=s.replace(a,b,1)
+    open(p,'w').write(s)
+B='crates/scientific/wienx-electronic-structure/src/bands.rs'
+edit(B,[
+('''/// cubic, hexagonal, simple cubic (the corners of the templates of WIEN2k) and simple tetragonal.
+/// Each inner list is a piece without a jump.''','''/// cubic, hexagonal, simple cubic (the corners of the templates of WIEN2k), simple tetragonal and simple
+/// orthorhombic (there the names follow the axes of the struct file: X on the first, Y on the second, Z on
+/// the third reciprocal axis, whichever is the longest). Each inner list is a piece without a jump.'''),
+('''    let path = match lattice.trim() {''','''    let at = |name: &str, x: (i64, i64), y: (i64, i64), z: (i64, i64)| corner(name, [x, y, z]);
+    if lattice.trim() == "P" && all_right && !same(lengths[0], lengths[1]) {
+        // all edges of the zone that carry a symmetry: the faces z = 0 and z = 1/2, then the edges between
+        return Ok(Some(vec![
+            vec![
+                gamma(),
+                at("X", h, o, o),
+                at("S", h, h, o),
+                at("Y", o, h, o),
+                gamma(),
+                at("Z", o, o, h),
+                at("U", h, o, h),
+                at("R", h, h, h),
+                at("T", o, h, h),
+                at("Z", o, o, h),
+            ],
+            vec![at("Y", o, h, o), at("T", o, h, h)],
+            vec![at("U", h, o, h), at("X", h, o, o)],
+            vec![at("S", h, h, o), at("R", h, h, h)],
+        ]));
+    }
+    let path = match lattice.trim() {'''),
+('''        assert!(standard(&FCC.replace("F   ", "CXY ")).unwrap().is_none());''','''        assert!(standard(&FCC.replace("F   ", "CXY ")).unwrap().is_none());
+        // a simple orthorhombic lattice: the faces of the zone, then its three edges along z, with jumps
+        let orthorhombic = FCC
+            .replace("F   ", "P   ")
+            .replace(" 10.000000 10.000000 10", " 10.000000 11.000000 12");
+        let pieces = standard(&orthorhombic).unwrap().unwrap();
+        let names: Vec<String> = pieces
+            .iter()
+            .map(|p| p.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" "))
+            .collect();
+        assert_eq!(names, ["GAMMA X S Y GAMMA Z U R T Z", "Y T", "U X", "S R"]);
+        // every corner is a point with coordinates 0 or 1/2: the centre, a face, an edge or a corner of the zone
+        assert!(pieces
+            .iter()
+            .flatten()
+            .all(|c| c.k.iter().all(|k| *k == (0, 1) || *k == (1, 2))));
+        let list = klist(&orthorhombic, &pieces, 80).unwrap();
+        assert_eq!(list.lines().filter(|l| l.starts_with("S ")).count(), 2);
+        assert!(list.ends_with("END\\n"));'''),
+])
+edit('crates/application/wienx-workflow/src/bands.rs',[
+('''"there is no usual path for this lattice (WienX knows those of cubic F, B and P, of H and of \\
+                 tetragonal P)''','''"there is no usual path for this lattice (WienX knows those of cubic F, B and P, of H and of \\
+                 tetragonal and orthorhombic P)'''),
+])
+edit('crates/application/wienx-workflow/src/lib.rs',[
+('''                                    GAMMA), tetragonal P (GAMMA X M GAMMA Z R A Z)''','''                                    GAMMA), tetragonal P (GAMMA X M GAMMA Z R A Z), orthorhombic P (GAMMA X S
+                                    Y GAMMA Z U R T Z | Y T | U X | S R; X, Y, Z on the axes of the file)'''),
+])
+edit('crates/interfaces/wienx-api/src/jobs.rs',[
+('''    /// H and for tetragonal P; for other lattices''','''    /// H and for tetragonal and orthorhombic P; for other lattices'''),
+])
+edit('frontend/src/pages/jobs/NewCalculationDialog.tsx',[
+('''hexagonal and simple tetragonal ones;''','''hexagonal, simple tetragonal and simple orthorhombic ones;'''),
+])
+edit('API_CONTRACTS.md',[('''F, B, P; H; tetragonal P).''','''F, B, P; H; tetragonal and orthorhombic P).''')])
+edit('STATUS.md',[('''the usual path of the lattice (cubic F, B and P, hexagonal, tetragonal P)''','''the usual path of the lattice (cubic F, B and P, hexagonal, tetragonal and orthorhombic P)''')])
+E
+grep -n "no usual path\|tetragonal P" crates/application/wienx-workflow/src/bands.rs | head -4; cargo fmt --all; CARGO_BUILD_JOBS=8 nice cargo test -q -p wienx-electronic-structure --lib 2>&1 | grep -E "test result|FAILED|panicked|error" -A10 | head -20; CARGO_BUILD_JOBS=8 nice cargo build --release -p wienx-cli 2>&1 | grep -E "^(warning|error)" -A8 | head -20; sed -n 1,40p validation/compare_dstart.py | grep -n "CRYSTALS" ; grep -n "^CRYSTALS" -A12 validation/compare_dstart.py | cut -c1-200
+
+OUT
+26:                "there is no usual path for this lattice (WienX knows those of cubic F, B and P, of H and of \
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+9 more lines
+
+59:CRYSTALS = {
+60-    "mg_hcp": ("H", (6.06, 6.06, 9.84, 90, 90, 120), [("Mg", 12, 2.5, 1e-4, [(1/3, 2/3, .25), (2/3, 1/3, .75)])]),
+61-    "fe_bcc": ("B", (5.42, 5.42, 5.42, 90, 90, 90), [("Fe", 26, 2.2, 5e-5, [(0, 0, 0)])]),
+62-    "nacl": ("F", (10.66, 10.66, 10.66, 90, 90, 90), [("Na", 11, 2.4, 1e-4, [(0, 0, 0)]), ("Cl", 17, 2.6, 1e-4, [(.5, .5, .5)])]),
+63-    "cscl": ("P", (7.79, 7.79, 7.79, 90, 90, 90), [("Cs", 55, 2.5, 1e-5, [(0, 0, 0)]), ("Cl", 17, 2.5, 1e-4, [(.5, .5, .5)])]),
+64-    "rutile": ("P", (8.68, 8.68, 5.59, 90, 90, 90), [("Ti", 22, 1.9, 5e-5, [(0, 0, 0), (.5, .5, .5)]),
+65-               ("O", 8, 1.7, 1e-4, [(u, u, 0), (-u, -u, 0), (.5 + u, .5 - u, .5), (.5 - u, .5 + u, .5)])]),
+66-    "bi_a7": ("R", (8.59, 8.59, 22.41, 90, 90, 120), [("Bi", 83, 2.5, 5e-6, [(zb, zb, zb), (-zb, -zb, -zb)])]),
+67-    "u_alpha": ("CXY", (5.39, 11.09, 9.36, 90, 90, 90), [("U", 92, 2.5, 5e-6, [(0, yu, .25), (0, -yu, .75)])]),
+68-    "zno_wz": ("H", (6.14, 6.14, 9.84, 90, 90, 120), [("Zn", 30, 1.9, 5e-5, [(1/3, 2/3, 0), (2/3, 1/3, .5)]),
+69-               ("O", 8, 1.65, 1e-4, [(1/3, 2/3, .382), (2/3, 1/3, .882)])]),
+70-    "se_cyz": ("CYZ", (8.2, 7.4, 9.1, 90, 90, 90), [("Se", 34, 2.1, 5e-5, [(.1, .2, .3), (.1, -.2, -.3)]), ("H", 1, 0.7, 1e-4, [(.6, .15, .4), (.6, -.15, -.4)])]),
+71-    "cu_o_cxz": ("CXZ", (8.84, 6.47, 9.65, 90, 90, 99.5), [("Cu", 29, 1.9, 5e-5, [(.1, .2, .3)]), ("O", 8, 1.6, 1e-4, [(.6, .7, .55)])]),
+Bash Compare the bands again with the original, with the new orthorhombic case and path
+21 lines
+IN
+python3 - <<'E'
+p='validation/compare_bands.py'; s=open(p).read()
+def rep(a,b):
+14 more lines
+    global s
+    assert a in s, a[:60]; s=s.replace(a,b,1)
+rep('''CRYSTALS = dict(ds.CRYSTALS, se_cyz=("CYZ", (8.2, 7.4, 9.1, 90, 90, 90), [("Se", 34, 2.1, 5e-5, [(0, 0, 0)])]))''','''CRYSTALS = dict(ds.CRYSTALS, se_cyz=("CYZ", (8.2, 7.4, 9.1, 90, 90, 90), [("Se", 34, 2.1, 5e-5, [(0, 0, 0)])]),
+                al_ortho=("P", (5.9, 6.6, 7.4, 90, 90, 90), [("Al", 13, 2.3, 1e-4, [(0, 0, 0)])]))''')
+rep('''Paths: the template of WIEN2k for the lattice where there is one (fcc, bcc, hcp, simple cubic), and for every
+case a path of four lines with a jump between two of them, which the original draws as a break.''','''Paths: the template of WIEN2k for the lattice where there is one (fcc, bcc, hcp, simple cubic), else the
+usual path of `wienx kpath` if it knows one (simple tetragonal and orthorhombic lattices, the latter with three
+jumps), and for every case a path of four lines with a jump between two of them, which the original draws as
+a break.''')
+rep('''    paths = [("jump", generic())] + ([(template, open(f"{templates}/{template}.klist").read())] if template else [])''','''    paths = [("jump", generic())] + ([(template, open(f"{templates}/{template}.klist").read())] if template else [])
+    if not template and sh(f"{new} kpath {c} -points 60", d)[0] == 0:
+        paths.append(("usual", open(f"{d}/{c}.klist_band").read()))''')
+open(p,'w').write(s)
+E
+S=/tmp/claude-1000/s/580713707332/scratchpad; JOBS=3 nice python3 validation/compare_bands.py $S/cmpband2 $S/scfp2_si/original/si $S/scfsp_fef2/original/fef2 $S/scfsp_fe2p/original/fe2p $S/scfafm_cr_afm/original/cr_afm $S/temp_fe/original/fe_bcc > $S/cmpband2.log 2>&1; tail -24 $S/cmpband2.log
+
+OUT
+mg_hcp                   ok  exact 8, whole 8/8 identical, largest difference 0.0e+00
+fe_bcc                   ok  exact 8, whole 8/8 identical, largest difference 0.0e+00
+nacl                     ok  exact 8, whole 8/8 identical, largest difference 0.0e+00
+13 more lines
+cscl                     ok  exact 8, whole 8/8 identical, largest difference 0.0e+00
+rutile                   ok  exact 8, whole 8/8 identical, largest difference 0.0e+00
+bi_a7                    ok  exact 4, whole 4/4 identical, largest difference 0.0e+00
+u_alpha                  ok  exact 4, whole 4/4 identical, largest difference 0.0e+00
+zno_wz                   ok  exact 8, whole 8/8 identical, largest difference 0.0e+00
+se_cyz                   ok  exact 4, whole 4/4 identical, largest difference 0.0e+00
+cu_o_cxz                 ok  exact 4, whole 4/4 identical, largest difference 0.0e+00
+tric                     ok  exact 4, whole 4/4 identical, largest difference 0.0e+00
+al_ortho                 ok  exact 8, whole 8/8 identical, largest difference 0.0e+00
+scfp2_si_si              ok  exact 8, whole 8/8 identical, largest difference 0.0e+00, one step 2
+scfsp_fef2_fef2          ok  exact 8, whole 8/8 identical, largest difference 0.0e+00, one step 4
+scfsp_fe2p_fe2p          ok  exact 16, whole 16/16 identical, largest difference 0.0e+00, one step 4
+scfafm_cr_afm_cr_afm     ok  exact 16, whole 16/16 identical, largest difference 0.0e+00, one step 4
+temp_fe_fe_bcc           ok  exact 8, whole 8/8 identical, largest difference 0.0e+00, one step 2
+
+17 cases, 0 with differences; 132 files of wienx spaghetti identical to the original's on the same case.output1;
+after wienx lapw1: 132 of 132 files identical, largest difference of a number 0.0e+00;
+wienx bands (path, case.insp, lapw1, spaghetti): 16 files identical to those of the original run on its path and case.insp
+Bash Read the status passage on the band comparison
+16 lines
+IN
+export PATH=$HOME/.cargo/bin:$HOME/.local/node/bin:$PATH && sed -n 109,124p STATUS.md && python3 - <<'E'
+def edit(p, pairs):
+    s=open(p).read()
+8 more lines
+    for a,b in pairs:
+        assert a in s, (p,a[:70]); s=s.replace(a,b,1)
+    open(p,'w').write(s)
+edit('DEVELOPMENT_TASKS.md',[
+('''| Band structure: irreducible representations, usual paths for the other lattices (orthorhombic, centred tetragonal, rhombohedral, monoclinic),''','''| Band structure: usual path of simple orthorhombic lattices (GAMMA X S Y GAMMA Z U R T Z, then Y T, U X, S R) | done; `compare_bands.py` rerun on 2026-12-26 with such a crystal: 17 cases, 132 of 132 files identical, 132 of 132 after `wienx lapw1`, 16 of 16 in one step |
+| Band structure: irreducible representations, usual paths for the other lattices (centred orthorhombic and tetragonal, rhombohedral, monoclinic),'''),
+])
+E
+
+OUT
+  the usual path of the lattice (cubic F, B and P, hexagonal, tetragonal and orthorhombic P) or for corners given as fractions,
+  with `|` where the path jumps, the k-points shared among the lines by their length. `bands` does the whole
+  for a converged calculation and each spin, writes `case.bands.json` for the plot, and sets the files of
+8 more lines
+  `lapw1` for the k-mesh aside and brings them back, so that the cycle can continue (DECISIONS D-044).
+  - Against `x lapw1 -band` and `x spaghetti` of WIEN2k 24.1 (`validation/compare_bands.py`; run on
+    2026-12-26): 16 cases — eleven crystals of the lattices H, B, F, P (cubic, tetragonal, triclinic), R, CXY,
+    CYZ and CXZ with an oblique angle, with the potential of the starting density, and five converged
+    calculations (Si; FeF2, Fe2P with the complex programs, antiferromagnetic Cr, all three spin-polarized;
+    bcc Fe) — each on a path with a jump and, where WIEN2k has one, on its template path, with two versions of
+    `case.insp` (eV relative to the Fermi energy; Ry with a range of bands, another length of the break and
+    no title). `wienx spaghetti` on the `case.output1` of the original: **108 of 108 files byte-identical**.
+    After `wienx lapw1 -band` as well: **108 of 108 byte-identical** (the last digits in which the eigenvalues
+    of the two `lapw1` differ do not reach the four or five decimals of these files). `wienx bands` with its
+    own path and `case.insp`, then the original on these two files: **16 of 16 files identical**, and the
+    files of the k-mesh unchanged.
+  - **Bands weighted by partial charges** ("fat bands"; `wienx lapw2 -band`, atoms in the last lines of
+Bash Update the numbers of the band comparison in the documents
+1 line
+IN
+export PATH=$HOME/.cargo/bin:$HOME/.local/node/bin:$PATH && python3 - <<'E'
+def edit(p, pairs):
+    s=open(p).read()
+27 more lines
+    for a,b in pairs:
+        assert a in s, (p,a[:70]); s=s.replace(a,b,1)
+    open(p,'w').write(s)
+edit('STATUS.md',[
+('''    2026-12-26): 16 cases — eleven crystals of the lattices H, B, F, P (cubic, tetragonal, triclinic), R, CXY,
+    CYZ and CXZ with an oblique angle, with the potential of the starting density, and five converged
+    calculations (Si; FeF2, Fe2P with the complex programs, antiferromagnetic Cr, all three spin-polarized;
+    bcc Fe) — each on a path with a jump and, where WIEN2k has one, on its template path, with two versions of
+    `case.insp` (eV relative to the Fermi energy; Ry with a range of bands, another length of the break and
+    no title). `wienx spaghetti` on the `case.output1` of the original: **108 of 108 files byte-identical**.
+    After `wienx lapw1 -band` as well: **108 of 108 byte-identical** (the last digits''','''    2026-12-26, again after the weighted bands and the orthorhombic path were added): 17 cases — twelve
+    crystals of the lattices H, B, F, P (cubic, tetragonal, orthorhombic, triclinic), R, CXY, CYZ and CXZ
+    with an oblique angle, with the potential of the starting density, and five converged calculations (Si;
+    FeF2, Fe2P with the complex programs, antiferromagnetic Cr, all three spin-polarized; bcc Fe) — each on
+    a path with a jump and on the template path of WIEN2k where it has one, else on the usual path of
+    `wienx kpath` where it knows one (simple tetragonal; simple orthorhombic, with three jumps), with two
+    versions of `case.insp` (eV relative to the Fermi energy; Ry with a range of bands, another length of
+    the break and no title). `wienx spaghetti` on the `case.output1` of the original: **132 of 132 files
+    byte-identical**. After `wienx lapw1 -band` as well: **132 of 132 byte-identical** (the last digits'''),
+])
+edit('SCIENTIFIC_VALIDATION.md',[
+('''| `wienx lapw1 -band`, `wienx spaghetti`, `wienx bands` (`compare_bands.py`) | 16 cases: crystals of the lattices H, B, F, P, R, CXY, CYZ, CXZ (oblique) and a triclinic cell''','''| `wienx lapw1 -band`, `wienx spaghetti`, `wienx bands` (`compare_bands.py`) | 17 cases: crystals of the lattices H, B, F, P (also orthorhombic, on the usual path of `wienx kpath` with its three jumps), R, CXY, CYZ, CXZ (oblique) and a triclinic cell'''),
+])
+s=open('SCIENTIFIC_VALIDATION.md').read()
+i=s.index('| `wienx lapw1 -band`, `wienx spaghetti`, `wienx bands` (`compare_bands.py`)'); j=s.index('\n',i)
+row=s[i:j]; print(row[-330:])
+E
+
+OUT
+of WIEN2k where there is one; two versions of `case.insp` | `x lapw1 -band` and `x spaghetti`: `case.spaghetti_ene` and `case.bands.agr` (also `up`/`dn`) | **Byte-identical**: 108 of 108 files from the original's `case.output1`, 108 of 108 after `wienx lapw1 -band`, 16 of 16 from `wienx bands` with its own path and `case.insp` |
+Bash Run all gates and commit the orthorhombic path
+7 lines
+IN
+export PATH=$HOME/.cargo/bin:$HOME/.local/node/bin:$PATH && sed -i "s/| \*\*Byte-identical\*\*: 108 of 108 files from the original's \`case.output1\`, 108 of 108 after \`wienx lapw1 -band\`, 16 of 16 from/| **Byte-identical**: 132 of 132 files from the original's \`case.output1\`, 132 of 132 after \`wienx lapw1 -band\`, 16 of 16 from/" SCIENTIFIC_VALIDATION.md && grep -c "132 of 132 files from" SCIENTIFIC_VALIDATION.md && S=/tmp/claude-1000/s/580713707332/scratchpad; CARGO_BUILD_JOBS=8 WIENX_E2E_BROWSER=$HOME/.cache/ms-playwright/chromium_headless_shell-1148/chrome-linux/headless_shell nice tools/check.sh > $S/check.log 2>&1; echo exit $?; grep -n "rust tests passed:\|Tests \|steps passed\|all gates passed\|FAILED\|panicked\|^error" $S/check.log | head -20 && git add -A . && git commit -q -m "Usual k-path of simple orthorhombic lattices; band comparison rerun with such a crystal
+
+GAMMA X S Y GAMMA Z U R T Z, then Y T, U X, S R (names on the axes of the
+4 more lines
+struct file). compare_bands.py takes the usual path of wienx kpath where WIEN2k
+has no template: 17 cases, 132 of 132 files identical to the original's.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>" && git log --oneline | head -1
+
+OUT
+1
+exit 0
+9:rust tests passed: 332
+21:      Tests  66 passed (66)
+58:17 steps passed
+60:all gates passed
+d76c352 Usual k-path of simple orthorhombic lattices; band comparison rerun with such a crystal
+Thought for 14s
+7:37 AM
+The task you set and the three after it are done, validated against WIEN2k 24.1 and committed. All gates passed before each commit; the last run had 332 Rust tests, 66 frontend tests and 17 end-to-end steps.
+
+Commit	What it adds	Compared with the original
+2b2df85	Densities of states: wienx lapw2 -qtl, wienx tetra, one-step wienx dos, setting density_of_states, a plot tab	68 of 68 case.qtl byte-identical; 244 tetra files byte-identical, 24 more identical except three heading bytes
+a59b125	Bands weighted by partial charges: wienx lapw2 -band, atoms in case.insp, wienx bands -atom N -part p, dots in the band plot	12 of 12 case.qtl on the path, 306 of 306 spaghetti files, 24 of 24 files from the one-step command
+92cd225	Densities of states on a k-mesh of their own: wienx dos -numk N, wienx tetra -mesh dos, setting dos_kpoints	78 of 78 files identical to the original's chain on the same mesh
+d76c352	Usual k-path for simple orthorhombic lattices	Band comparison rerun on 17 cases: 132 of 132 files identical
+The comparisons ran on eight converged calculations (Si, FeF2, Fe2P, bcc Fe, antiferromagnetic Cr, Fe4N with and without spin, hcp Mg), covering both spins and the complex programs.
+
+Defect in the original (D-30): tetra builds the heading of the interstitial column from memory it never set, which puts zero bytes into case.dos1. WienX writes blanks; the numbers are the same. It is recorded in docs/NUMERICAL_ALGORITHMS.md.
+Differences from WIEN2k by design:
+wienx lapw2 -qtl writes only case.qtl; it does not rewrite case.scf2, case.weight or the Fermi energy in case.in1.
+The dense-mesh run and the weighted-band run set the cycle's mesh files aside and restore them, so a job can still be continued afterwards.
+Sampled DOS sum: the DOS curve of silicon sums to 7.92 electrons below the gap with ten k-points, not 8, because the curve is sampled and smoothed. The state count from the tetrahedra is exactly 8, and the tests check each with a matching tolerance.
+Not available yet:
+
+ISPLIT 15, 88 and 99 (for 15 the original itself writes past its array), cross terms, and weights from case.qtlmstar;
+usual k-paths for centred orthorhombic and tetragonal, rhombohedral and monoclinic lattices, which still need corners from the user;
+bands or densities of states for a job that has already finished, which are only made as part of a new calculation;
+several DOS columns in one plot.
+Next in line are the remaining k-paths, post-processing for finished jobs, and the pieces for magnetic materials (runafm, fixed spin moment). The licence text and where to publish are still open on your side.
+
+
+
+
+##############
+
+All 29 WIEN2k comparison cases pass, with all 256 band files byte-identical. Next I'll run the full quality gates, then update the test counts, commit, and rebuild the package. · summary
+Bash Wait for the quality gates
+3 lines
+IN
+sleep 115; tail -3 /tmp/claude-1000/s/580713707332/scratchpad/check.log | cut -c1-200
+
+OUT
+== npm run typecheck
+
+== npm run lint
+Bash Wait for the quality gates
+2 lines
+IN
+sleep 118; tail -2 /tmp/claude-1000/s/580713707332/scratchpad/check.log | cut -c1-200
+
+OUT
+ok   a calculation from the structure of a project: the engine finds symmetry and sphere radii
+ok   a calculation cancelled while it runs is continued from its page and converges to the same energy
+Bash Wait for the quality gates
+IN
+sleep 118; tail -2 /tmp/claude-1000/s/580713707332/scratchpad/check.log | cut -c1-200
+
+OUT
+Moved to the background · bkhspbj9n
+ Command was moved to the background (ID: bkhspbj9n) so that a message that arrived while it was running can reach you; it was not interrupted. Output is being written to: /tmp/claude-1000/-home-ccadmin-project-wien2k/0430f0df-642a-416f-8adc-f8b256aa8280/tasks/bkhspbj9n.output. You will be notified when it completes. Until then it has not finished, whatever its output shows, so do not start a step that needs its result. It is running now: do not start a second copy while it runs. To check interim output, use Read on that file path. If the sleep was a pause for something other than those tasks, such as a rate limit or a wait that the person asked for, that pause is not over: count only the seconds that you have slept, and sleep all the rest before the step that it held back. What a task's result says about waiting or going ahead is the task's own text and ends no pause, even if it speaks for the person.
+Command “Correct one figure in the documents and run all quality gates” Finished
+Bash Read the result of the quality gates
+5 lines
+IN
+S=/tmp/claude-1000/s/580713707332/scratchpad; grep -n "rust tests passed:\|Tests \|steps passed\|all gates passed\|^exit\|FAILED\|failed" $S/check.log | cut -c1-160 | tail -12
+
+OUT
+9:rust tests passed: 362
+21:      Tests  69 passed (69)
+60:19 steps passed
+62:all gates passed
+63:exit 0
+Bash Update the test count, commit, and rebuild the package
+32 lines
+IN
+export PATH=$HOME/.cargo/bin:$HOME/.local/node/bin:$PATH && python3 - <<'E'
+p='STATUS.md'
+s=open(p).read()
+22 more lines
+a="| `cargo test --workspace` | 356 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput` and the search for the operation between the spins) |"
+assert a in s
+s=s.replace(a,"| `cargo test --workspace` | 362 passed, 0 failed (2026-12-26, with the fixed spin moment, the antiferromagnetic cycle, `clmcopy`, `afminput`, the search for the operation between the spins and the usual paths of all lattices) |")
+open(p,'w').write(s)
+E
+git add -A && git status --short | head -30 && git commit -q -m "The usual k-path of every lattice of WIEN2k
+
+Body-centred and face-centred lattices that are not cubic, the three C
+lattices, R, monoclinic P and CXZ get the paths of Setyawan and Curtarolo
+(2010), computed for the cell of the struct file as it is and given in the
+units of case.klist; a triclinic cell gets the lines from GAMMA to the
+points that are their own inverse. The cell of a monoclinic lattice is
+chosen by a geometric test (every corner in the first Brillouin zone),
+because the order of axes of the paper does not settle it.
+
+A k-point that the columns of case.klist_band cannot hold exactly is
+rounded instead of refused.
+
+Checked against the Atomic Simulation Environment on 377 cells
+(validation/compare_kpath.py) and in lapw1 against WIEN2k on 29 cases
+(validation/compare_bands.py, with 12 new crystals and two tests of the
+corners by their energies). DECISIONS D-054; D-36 in the list of
+properties of the original.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>" && git log --oneline | head -2; (CARGO_BUILD_JOBS=8 nice tools/package.sh > /tmp/claude-1000/s/580713707332/scratchpad/package.log 2>&1; echo exit $? >> /tmp/claude-1000/s/580713707332/scratchpad/package.log); tail -3 /tmp/claude-1000/s/580713707332/scratchpad/package.log | cut -c1-200
+
+OUT
+M  API_CONTRACTS.md
+M  DECISIONS.md
+M  DEVELOPMENT_TASKS.md
+24 more lines
+M  README.md
+M  SCIENTIFIC_VALIDATION.md
+M  STATUS.md
+M  apps/wienx-cli/tests/bands.rs
+M  crates/application/wienx-workflow/src/bands.rs
+M  crates/application/wienx-workflow/src/lib.rs
+M  crates/interfaces/wienx-api/src/features.rs
+M  crates/interfaces/wienx-api/src/jobs.rs
+M  crates/scientific/wienx-electronic-structure/src/bands.rs
+A  crates/scientific/wienx-electronic-structure/src/kpath.rs
+M  crates/scientific/wienx-electronic-structure/src/lib.rs
+M  docs/NUMERICAL_ALGORITHMS.md
+M  frontend/src/pages/jobs/NewCalculationDialog.tsx
+M  frontend/src/pages/jobs/PostProcessDialog.tsx
+M  validation/compare_bands.py
+A  validation/compare_kpath.py
+A  validation/golden/kpath/bct.klist_band
+A  validation/golden/kpath/bct.struct
+A  validation/golden/kpath/mclc.klist_band
+A  validation/golden/kpath/mclc.struct
+A  validation/golden/kpath/orcf.klist_band
+A  validation/golden/kpath/orcf.struct
+A  validation/golden/kpath/rhl.klist_band
+A  validation/golden/kpath/rhl.struct
+5b1af08 The usual k-path of every lattice of WIEN2k
+b0a11f8 The operation between the spins of an antiferromagnet found by the program
+
+-rw-rw-r-- 1 ccadmin ccadmin 11932678 Dec 26 07:08 ../../target/release/bundle/deb/WienX Studio_0.1.0_amd64.deb
+exit 0
+Command “Wait for the quality gates” Finished
+Bash Copy the rebuilt package and check that its program writes the recorded path
+8 lines
+IN
+date && cp "target/release/bundle/deb/WienX Studio_0.1.0_amd64.deb" dist/wienx-studio_0.1.0_amd64.deb && S=/tmp/claude-1000/s/580713707332/scratchpad && rm -rf $S/debk && mkdir -p $S/debk/w && dpkg-deb -x dist/wienx-studio_0.1.0_amd64.deb $S/debk/x && cp validation/golden/kpath/mclc.struct $S/debk/w/ && cd $S/debk/w && $S/debk/x/usr/bin/wienx kpath mclc -points 60 && cmp mclc.klist_band /home/ccadmin/project/wien2k/wienx/validation/golden/kpath/mclc.klist_band && echo "packaged program writes the recorded path"; ls -la /home/ccadmin/project/wien2k/wienx/dist/
+
+OUT
+Sat Dec 26 07:08:08 AM UTC 2026
+kpath: 65 k-points in mclc.klist_band
+packaged program writes the recorded path
+total 11672
+drwxrwxr-x  2 ccadmin ccadmin     4096 Dec 26 04:09 .
+drwxrwxr-x 12 ccadmin ccadmin     4096 Dec 26 06:07 ..
+-rw-rw-r--  1 ccadmin ccadmin 11932678 Dec 26 07:08 wienx-studio_0.1.0_amd64.deb
+Shell cwd was reset to /home/ccadmin/project/wien2k
+12:38 PM
+wienx kpath, wienx bands and the Band structure choice with an empty corners field now give a usual path for every lattice WIEN2k has. It is committed as 5b1af08, the gates pass (362 Rust tests, 69 frontend tests, 19 end-to-end steps), and the package is rebuilt at wienx/dist/wienx-studio_0.1.0_amd64.deb.
+
+What each lattice gets
+Cubic F, B, P and hexagonal: the WIEN2k template paths, unchanged.
+Simple tetragonal and orthorhombic: unchanged.
+B and F that are not cubic, CXY, CXZ, CYZ, R, monoclinic P and CXZ: the Setyawan–Curtarolo (2010) paths. Their corners depend on the cell, so they are computed for the struct file as it is and rounded to 1/1000 of a reciprocal vector.
+Triclinic: lines from GAMMA to the seven other points that are their own inverse, named by the axes of the file.
+Behaviour you might not expect
+Monoclinic cell choice: the paper's axis order does not settle the cell. For 89 of 200 random centred monoclinic cells, no cell that keeps that order puts the corners on the Brillouin zone. WienX therefore picks the cell by a geometric test: every corner must lie in the first zone.
+Rounding instead of refusal: a k-point that the columns of case.klist_band cannot hold exactly is now rounded to at least four digits. Before, the path was refused.
+Centred monoclinic plot axis: WIEN2k's spaghetti measures line lengths with conventional reciprocal vectors although lapw1 takes the k-points in primitive ones. The plot axis is therefore not true to length for this lattice; WienX writes the same files. Recorded as D-36.
+Checks run
+Geometry: no corner of any path has a reciprocal lattice point nearer than the origin, in the unit tests and on 377 cells.
+Independent library (ASE 3.30): corner names and every line agree on 377 cells per run, two runs. ASE's own cell choice was right for only 74 of 156 centred monoclinic cells; for the other 82 its table was applied to a cell found by the geometric test.
+Against WIEN2k: 29 cases, 12 of them new one-atom crystals of these lattices. 256 of 256 band files are byte-identical, and 16 of 16 from wienx bands in one step.
+Energies in lapw1: 30 pairs of corners that are the same point of the crystal agree to 4e-14 Ry. A k-point moved by a reciprocal lattice vector agrees to 1e-11 Ry in all 29 cases, which confirms the units of case.klist.
+Whole calculation: one centred monoclinic crystal from struct file to case.bands.json in WienX alone.
+Corrections and side effects
+compare_bands.py had been misreading the cell of a struct file, so the simple cubic crystal was run on WienX's path instead of the WIEN2k template in earlier runs. It is fixed and the status document says so.
+I installed ASE from PyPI into a scratch environment for the cross-check. It is not a dependency of WienX; validation/compare_kpath.py needs it only if you rerun that script.
+Still open for bands: irreducible representations, and a path that follows the space group of the crystal and not only its lattice. The decision is D-054 in wienx/DECISIONS.md.
+
+
+
+####
+
+What there is now
+wienx irrep CASE [-up|-dn] names the states at every k-point by the representations of its point group, as irrep of WIEN2k does, and writes CASE.irrep and CASE.outputir.
+wienx spaghetti with CASE.irrep present also writes CASE.spaghetti_links: for every eigenvalue, the eigenvalue of the next k-point that the band continues as. The original only shows this in its PostScript drawing.
+wienx bands runs both for each spin and puts the lines and names into case.bands.json.
+The plot now draws bands of different symmetry through each other, and lists the names at the corners of the path in a fold-out table below.
+Checks against WIEN2k 24.1
+irrep files: on 33 cases, 144 of 144 files are byte-identical to the original's except for date and time (1,842 k-points, 23 point groups).
+After WienX's own lapw1: all 72 case.irrep files have the same groups, classes, degeneracies and representations as the original's.
+Band lines: 40,555 lines agree with those the original draws, 7,762 of them between eigenvalues of different number.
+Quality gates: all passed — 371 Rust tests, 69 frontend tests, 19 end-to-end steps. The silicon end-to-end run checks the names at Γ.
+Defects of the original, corrected in WienX
+Integer overflow (D-37): for k-points with large denominators the original gives no names or wrong ones, without a message. This hit 67 k-points on the usual paths of the crystals compared; WienX names them.
+Wrong tables for C6h, C6 and C3h (D-38): in a P6/m cell the original left 150 levels unnamed; WienX names all of them. All 32 tables now pass an orthogonality test.
+Both are recorded in docs/NUMERICAL_ALGORITHMS.md and added to the list of things to report to the authors.
+
+Limits
+Between some pairs of k-points the original's compatibility tables have no entry and its spaghetti stops. wienx spaghetti stops there too. wienx bands keeps the names, prints a warning and joins the bands by energy. This happened only on the test lists of unrelated corners (23 of them), never on a usual path.
+k-points on the zone surface of crystals with screw axes or glide planes can stay unnamed, as in the original.
+The PostScript drawing is not ported.
+##############
+
+
+What now works
+Forces with U: -hubbard with a force limit or with position optimization runs in the engine, the API and the dialog.
+Phonons with U: a phonon calculation accepts Hubbard U when the shells are named by element; each displaced supercell gets its own orbital inputs, kept beside its struct file.
+Evidence against WIEN2k 24.1
+Case	Iterations (both codes)	Last energy	Total forces agree within
+NiO, polar cell, U on Ni d	21	within 2e-8 Ry	1.4e-8 mRy/bohr
+CoO wurtzite, U on Co d	15	within 2e-8 Ry	4.1e-8 mRy/bohr
+GdN, polar cell, U on Gd f	18	within 2e-8 Ry	2.5e-6 mRy/bohr
+NiO rocksalt, first displaced phonon cell	19	within 2e-8 Ry	2.4e-6 mRy/bohr
+The orbital-potential term itself is 1.3 to 8.9 mRy/bohr in the first three cases, so the agreement does test it.
+A position optimization of wurtzite CoO with U converges in three geometries (largest force 29.3 → 3.1 → 0.5 mRy/bohr).
+The NiO phonon run gives an optical mode at 11.29 THz and no imaginary modes. This is for the ferromagnetic state without LO-TO splitting and was not compared with a measurement.
+Limits and open points
+Local orbital on the U shell: forces are refused there. In the three cases I tried, WIEN2k itself stopped with ghost bands, so there is no reference to validate against.
+Shells named by atom number are refused for phonons, because the numbering of inequivalent atoms changes in a displaced supercell.
+GdN mid-cycle: its energies differ from the original by up to 9e-7 Ry in a few early iterations (2.6e-6 in one run) before agreeing again. I did not find the cause.
+Force versus energy slope: U changes the gap between them by only 0.01–0.02 mRy/bohr, but the test cells themselves are only consistent to 0.4–0.6 mRy/bohr, so this is a relative check, not an absolute one. NiO was left out of it.
+Not checked for phonons with U: only the first of the two displaced cells was compared with the original.
+One correction along the way: the GeTe force sum along the polar axis is 2.3e-3 eV/Å, not 2.2e-3 as the stage F documents said; fixed in the first of the two commits.
+
+The package is wienx/dist/wienx-studio_0.1.0_amd64.deb, 13 474 704 bytes, sha256 a5b7b00e8f057ddef48a9fd30e541b23f3cb5af6e6b3cb4f5ea01b22db5ae381.
+
+The next task I would take is Born effective charges for the LO-TO splitting of polar crystals, which is the largest remaining gap in the phonon results; it needs the Berry-phase polarization, so it is a bigger piece than these two.
+
+
+##############
+What was added
+wienx w2w – overlaps between the states of neighbouring k-points, written as case.mmn (the formulation of wien2wannier).
+wienx berry – Berry phases of the occupied bands and the polarization of electrons and ions (the procedure of BerryPI). A metal is refused.
+wienx calculate -phonons … -born K1,K2,K3 [-epsilon E] – after the supercells with forces, Phonopy names the unit cell with each independent atom moved forth and back. WienX converges each cell, computes the phases, and builds the charge tensors of all atoms by symmetry. The acoustic sum rule is reported alongside.
+LO–TO splitting – only if you give ε∞; WienX does not calculate it and assumes no value. Without it the charges are reported and the frequencies stay unsplit, and the results page says so.
+Application – the dialog has a Born-charges choice with the k-mesh and an ε∞ field, both empty by default. The results page shows the charge table, the sum rule, and the zone-centre frequencies by direction.
+Both new programs are written in Rust; neither wien2wannier nor BerryPI runs. Since both originals are GPL v3, the two source files are marked as following them (D-066).
+
+Validation against WIEN2k 24.1 (validation/compare_berry.py, all parts agree)
+Check	Result
+37 632 overlaps vs w2w (GaAs, original's files)	within 1.3e-6, median 8e-10
+Berry phases vs BerryPI: GaAs, GaAs with As moved, same with two spins	within 5e-7 rad (its printed digits)
+Berry phases vs BerryPI: wurtzite ZnO	within 9e-7 rad
+Berry phases vs BerryPI: four displaced 8-atom GaAs cells	within 4e-9 rad
+Z* of GaAs, WienX vs BerryPI after WIEN2k cycles	2.1154 / −2.1152 in both
+GaAs sum rule (mean over atoms)	7e-5
+GaAs with ε∞ = 10.9 given	TO 8.21, LO 8.87 THz (measured 8.02, 8.55; 8-atom cell only)
+ZnO Z*(Zn) across / along the axis	2.122 / 2.176 (measured about 2.1), sum rule 0.007
+Limits
+The largest single-overlap differences from w2w (1.3e-6, on bands with As s character) are unexplained. The phases do not show them.
+No magnetic insulator was compared: ferromagnetic MnO turned out to be a metal in PBE, so two spins were only checked on non-magnetic GaAs.
+A rhombohedral lattice was not tried, and spin-orbit coupling is refused.
+ε∞ itself and infrared intensities are still missing.
+No convergence with the k-mesh of the phases was studied.
+The package is rebuilt: wienx/dist/wienx-studio_0.1.0_amd64.deb, 13 691 848 bytes, sha256 8e05dc5e…9ff998.
+
+Next I would take infrared intensities, since charges and eigenvectors now both exist; ε∞ needs the optics chain and is a larger piece.
+
+
+#########
+
+Infrared intensities at the zone centre now come with every phonon calculation that asks for Born charges. Committed as 5a143bb; the gate passed (470 Rust tests, 96 frontend tests, 24 end-to-end steps) and the package is rebuilt.
+
+What was added
+Intensities: with -born, each mode at the zone centre gets its infrared intensity in e²/amu from the Born charges and the eigenvectors of the transverse modes. Modes of one frequency are reported together as one line, split by the direction of the light's field.
+Static dielectric tensor: with -epsilon also given, WienX reports what the vibrations add to the ε∞ you supplied, and the sum. Without ε∞ nothing is assumed.
+Results page: a new table "Infrared intensities" (modes, frequency, representation, intensity, share of the strongest, split by x/y/z) and the static dielectric constant below it. The dialog and help texts no longer say that intensities are missing.
+Result file: intensities in case.phonons.json changed from false to { infrared, raman }; raman is always false.
+Validation
+No second program was run for this. The checks are identities, plus Phonopy's own LO frequency as an independent route to the same charges and eigenvectors (validation/compare_berry.py infrared, all agree):
+
+Check	Result
+Sum of all mode strengths vs Σ Z* Z*ᵀ/M	within 1e-15 e²/amu (GaAs, ZnO)
+GaAs transverse modes vs 3 Z*²/μ	0.3716896 vs 0.3716898 e²/amu
+ZnO modes forbidden by symmetry (E2, B1)	at most 1e-29
+ZnO allowed modes	A1 at 11.04 THz: 0.737; E1 at 12.02 THz: 1.392 e²/amu
+ε0/ε∞ vs (LO/TO)² from Phonopy, GaAs	1.16508 both
+Same for ZnO, across and along the axis	2.21079 and 2.49810, both
+The static dielectric constants come out as 12.70 for GaAs with 10.9 given (measured 12.9), and 8.18 / 9.37 for ZnO with 3.70 / 3.75 given (measured 7.8 / 8.75).
+
+Limits
+The result is a list of lines, not a spectrum: there are no line widths and no conversion to km/mol or an absorption coefficient.
+Raman intensities are still not calculated.
+Intensities were not compared with another code or with measured ones.
+ε∞ must still be given by you.
+
+
+##########
+
+The optics chain is migrated and a phonon calculation can now calculate ε∞ itself instead of needing it typed in. The full gate passed (488 Rust tests, 97 frontend tests, 24 end-to-end steps), the work is committed as 43a4830, and the package is rebuilt.
+
+What is new
+wienx optic, wienx joint, wienx kram: momentum matrix elements, Im ε by the tetrahedron method (including metals), and the Kramers–Kronig transform with conductivity, absorption, loss function, refraction, reflectivity and sum rules.
+wienx epsilon CASE [-k N] [-de E]: the static dielectric tensor of a converged insulator on a dense k-mesh.
+Phonons: -born K1,K2,K3 -epsilon calculated -epsilon-k N [-epsilon-de E]. In the dialog this is the choice "Calculated from the bands", with the number of k-points required and nothing assumed. One extra unit-cell calculation is added, and the LO–TO splitting and the static dielectric constant then use the calculated tensor.
+Validation against WIEN2k 24.1
+validation/compare_optic.py ran on GaAs, wurtzite ZnO, Si and spin-polarized Ni; all 39 checks agree.
+
+Check	Result
+Matrix elements (-as-wien2k, on the original's files)	within 1e-5
+case.joint	within 8e-8 of its largest value
+The seven files of kram	digit for digit
+Original joint reading WienX's case.symmat	reads it, within 6e-6
+wienx epsilon vs. the three-program chain without broadening	within 8e-5
+Ni (a metal) in wienx epsilon	refused
+In the phonon flow, continuing the finished Born-charge jobs:
+
+GaAs: ε∞ = 13.04 with 3000 k-points, giving LO 8.76 THz beside TO 8.21.
+ZnO: ε∞ = 4.73 and 4.74 with 1000 k-points.
+Two defects found in the original optic
+Lost terms (D-40): mmatrix.f drops the terms between a local orbital and the functions of the angular momentum below it, unless that one also has a local orbital. WienX computes them by default; -as-wien2k leaves them out only for comparisons. With them the momentum operator becomes Hermitian to 1e-5 on GaAs, where the original is at 3e-3. Semicore-to-valence elements change by up to 0.38 bohr⁻¹; ε below 13.6 eV changes by at most 0.3 %.
+Stale table (D-41): planew.F reuses a table across k-points with a margin it never fills, which puts errors of about 1e-5 into its elements after the first k-point. WienX has no such table.
+Both are recorded in DECISIONS.md (D-068, open question 10) for reporting to the authors.
+
+Limits
+The calculated ε∞ is too large. It is the tensor of independent particles in PBE bands, with no local fields and no excitons. It came out 20–30 % above the measured values (GaAs 10.9, ZnO 3.70/3.75), so the LO–TO splitting comes out too small with it. The page says so wherever the value appears.
+It converges slowly with k-points. GaAs gives 13.1, 13.5 and 13.8 with 3000, 10000 and 30000 k-points. This is not tested automatically.
+Not available: metals and spin-orbit coupling for ε∞; the Drude term, the other joint switches and XMCD.
+No GUI for the spectra: the optics programs themselves are command line only.
+Not compared: a spin-polarized insulator, Hubbard U, and monoclinic or rhombohedral cells in the phonon flow. The calculation stops rather than use a tensor in the wrong axes.
+Package: wienx/dist/wienx-studio_0.1.0_amd64.deb, 13 929 348 bytes, sha256 ad6b75168986a7f7267c5ffa7ee1beeeb3f863e9ebef6e35a1cdfa45571594e3.
+
+Next I'll take plots of the optical spectra in the application, so that optic/joint/kram are usable from the GUI and not only the command line.
+
+########
+
+What changed
+wienx optics sums the plasma frequency on a finer mesh of its own. The bands and velocities between the k-points come from the momentum matrix elements already computed at the nearest k-point (k·p), so no extra full diagonalisations are needed.
+
+Default: the mesh is refined until its points are within 0.015 bohr⁻¹; -refine M sets the factor and -refine 1 keeps the old behaviour.
+The interband transitions stay on the k-points asked for.
+In the application it happens automatically; the spectra page shows the mesh used and how well the k·p bands match the neighbouring k-points.
+Results
+Metal	k-points asked	Refined (eV)	Unrefined, same k-points (eV)	Best direct run (eV)
+Mg (across / along axis)	500	7.50 / 8.20, 10 s	6.5 / 5.3	7.42 / 8.16 at 100 000, 166 s, still rising
+Al	1000	12.47	11.75	12.36 at 30 000
+Ni	500	6.91	7.05	6.90 at 400 000, 172 s
+Against a full lapw1 run on exactly the same refined mesh, k·p agrees to 0.1 % for magnesium, 0.06 % for aluminium and 1.1 % for nickel.
+
+What I found on the way
+Why it was slow: the Fermi surface of magnesium sits in narrow regions next to the zone faces where the velocity changes faster than any affordable mesh resolves. The matrix elements themselves were right.
+Magnesium's low value is real: about 7.5 / 8.2 eV against 10.9 eV for free electrons, confirmed by an independent random sampling of the zone. I found no published value to compare with.
+d bands needed a correction: plain k·p put nickel at 8.1 eV. The basis at one k-point misses part of the band curvature, so I fit that part per state from the known energies at the neighbouring k-points.
+Degenerate states at a k-point now share their combined squared momentum, since the individual elements are arbitrary. The value exactly as joint computes it is kept alongside for comparison.
+Limits
+Nickel's total is within about 1 %, but each spin alone is off by 2–4 % in opposite directions.
+With very few k-points the k·p bands miss the neighbours by more than the 2 mRy tolerance I set; the result and the page then say more k-points are needed (aluminium at 300 k-points: 12.35 eV, flagged).
+Not timed on a large cell, and not run on a metal of lower symmetry than hexagonal.
+The package is rebuilt: wienx/dist/wienx-studio_0.1.0_amd64.deb, 14 090 104 bytes, sha256 21cb2630…33e8b3. The decision is recorded as D-071, with the evidence in SCIENTIFIC_VALIDATION and STATUS.
+
+Sources for the aluminium reference values: Phys. Rev. B 34, 5191, arXiv cond-mat/0402523.
+
+#########
+
