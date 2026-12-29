@@ -317,5 +317,80 @@ fn silicon_gives_the_forces_of_the_original_and_its_optical_mode() {
         "{optical} after going on, {} before",
         frequencies[5]
     );
+
+    // Raman activities asked for afterwards: the supercell with forces is taken from the record, the two unit
+    // cells with an atom moved forth and back are calculated, each with its dielectric tensor. With 30 k-points
+    // the numbers are far from converged; what symmetry and the definitions fix holds on any mesh
+    let mut with_raman = OPTIONS.to_vec();
+    with_raman.insert(4, "-continue");
+    with_raman.push("0.1");
+    for (at, word) in ["-raman", "30", "-raman-de", "2"].into_iter().enumerate() {
+        with_raman.insert(7 + at, word);
+    }
+    let run = wienx(&dir, &with_raman);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let record = events(&dir);
+    let cells = |kind: &str| {
+        record
+            .iter()
+            .filter(|e| e["event"] == "displacement" && e["state"] == "finished" && e["kind"] == kind)
+            .count()
+    };
+    assert_eq!(cells("raman"), 2);
+    let result: Value =
+        serde_json::from_str(&std::fs::read_to_string(case.join("case.phonons.json")).unwrap()).unwrap();
+    assert_eq!(
+        result["intensities"],
+        serde_json::json!({ "infrared": false, "raman": true })
+    );
+    assert!((result["gamma"]["frequencies"][5].as_f64().unwrap() - frequencies[5]).abs() < 1e-9);
+    let made = &result["raman"];
+    assert_eq!((&made["cells"], &made["kpoints"]), (&Value::from(2), &Value::from(30)));
+    let derivative = made["atoms"][0]["derivative"][0][1][2].as_f64().unwrap().abs();
+    assert!(derivative > 1.0, "{derivative}");
+    // one number: xy for z and its permutations, nothing else; the two sublattices against each other
+    for atom in made["atoms"].as_array().unwrap() {
+        for (a, b, c) in (0..27).map(|n| (n / 9, n / 3 % 3, n % 3)) {
+            let value = atom["derivative"][a][b][c].as_f64().unwrap();
+            let expected = if a != b && b != c && a != c { derivative } else { 0.0 };
+            assert!((value.abs() - expected).abs() < 1e-8 * derivative, "{a}{b}{c}: {value}");
+        }
+    }
+    assert!(made["sum_rule"]["largest"].as_f64().unwrap() < 1e-9 * derivative);
+    let lines: Vec<&Value> = result["gamma"]["raman"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["acoustic"] == false)
+        .collect();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["modes"], serde_json::json!([3, 4, 5]));
+    // three modes, each with one pair of off-diagonal elements d sqrt(2/M): 45 a² + 7 γ² = 126 d²/M
+    let activity = lines[0]["activity"].as_f64().unwrap();
+    let expected = 126.0 * derivative * derivative / 28.0855;
+    assert!(
+        (activity - expected).abs() < 1e-6 * expected,
+        "{activity} against {expected}"
+    );
+    assert!((lines[0]["depolarization"].as_f64().unwrap() - 0.75).abs() < 1e-9);
+    let sets = result["gamma"]["sets"].as_array().unwrap();
+    assert!((sets[1]["raman_activity"].as_f64().unwrap() - activity).abs() < 1e-9 * activity);
+    assert!(sets[0]["raman_activity"].as_f64().unwrap() < 1e-12 * activity);
+
+    // the settings of the Raman activities
+    for (extra, word) in [
+        (vec!["-raman-de", "3"], "belong to -raman N"),
+        (vec!["-raman", "5"], "from 10 to 1000000"),
+        (vec!["-raman", "100", "-raman-finer", "1"], "from 2 to 15"),
+        (vec!["-raman", "100", "-scf", "-so"], "spin-orbit"),
+    ] {
+        let mut args = vec!["calculate", "case", "-phonons", "1,1,1"];
+        args.extend(extra);
+        let out = wienx(&dir, &args);
+        let message = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success() && message.contains(word), "{word}: {message}");
+    }
+    let out = wienx(&dir, &["calculate", "case", "-raman", "100"]);
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("belong to -phonons"));
     let _ = std::fs::remove_dir_all(&dir);
 }

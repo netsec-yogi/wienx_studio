@@ -247,6 +247,11 @@ def raman(phonon, derivatives):
         line["depolarization"] = None if 45.0 * mean2 + 4.0 * anisotropy2 <= 0.0 else 3.0 * anisotropy2 / (45.0 * mean2 + 4.0 * anisotropy2)
         # what does not depend on the choice among degenerate eigenvectors: the sum of the squares of each element
         line["squares"] = sum(np.array(modes[m]["tensor"]) ** 2 for m in line["modes"]).tolist()
+    # a ratio of two numbers that are zero but for rounding says nothing
+    largest = max((line["activity"] for line in lines), default=0.0)
+    for line in lines:
+        if line["acoustic"] or line["activity"] <= 1e-12 * largest:
+            line["depolarization"] = None
     return {"units": "angstrom^4/amu", "tensor_units": "angstrom^2/sqrt(amu)", "modes": modes, "lines": lines}
 
 

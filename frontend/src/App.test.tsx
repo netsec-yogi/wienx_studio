@@ -1087,10 +1087,22 @@ describe("calculations", () => {
     expect(await dialog.findByText(/The dielectric constant is one number, the three of the diagonal or the nine/)).toBeTruthy();
     expect(backend.requests("POST", "/jobs")).toHaveLength(0);
     fireEvent.change(dialog.getByLabelText("Dielectric constant of the electrons (ε∞)"), { target: { value: "10.9" } });
+    // Raman activities: their k-points are not assumed either, the finer mesh is a factor from 2 to 15
+    expect(dialog.queryByLabelText(/k-points of the Raman activities/)).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Raman activities"), { target: { value: "yes" } });
+    expect(dialog.getByLabelText<HTMLInputElement>(/k-points of the Raman activities/).value).toBe("");
+    fireEvent.change(dialog.getByLabelText("Finer mesh of the Raman activities"), { target: { value: "20" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("The number of k-points is needed.")).toBeTruthy();
+    expect(dialog.getByText("The factor of the finer mesh must be a whole number from 2 to 15.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText(/k-points of the Raman activities/), { target: { value: "500" } });
+    fireEvent.change(dialog.getByLabelText("Finer mesh of the Raman activities"), { target: { value: "3" } });
     fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: { phonons: Record<string, unknown> } };
     expect(sent.settings.phonons.born_charges).toEqual({ k_mesh: [4, 4, 4], dielectric: [10.9] });
+    expect(sent.settings.phonons.raman).toEqual({ k_points: 500, above_fermi_ry: 4, finer: 3 });
   });
 
   it("asks for a calculated dielectric tensor with its k-points, which are not assumed", async () => {
@@ -1220,7 +1232,8 @@ describe("calculations", () => {
     expect(intensities.getByText("1.3923")).toBeTruthy();
     expect(intensities.getByText("52.9 %")).toBeTruthy();
     expect(intensities.getByText("0.0 %")).toBeTruthy();
-    expect(screen.getByText(/Infrared intensities are given below; Raman intensities are not calculated/)).toBeTruthy();
+    expect(screen.getByText(/Infrared intensities are given below; Raman activities were not asked for/)).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Raman activities of the modes at the zone centre" })).toBeNull();
     expect(screen.getByText(/needs the dielectric constant of the electrons, which was not given/)).toBeTruthy();
     third.unmount();
     installFakeBackend({
@@ -1232,8 +1245,46 @@ describe("calculations", () => {
         gamma: { ...gamma, infrared: { ...infrared, dielectric_of_the_lattice: diagonal(4.48, 5.62), static_dielectric: diagonal(8.18, 9.37) } },
       },
     });
-    render(<App />);
+    const fourth = render(<App />);
     expect((await screen.findByText(/Static dielectric constant along x, y, z/)).textContent).toContain("8.18, 8.18, 9.37, of which the vibrations add 4.48, 4.48, 5.62");
+    fourth.unmount();
+
+    // with Raman activities: a table of lines, what they were made from, and a warning if k.p was too coarse
+    const squares = (xx: number, zz: number, xy: number, xz: number) => [[xx, xy, xz], [xy, xx, xz], [xz, xz, zz]];
+    const line = { mean_squared: 0, anisotropy_squared: 0, depolarization: 0.75 };
+    const raman = {
+      units: "angstrom^4/amu",
+      tensor_units: "angstrom^2/sqrt(amu)",
+      modes: [],
+      lines: [
+        { ...line, modes: [0, 1, 2], acoustic: true, frequency: 0, activity: 0, squares: squares(0, 0, 0, 0) },
+        { ...line, modes: [3], acoustic: false, frequency: 7.5, activity: 0, depolarization: null, squares: squares(0, 0, 0, 0) },
+        { ...line, modes: [4], acoustic: false, frequency: 11.04, activity: 12.5, depolarization: 0.123, squares: squares(0.21, 0.83, 0, 0) },
+        { ...line, modes: [5, 6], acoustic: false, frequency: 12.02, activity: 25, squares: squares(0, 0, 0, 1.7857) },
+      ],
+      sum_rule_removed: [],
+    };
+    const mesh: PlasmaFrequencyMesh = { refinement: 3, divisions: [24, 24, 12], kpoints: 6912, irreducible_kpoints: 427, fermi_ry: 0.3, rms_difference_at_neighbours_ry: 0.0024, rms_difference_wanted_ry: 0.007, neighbours_met: true, largest_difference_at_neighbours_ry: 0.02 };
+    const derivatives = { kpoints: 300, above_fermi_ry: 3, finer: 3, transitions_mesh: mesh, cells: 6, atoms: [], sum_rule: { mean: [], largest: 0.0123, largest_derivative: 4.56 }, largest_change_of_dielectric: 0.01, smallest_gap_ry: 0.06, approximation: "" };
+    installFakeBackend({ jobs: [job], phonons: { ...PHONONS, born_charges: charges, raman: derivatives, intensities: { infrared: true, raman: true }, gamma: { ...gamma, raman } } });
+    const fifth = render(<App />);
+    const activities = within(await screen.findByRole("table", { name: "Raman activities of the modes at the zone centre" }));
+    expect(activities.getAllByRole("row")).toHaveLength(4);
+    expect(activities.getByText("25.000")).toBeTruthy();
+    expect(activities.getByText("50.0 %")).toBeTruthy();
+    expect(activities.getByText("0.123")).toBeTruthy();
+    expect(activities.getByText("0.210, 0.210, 0.830; 0.000, 0.000, 0.000")).toBeTruthy();
+    expect(screen.getByText("Infrared intensities and Raman activities are given below.", { exact: false })).toBeTruthy();
+    expect(screen.getByText(/Made from 6 displaced unit cells with 300 k-points, the transitions summed on 6912 k-points by k·p, states up to 3 Ry; the derivatives of all atoms add up to 1\.2e-2 Å² at most \(largest single one 4\.56 Å²\)/)).toBeTruthy();
+    expect(screen.queryByText(/the Raman activities are less sure than they could be/)).toBeNull();
+    fifth.unmount();
+    installFakeBackend({
+      jobs: [job],
+      phonons: { ...PHONONS, born_charges: false, raman: { ...derivatives, transitions_mesh: { ...mesh, rms_difference_at_neighbours_ry: 0.011, neighbours_met: false } }, intensities: { infrared: false, raman: true }, gamma: { frequencies: gamma.frequencies, point_group: "6mm", sets, raman } },
+    });
+    render(<App />);
+    expect((await screen.findByText(/the Raman activities are less sure than they could be/)).textContent).toContain("more than the 7 mRy wanted");
+    expect(screen.getByText(/Raman activities are given below; infrared intensities need Born effective charges/)).toBeTruthy();
   });
 
   it("tells the Hubbard U of a calculation on its page in words", async () => {

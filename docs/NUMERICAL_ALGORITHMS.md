@@ -439,7 +439,20 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   (e²/amu); modes within 1e-4 THz are one line and only the sum over a line is reported as a result, since it alone
   does not depend on the choice of degenerate eigenvectors. No widths: a list of lines. With the dielectric tensor
   of the electrons given: `ε0 = ε∞ + (4π/Ω) (e²/4πε0) Σ_m S_m/ω_m²` over the optical modes (not if one is unstable).
-- **Not computed.** The dielectric tensor of the electrons. Raman intensities. Line widths. Anharmonic effects.
+- **Raman activities** (`calculate.rs` `raman_derivatives`, `dielectric::derivative_by_position`, `phonons.py`
+  `raman`; D-073). Not in the original. In every displaced unit cell (an independent atom κ moved by `±u`, the
+  directions `u` chosen by Phonopy for the symmetry of its site) the dielectric tensor of the electrons `ε(±u)`
+  is made as `wienx epsilon` makes it, in the Cartesian axes of the vectors given to Phonopy. With
+  `D(u) = ε(+u) − ε(−u)` and the rotations `R` that leave the site in place, the equations
+  `Σ_c T_abc (2Ru)_c = (R D Rᵀ)_ab` are solved for `T_abc = dε_ab/du_κc` by least squares (refused if the
+  displacements and their images do not span the three directions). `dα_ab/du_κc = (Ω/4π) T_abc` with the volume
+  `Ω` of that cell (Å²). An atom that the operation `{R|t}` makes from κ has `R_ia R_jb R_kc T_abc`. The mean over
+  the atoms is taken off. For mode `m` at the zone centre (eigenvectors without the dipole-dipole term, the phase
+  of the largest component taken off) `A_m,ab = Σ_κc dα_ab/du_κc e_m(κc)/√M_κ`, symmetrized in `ab`;
+  `a = tr A/3`, `γ² = ½[(A_xx − A_yy)² + (A_yy − A_zz)² + (A_zz − A_xx)²] + 3[A_xy² + A_xz² + A_yz²]`, activity
+  `45 a² + 7 γ²`, depolarization `3γ²/(45 a² + 4γ²)`. Lines as for the infrared intensities.
+- **Not computed.** Line widths. Raman scattering at resonance, with local fields or excitons, and the
+  electro-optic part of longitudinal modes. Anharmonic effects.
   Thermal expansion.
 
 ## Optics: momentum matrix elements, dielectric function (`optic`, `joint`, `kram`; D-068)

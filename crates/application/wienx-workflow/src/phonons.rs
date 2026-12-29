@@ -797,7 +797,14 @@ mod tests {
         );
         let found = born_finished_in(record);
         assert_eq!(found.len(), 1);
-        assert_eq!((found[0].0, &found[0].1["bands"][0]), (2, &json!(4)));
+        assert_eq!((found[0].0, &found[0].1["phases"]["bands"][0]), (2, &json!(4)));
+        assert!(found[0].1["dielectric"].is_null());
+        // a cell of the Raman activities alone carries its dielectric tensor
+        let raman =
+            r#"{"event":"displacement","state":"finished","number":3,"kind":"raman","dielectric":{"kpoints":30}}"#;
+        let found = born_finished_in(raman);
+        assert_eq!((found[0].0, &found[0].1["dielectric"]["kpoints"]), (3, &json!(30)));
+        assert!(found[0].1["phases"].is_null());
         // and they are not taken for cells with forces
         assert_eq!(finished_in(record, 1).len(), 1);
     }

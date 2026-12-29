@@ -478,7 +478,8 @@ const USAGE: &str = "usage:
                   [-hubbard ATOM:L:U:J;... [-dc fll|amf|hmf]]
                   [-phonons N1,N2,N3 [-displacement ANGSTROM] [-qmesh M1,M2,M3] [-tmax KELVIN]
                    [-born K1,K2,K3 [-epsilon E | EX,EY,EZ | nine numbers | calculated
-                   [-epsilon-k N] [-epsilon-de E]]]]
+                   [-epsilon-k N] [-epsilon-de E]]]
+                   [-raman N [-raman-de E] [-raman-finer M]]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
                   [-optics OPTIONS...]
   wienx calculate CASE [-events FILE] -post [-hubbard ...] [-bands OPTIONS...] [-dos OPTIONS...]
@@ -566,8 +567,8 @@ const USAGE: &str = "usage:
                                     phonopy_disp.yaml, phonopy_params.yaml, CASE_unit.struct and
                                     CASE_displacement_NNN.struct/.scf; -continue skips displacements
                                     that had finished. Infrared and Raman activity are those allowed by
-                                    symmetry; infrared intensities come with -born, Raman intensities
-                                    are not calculated.
+                                    symmetry; infrared intensities come with -born, Raman activities
+                                    with -raman.
                                     -born: the Born effective charges of an insulator, from Berry
                                     phases (wienx berry) on K1 x K2 x K3 k-points of the cell of
                                     CASE.struct with every independent atom moved forth and back (more
@@ -585,6 +586,21 @@ const USAGE: &str = "usage:
                                     -epsilon-de Ry above the Fermi energy (default 4): independent
                                     particles, so usually larger than the measured one. Not for a
                                     metal, not with spin-orbit coupling
+                                    -raman N: the Raman activities of the modes at the zone centre of an
+                                    insulator, far from resonance. In the displaced cells of -born (they
+                                    are calculated for either) the dielectric tensor of the electrons is
+                                    made as wienx epsilon makes it, on N k-points of the whole zone with
+                                    the states up to -raman-de Ry above the Fermi energy (default 4) and,
+                                    with -raman-finer M (2 to 15), the transitions on a mesh M times
+                                    finer by k.p; its change between forth and back gives the derivative
+                                    of the polarizability of the cell by the position of every atom
+                                    (angstrom^2), the eigenvectors the Raman tensor of every mode
+                                    (angstrom^2/sqrt(amu)) and the activity 45 a^2 + 7 g^2 of a powder
+                                    (angstrom^4/amu). Nothing is assumed for N: the derivative converges
+                                    much more slowly than the tensor. Independent particles, no local
+                                    fields; transverse eigenvectors, so the part of the electric field
+                                    of a longitudinal mode is missing. Not for a metal, not with
+                                    spin-orbit coupling
                                     Not with -volumes, -positions, -afm, -fsm, -moments, -bands, -dos
                                     or -post; with -hubbard only for shells named by element
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the

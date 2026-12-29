@@ -184,6 +184,10 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
   const infrared = gamma?.infrared ?? null;
   const lines = (infrared?.lines ?? []).filter((line) => !line.acoustic);
   const strongest = Math.max(0, ...lines.map((line) => line.intensity));
+  const raman = gamma?.raman ?? null;
+  const ramanLines = (raman?.lines ?? []).filter((line) => !line.acoustic);
+  const mostActive = Math.max(0, ...ramanLines.map((line) => line.activity));
+  const derivatives = result.raman === undefined || result.raman === false ? null : result.raman;
   return (
     <div className="stack">
       {result.imaginary && (
@@ -267,9 +271,13 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
           </div>
           <p className="muted">
             {gamma.point_group === null ? "" : `Point group ${gamma.point_group}. `}“Allowed” says only that the symmetry of the mode permits it in such a spectrum.{" "}
-            {infrared === null
-              ? "This is not an infrared or Raman spectrum: no intensities are calculated, so an allowed mode can be too weak to see. Infrared intensities need Born effective charges."
-              : "Infrared intensities are given below; Raman intensities are not calculated, so a mode allowed there can be too weak to see."}{" "}
+            {infrared === null && raman === null
+              ? "This is not an infrared or Raman spectrum: no intensities are calculated, so an allowed mode can be too weak to see. Infrared intensities need Born effective charges, Raman activities have to be asked for."
+              : infrared !== null && raman !== null
+                ? "Infrared intensities and Raman activities are given below."
+                : infrared !== null
+                  ? "Infrared intensities are given below; Raman activities were not asked for, so a mode allowed there can be too weak to see."
+                  : "Raman activities are given below; infrared intensities need Born effective charges."}{" "}
             {split === null
               ? "The frequencies are those without the electric field of the vibration: the splitting of longitudinal and transverse optical modes (LO–TO) of a polar crystal is missing. It needs Born effective charges and the dielectric constant of the electrons."
               : "The frequencies of this table are those without the electric field of the vibration (transverse); with the field they depend on the direction from which the zone centre is approached, see below."}
@@ -329,8 +337,7 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
           <p className="muted">
             For every mode the dipole it makes per unit of its normal coordinate, from the Born effective charges (after the mean over the atoms was taken off) and the eigenvectors of
             the transverse modes; the intensity is its square, summed over modes of one frequency, and the absorption integrated over the line is proportional to it. The last columns
-            split it by the direction of the electric field of the light. Harmonic and at zero temperature: no line widths, so this is a list of lines and not a measured spectrum. Raman
-            intensities are not calculated.
+            split it by the direction of the electric field of the light. Harmonic and at zero temperature: no line widths, so this is a list of lines and not a measured spectrum.
           </p>
           {infrared.static_dielectric !== undefined && infrared.dielectric_of_the_lattice !== undefined ? (
             <p>
@@ -344,6 +351,77 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
               {infrared.no_static_dielectric !== undefined
                 ? `No static dielectric constant: ${infrared.no_static_dielectric}.`
                 : "The static dielectric constant, to which these modes add, needs the dielectric constant of the electrons, which was not given."}
+            </p>
+          )}
+        </div>
+      )}
+      {raman !== null && (
+        <div className="stack">
+          <h3>Raman activities</h3>
+          <div className="table-wrap">
+            <table className="table table--dense">
+              <caption className="sr-only">Raman activities of the modes at the zone centre</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Modes</th>
+                  <th scope="col" className="table__num">
+                    Frequency ({unitName(unit)})
+                  </th>
+                  <th scope="col">Representation</th>
+                  <th scope="col" className="table__num">
+                    Activity (Å⁴/amu)
+                  </th>
+                  <th scope="col" className="table__num">
+                    Of the most active
+                  </th>
+                  <th scope="col" className="table__num">
+                    Depolarization
+                  </th>
+                  <th scope="col">Squares of the tensor: xx, yy, zz; xy, xz, yz (Å⁴/amu)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ramanLines.map((line) => (
+                  <tr key={line.modes.join("-")}>
+                    <th scope="row" className="num">
+                      {line.modes.length === 1 ? (line.modes[0] ?? 0) + 1 : `${(line.modes[0] ?? 0) + 1}–${(line.modes.at(-1) ?? 0) + 1}`}
+                    </th>
+                    <td className="table__num num">{line.frequency < result.imaginary_below ? `${shown(line.frequency)} (imaginary)` : shown(line.frequency)}</td>
+                    <td>{gamma?.sets.find((set) => set.modes.join("-") === line.modes.join("-"))?.label ?? "not named"}</td>
+                    <td className="table__num num">{line.activity.toFixed(3)}</td>
+                    <td className="table__num num">{mostActive > 0 ? `${((100 * line.activity) / mostActive).toFixed(1)} %` : "–"}</td>
+                    <td className="table__num num">{line.depolarization === null || line.activity < 1e-6 * mostActive ? "–" : line.depolarization.toFixed(3)}</td>
+                    <td className="num">
+                      {[0, 1, 2].map((axis) => (line.squares[axis]?.[axis] ?? 0).toFixed(3)).join(", ")};{" "}
+                      {[
+                        [0, 1],
+                        [0, 2],
+                        [1, 2],
+                      ]
+                        .map(([a, b]) => (line.squares[a ?? 0]?.[b ?? 0] ?? 0).toFixed(3))
+                        .join(", ")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted">
+            For every mode the change of the polarizability of the cell per unit of its normal coordinate (the Raman tensor, Å²/√amu), from the dielectric tensor of the electrons of
+            the displaced cells; the activity is 45 a² + 7 γ² with the mean a and the anisotropy γ of that tensor, summed over modes of one frequency: what a powder scatters. The
+            last column gives the squared elements of the tensor, which say for which polarizations of incoming and scattered light a crystal shows the line. Far from resonance: the
+            dielectric tensor is the one at zero frequency, of independent particles in the bands of the functional (no local fields, no excitons). The eigenvectors are those
+            of the transverse modes; for a longitudinal mode of a polar crystal the part of its electric field is missing. Harmonic, no line widths, and no factor of the
+            frequency of the light or the temperature: a list of activities and not a measured spectrum.
+            {derivatives === null
+              ? ""
+              : ` Made from ${derivatives.cells} displaced unit cells with ${derivatives.kpoints} k-points${derivatives.transitions_mesh ? `, the transitions summed on ${derivatives.transitions_mesh.kpoints} k-points by k·p` : ""}, states up to ${derivatives.above_fermi_ry} Ry; the derivatives of all atoms add up to ${derivatives.sum_rule.largest.toExponential(1)} Å² at most (largest single one ${derivatives.sum_rule.largest_derivative.toFixed(2)} Å²), which a translation of the crystal wants to be zero. The derivative converges slowly with the k-points: repeat it with more before it is used.`}
+          </p>
+          {derivatives?.transitions_mesh && !derivatives.transitions_mesh.neighbours_met && (
+            <p className="notice notice--warning" role="alert">
+              On the finer mesh of the transitions the bands between the k-points miss the eigenvalues of the neighbouring k-points by more than the{" "}
+              {(derivatives.transitions_mesh.rms_difference_wanted_ry * 1000).toFixed(0)} mRy wanted: the Raman activities are less sure than they could be. Ask for them again with
+              more k-points.
             </p>
           )}
         </div>
@@ -497,7 +575,12 @@ function Displacements({ detail }: { detail: JobDetail }) {
         Phonopy {phonopy.version}: a supercell of {phonopy.supercell.join(" × ")} cells with {phonopy.atoms} atoms (space group {phonopy.space_group}), {phonopy.displacements}{" "}
         displaced cell{phonopy.displacements === 1 ? "" : "s"} with one atom moved by {phonopy.distance_angstrom} Å each. Every one is a whole calculation
         {(phonopy.for_born_charges ?? 0) > 0
-          ? `: ${String(phonopy.for_forces ?? "")} supercells with forces, then ${String(phonopy.for_born_charges ?? "")} unit cells for the Born effective charges, each with the Berry phases of a ${(phonopy.born_mesh ?? []).join(" × ")} k-mesh${(phonopy.for_dielectric ?? 0) > 0 ? ", then the unit cell as it is for the dielectric tensor of the electrons" : ""}.`
+          ? `: ${String(phonopy.for_forces ?? "")} supercells with forces, then ${String(phonopy.for_born_charges ?? "")} unit cells for ${[
+              (phonopy.unit_cells_for?.born_charges ?? true) ? `the Born effective charges, each with the Berry phases of a ${(phonopy.born_mesh ?? []).join(" × ")} k-mesh` : "",
+              (phonopy.unit_cells_for?.raman ?? false) ? `the Raman activities, each with its dielectric tensor on ${String(phonopy.raman_kpoints ?? "")} k-points` : "",
+            ]
+              .filter((part) => part !== "")
+              .join(" and ")}${(phonopy.for_dielectric ?? 0) > 0 ? ", then the unit cell as it is for the dielectric tensor of the electrons" : ""}.`
           : " with forces."}
       </p>
       {records.length > 0 && (
@@ -539,7 +622,7 @@ function Displacements({ detail }: { detail: JobDetail }) {
                   <td className="table__num num">{record.inequivalent_atoms ?? "–"}</td>
                   <td className="table__num num">{record.energy ?? "–"}</td>
                   <td className="table__num num">{record.largest_force_ev_angstrom === undefined ? "–" : record.largest_force_ev_angstrom.toFixed(5)}</td>
-                  <td>{record.kind === "born" ? "Born charges" : record.kind === "dielectric" ? "dielectric tensor" : "forces"}</td>
+                  <td>{record.kind === "born" ? ((phonopy.unit_cells_for?.raman ?? false) ? "Born charges, Raman" : "Born charges") : record.kind === "raman" ? "Raman" : record.kind === "dielectric" ? "dielectric tensor" : "forces"}</td>
                   <td>{record.state === "finished" ? "finished" : "being calculated"}</td>
                 </tr>
               ))}

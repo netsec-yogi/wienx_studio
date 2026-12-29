@@ -155,7 +155,9 @@ the struct file with its primitive cell named to Phonopy; a job that is continue
 cells. Born effective charges were added afterwards (D-066): Berry phases of WienX's own, in displaced unit cells
 that Phonopy names; the LO-TO splitting only with a dielectric constant that the user gives. Infrared
 intensities at the zone centre followed from charges and eigenvectors (D-067), and the dielectric tensor of
-the electrons from the optics chain, as independent particles (D-068). Open: Raman intensities, phonons with Hubbard U or magnetic order
+the electrons from the optics chain, as independent particles (D-068). Raman activities at the zone centre
+followed from the derivative of that tensor by the positions of the atoms (D-073). Open: line widths and drawn
+spectra, phonons with Hubbard U or magnetic order
 between the spins, non-diagonal supercells, displaced cells in parallel, the quasi-harmonic approximation
 (phonons at the volumes of stage C), Grüneisen parameters.
 

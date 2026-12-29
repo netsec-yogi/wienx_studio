@@ -64,6 +64,11 @@ const BORN = [
   { value: "yes", label: "From Berry phases, in further displaced cells" },
 ] as const;
 
+const RAMAN = [
+  { value: "no", label: "No" },
+  { value: "yes", label: "From the dielectric tensor of displaced cells" },
+] as const;
+
 const DIELECTRIC = [
   { value: "given", label: "Given below, or none" },
   { value: "calculated", label: "Calculated from the bands (independent particles)" },
@@ -221,6 +226,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [dielectricFrom, setDielectricFrom] = useState<"given" | "calculated">("given");
   const [dielectricPoints, setDielectricPoints] = useState("");
   const [dielectricAbove, setDielectricAbove] = useState("4");
+  const [raman, setRaman] = useState<"no" | "yes">("no");
+  const [ramanPoints, setRamanPoints] = useState("");
+  const [ramanAbove, setRamanAbove] = useState("4");
+  const [ramanFiner, setRamanFiner] = useState("");
   const [phonopy, setPhonopy] = useState<PhonopyAvailability | null>(null);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -294,6 +303,17 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
           (/^\d+$/.test(dielectricPoints.trim()) ? null : "The number of k-points is a whole number.") ??
           within(dielectricPoints, 10, 1000000, "The number of k-points must be between 10 and 1000000."))
         : null,
+    ramanPoints:
+      vibrating && raman === "yes"
+        ? (required(ramanPoints, "The number of k-points") ?? integerError(ramanPoints, "The number of k-points", 10, 1000000))
+        : null,
+    ramanAbove:
+      vibrating && raman === "yes"
+        ? (required(ramanAbove, "The upper limit of the states") ??
+          decimalError(ramanAbove, "The upper limit of the states") ??
+          within(ramanAbove, 0.5, 50, "The upper limit of the states must be between 0.5 and 50 Ry."))
+        : null,
+    ramanFiner: vibrating && raman === "yes" ? integerError(ramanFiner, "The factor of the finer mesh", 2, 15) : null,
     dielectricAbove:
       vibrating && born === "yes" && dielectricFrom === "calculated"
         ? (required(dielectricAbove, "The upper limit of the states") ??
@@ -458,6 +478,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         settings.phonons.born_charges = { k_mesh: [Number(bornMesh[0]), Number(bornMesh[1]), Number(bornMesh[2])] };
         if (dielectricFrom === "calculated") settings.phonons.born_charges.dielectric_calculated = { k_points: Number(dielectricPoints), above_fermi_ry: Number(dielectricAbove) };
         else if (dielectric.trim() !== "") settings.phonons.born_charges.dielectric = dielectric.split(",").map((text) => Number(text.trim()));
+      }
+      if (raman === "yes") {
+        settings.phonons.raman = { k_points: Number(ramanPoints), above_fermi_ry: Number(ramanAbove), ...(ramanFiner.trim() === "" ? {} : { finer: Number(ramanFiner) }) };
       }
     }
     if (relaxing) {
@@ -716,6 +739,46 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                   required
                 />
               )}
+              <SelectField
+                label="Raman activities"
+                value={raman}
+                options={RAMAN}
+                onChange={setRaman}
+                hint="For an insulator: how strongly each mode at the zone centre scatters light far from resonance. The dielectric tensor of the electrons is calculated in the cell of the struct file with every independent atom moved forth and back (the same displaced cells as for the Born effective charges) and differentiated by the displacement. Independent particles in the bands of the functional, no local fields; for the longitudinal modes of a polar crystal the part of their electric field is missing. A metal is refused."
+              />
+              {raman === "yes" && (
+                <TextField
+                  label="k-points of the Raman activities"
+                  value={ramanPoints}
+                  onChange={setRamanPoints}
+                  error={shown(errors.ramanPoints)}
+                  hint="In the whole Brillouin zone of the unit cell, 10 to 1000000, for the dielectric tensor of every displaced cell. Nothing is assumed: the derivative converges much more slowly than the tensor itself (silicon is three times too large with 1000 k-points of its cell of two atoms), so use the finer mesh below and test against more k-points."
+                  numeric
+                  required
+                />
+              )}
+              {raman === "yes" && (
+                <TextField
+                  label="States of the Raman activities up to"
+                  value={ramanAbove}
+                  onChange={setRamanAbove}
+                  error={shown(errors.ramanAbove)}
+                  unit="Ry above the Fermi energy"
+                  hint="Transitions to all empty bands below this limit are summed."
+                  numeric
+                  required
+                />
+              )}
+              {raman === "yes" && (
+                <TextField
+                  label="Finer mesh of the Raman activities"
+                  value={ramanFiner}
+                  onChange={setRamanFiner}
+                  error={shown(errors.ramanFiner)}
+                  hint="A whole number from 2 to 15, or empty. A number M: the transitions are summed on a mesh M times finer along each reciprocal vector, with the bands and matrix elements between the k-points from k·p. This is the affordable way to a converged derivative."
+                  numeric
+                />
+              )}
               <TextField
                 label="Reduction of the sphere radii"
                 value={reduction}
@@ -736,7 +799,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               the choices below (its k-mesh thinned by the number of cells, so give the mesh of the unit cell) and converged with forces; with an energy convergence looser than
               0.00001 Ry the forces are too noisy. Calculated are frequencies and what follows from them; the modes at the zone centre are marked as allowed by symmetry or not.
               Infrared intensities come only with the Born effective charges chosen above, and the LO–TO splitting of a polar crystal needs the dielectric constant of the electrons
-              as well, given or calculated. Raman intensities are not calculated.
+              as well, given or calculated. Raman activities come only if they are chosen above.
             </p>
           </fieldset>
         )}

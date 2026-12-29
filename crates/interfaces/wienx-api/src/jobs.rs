@@ -186,6 +186,26 @@ pub struct Phonons {
     /// With it the Born effective charges are calculated as well (`-born`).
     #[serde(default)]
     pub born_charges: Option<BornCharges>,
+    /// With it the Raman activities of the modes at the zone centre are calculated as well (`-raman`).
+    #[serde(default)]
+    pub raman: Option<RamanActivities>,
+}
+
+/// Raman activities of an insulator far from resonance: the dielectric tensor of the electrons of the unit cell
+/// with every independent atom moved forth and back, differentiated by the displacement.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RamanActivities {
+    /// The k-points of the dielectric tensor of every displaced cell in the whole zone, 10 to 1000000. No
+    /// default: the derivative converges slowly with them.
+    pub k_points: u32,
+    /// The states are taken up to this many Ry above the Fermi energy, 0.5 to 50; 4 if it is missing.
+    #[serde(default)]
+    pub above_fermi_ry: Option<f64>,
+    /// The transitions are summed on a mesh this many times finer along each reciprocal vector, 2 to 15, with
+    /// the bands between the k-points from k·p (`-raman-finer`).
+    #[serde(default)]
+    pub finer: Option<u32>,
 }
 
 /// Born effective charges of an insulator from Berry phases: the unit cell with every independent atom moved
@@ -349,6 +369,31 @@ pub fn phonon_options(settings: Option<&CalculationSettings>) -> Result<Option<V
                 "-epsilon".to_string(),
                 e.iter().map(f64::to_string).collect::<Vec<_>>().join(","),
             ]);
+        }
+    }
+    if let Some(raman) = &p.raman {
+        if !(10..=1_000_000).contains(&raman.k_points) {
+            return Err(format!(
+                "the k-points of the Raman activities are 10 to 1000000 in the whole zone, got {}",
+                raman.k_points
+            ));
+        }
+        out.extend(["-raman".to_string(), raman.k_points.to_string()]);
+        if let Some(e) = raman.above_fermi_ry {
+            if !(0.5..=50.0).contains(&e) {
+                return Err(format!(
+                    "the states of the Raman activities are taken up to 0.5 to 50 Ry above the Fermi energy, got {e}"
+                ));
+            }
+            out.extend(["-raman-de".to_string(), e.to_string()]);
+        }
+        if let Some(m) = raman.finer {
+            if !(2..=15).contains(&m) {
+                return Err(format!(
+                    "the finer mesh of the Raman activities is 2 to 15 times finer than the k-points, got {m}"
+                ));
+            }
+            out.extend(["-raman-finer".to_string(), m.to_string()]);
         }
     }
     Ok(Some(out))
@@ -1375,6 +1420,22 @@ mod tests {
             ["-phonons", "2,2,2", "-born", "4,4,4", "-epsilon", "calculated"]
         );
         assert_eq!(
+            of(json!({ "phonons": { "supercell": [1, 1, 1],
+                "raman": { "k_points": 1000, "above_fermi_ry": 3.0, "finer": 3 } } }))
+            .unwrap()
+            .unwrap(),
+            [
+                "-phonons",
+                "1,1,1",
+                "-raman",
+                "1000",
+                "-raman-de",
+                "3",
+                "-raman-finer",
+                "3"
+            ]
+        );
+        assert_eq!(
             of(
                 json!({ "phonons": { "supercell": [2, 2, 2], "born_charges": { "k_mesh": [4, 4, 4],
                 "dielectric_calculated": { "k_points": 8000, "above_fermi_ry": 3.5 } } } })
@@ -1422,6 +1483,18 @@ mod tests {
             (
                 json!({ "phonons": { "supercell": [2, 2, 2], "born_charges": { "k_mesh": [4, 4, 4],
                     "dielectric_calculated": { "above_fermi_ry": 100.0 } } } }),
+                "0.5 to 50",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2], "raman": { "k_points": 5 } } }),
+                "10 to 1000000",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2], "raman": { "k_points": 500, "finer": 1 } } }),
+                "2 to 15",
+            ),
+            (
+                json!({ "phonons": { "supercell": [2, 2, 2], "raman": { "k_points": 500, "above_fermi_ry": 0.1 } } }),
                 "0.5 to 50",
             ),
             (json!({ "phonons": { "supercell": [0, 2, 2] } }), "1 to 6"),

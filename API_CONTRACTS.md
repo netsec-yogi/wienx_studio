@@ -452,6 +452,12 @@ With `dielectric_calculated` instead (not both: 400) the tensor is calculated (`
 -epsilon-de E`; D-068): `k_points` in the whole zone, 10 to 1000000 (the engine takes 5000 if it is missing; the
 application always sends one), `above_fermi_ry` 0.5 to 50 (default 4). The dielectric tensor has no default.
 
+`phonons.raman: { k_points, above_fermi_ry?, finer? }` asks for the Raman activities of the modes at the zone centre
+(`-raman N [-raman-de E] [-raman-finer M]`; D-073): `k_points` of the dielectric tensor of every displaced unit cell
+in the whole zone, 10 to 1000000, no default; `above_fermi_ry` 0.5 to 50 (default 4); `finer` 2 to 15 (the
+transitions on a mesh that many times finer by k·p, D-072). With or without `born_charges`: the displaced unit
+cells are the same.
+
 The job runs `wienx calculate … -phonons N1,N2,N3 [-displacement Å] [-qmesh M1,M2,M3] [-tmax K] [-born K1,K2,K3
 [-epsilon …]] -init … -scf …` (`job.phonon_options`). The engine refuses before anything runs if Phonopy is not found. The unit cell is
 initialised with the options given; Phonopy then names the displaced supercells
@@ -470,9 +476,13 @@ the stage `berry` is announced. Then `{ event: "born_charges", charges, dielectr
 electrons is calculated (`born_charges.dielectric_calculated` of the settings), the event `phonopy` has
 `for_dielectric: 1` and one more cell follows, the unit cell as it is, with `kind: "dielectric"`, `kpoints` and
 `above_fermi_ry`; before its tensor the stage `dielectric` is announced, and finished it carries `energy` and
-`dielectric` (the `CalculatedDielectric` below), which a continued job reads back. At the end stage `phonons` and
+`dielectric` (the `CalculatedDielectric` below), which a continued job reads back. With Raman activities the event
+`phonopy` has `unit_cells_for: { born_charges, raman }` and `raman_kpoints`; the displaced unit cells carry
+`kind: "raman"` if no Born charges are asked for (else `"born"`), the stage `dielectric` is announced before the
+tensor of each, and finished they carry `dielectric` as well (null without Raman activities; `phases` is null
+without Born charges). Then `{ event: "raman_derivatives", derivatives }`. At the end stage `phonons` and
 `{ event: "phonons", displacements, atoms, lowest_thz, highest_thz, imaginary, dispersion, born_charges, lo_to,
-infrared_intensities, dielectric_calculated }`.
+infrared_intensities, raman_activities, dielectric_calculated }`.
 
 `JobSummary` of such a job has `displacements` (finished displaced cells) and `displacements_of` (how many
 Phonopy asked for; null before); `JobDetail` has `phonopy` (the event above), `displacement_records` (the last
@@ -505,7 +515,18 @@ PhononResult {                      case.phonons.json; frequencies in THz, imagi
     sum_rule_removed: 3x3           the mean that was taken off every tensor before
     limits: [{ towards: "b1" | "b2" | "b3" | "x" | "y" | "z", direction, frequencies }]   the zone centre approached from a direction
   }
-  intensities: { infrared: boolean, raman: false }   infrared ones come with the Born charges (gamma.infrared); Raman ones never
+  raman: false | {                  the derivatives of the polarizability that the Raman activities are made from (D-073)
+    kpoints, above_fermi_ry: number, finer: number | null     how the dielectric tensor of every displaced cell was made
+    transitions_mesh: null | {...}  as in CASE.optics.json, of the first displaced cell, with finer
+    cells: number, volume_angstrom3: number
+    atoms: [{ atom, name, inequivalent_atom, position, derivative: 3x3x3 }]   [a][b][c]: d(alpha_ab)/d(u_c), angstrom^2
+    independent_atoms: [number]
+    sum_rule: { mean: 3x3x3, largest, largest_derivative }    the mean over the atoms, which should vanish
+    largest_change_of_dielectric: number, smallest_gap_ry: number
+    units: "angstrom^2", axes, approximation: string
+  }
+  intensities: { infrared: boolean, raman: boolean }   infrared ones come with the Born charges (gamma.infrared), Raman
+                                    activities with phonons.raman (gamma.raman)
   lowest, highest: number           over path and mesh
   imaginary: boolean                a frequency below imaginary_below (-0.1)
   drift_ev_angstrom: [number]       per displaced cell
@@ -518,14 +539,22 @@ PhononResult {                      case.phonons.json; frequencies in THz, imagi
                                     per mole of primitive cells
   gamma: { frequencies: [number], point_group: string | null,
            sets: [{ modes: [index], frequency, label: string | null, acoustic: boolean,
-                    infrared: boolean | null, raman: boolean | null, intensity?: number }],
+                    infrared: boolean | null, raman: boolean | null, intensity?: number, raman_activity?: number }],
            infrared?: {             only with Born charges (D-067); strengths 3x3 Cartesian in e^2/amu
              units: "e^2/amu",
              lines: [{ modes: [index], acoustic, frequency, intensity, strength: 3x3 }]   modes of one frequency together
              modes: [{ frequency, acoustic, intensity, strength: 3x3 }]   the split within a line is arbitrary
              sum_rule_removed: 3x3
              dielectric_of_the_lattice?: 3x3, static_dielectric?: 3x3   only with the dielectric tensor given
-             no_static_dielectric?: string } } | null
+             no_static_dielectric?: string },
+           raman?: {                only with phonons.raman (D-073); far from resonance
+             units: "angstrom^4/amu", tensor_units: "angstrom^2/sqrt(amu)",
+             lines: [{ modes: [index], acoustic, frequency, activity, mean_squared, anisotropy_squared,
+                       depolarization: number | null, squares: 3x3 }]    activity = 45 a^2 + 7 gamma^2 of a powder;
+                                    squares: the squared elements of the Raman tensors summed over the line
+             modes: [{ frequency, acoustic, tensor: 3x3, activity, mean_squared, anisotropy_squared,
+                       largest_imaginary_part }]     the split within a line is arbitrary
+             sum_rule_removed: 3x3x3 } } | null
                                     infrared, raman: allowed by symmetry or not; null without a label
   units: { frequency, cm_per_thz, free_energy, entropy, heat_capacity, per }
 }

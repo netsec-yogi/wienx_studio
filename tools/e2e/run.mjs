@@ -1032,6 +1032,10 @@ try {
     await dialog.getByLabel("Reduction of the sphere radii").fill("3");
     await dialog.getByLabel("k-points in the whole Brillouin zone").fill("200");
     await dialog.getByLabel("Energy convergence").fill("0.00001");
+    // Raman activities as well: two more cells, each with its dielectric tensor (30 k-points: quick, not converged)
+    await dialog.getByLabel("Raman activities").selectOption({ label: "From the dielectric tensor of displaced cells" });
+    await dialog.getByLabel(/k-points of the Raman activities/).fill("30");
+    await dialog.getByLabel("States of the Raman activities up to").fill("2");
     // a band structure does not go with it
     await dialog.getByLabel("Band structure").selectOption({ label: "After the cycle has converged" });
     await dialog.getByRole("button", { name: "Start calculation" }).click();
@@ -1039,29 +1043,41 @@ try {
     await dialog.getByLabel("Band structure").selectOption({ label: "No" });
     await dialog.getByRole("button", { name: "Start calculation" }).click();
     await page.getByRole("heading", { level: 1, name: "silicon phonons" }).waitFor();
-    await page.getByText("Phonons from 1 displaced cell").waitFor({ timeout: 600000 });
+    await page.getByText("Phonons from 3 displaced cells").waitFor({ timeout: 900000 });
     const job = (await api("GET", "/jobs")).body.find((j) => j.job.name === "silicon phonons");
-    assert.deepEqual(job.job.phonon_options, ["-phonons", "1,1,1", "-displacement", "0.01", "-qmesh", "16,16,16", "-tmax", "1000"]);
+    assert.deepEqual(job.job.phonon_options, ["-phonons", "1,1,1", "-displacement", "0.01", "-qmesh", "16,16,16", "-tmax", "1000", "-raman", "30", "-raman-de", "2"]);
     assert.equal(job.can_post_process, false);
     const detail = (await api("GET", `/jobs/${job.job.id}`)).body;
-    assert.equal(detail.phonopy.displacements, 1);
-    assert.equal(detail.displacement_records.length, 1);
-    assert.equal(detail.displacement_records[0].state, "finished");
+    assert.equal(detail.phonopy.displacements, 3);
+    assert.deepEqual(detail.phonopy.unit_cells_for, { born_charges: false, raman: true });
+    assert.equal(detail.displacement_records.length, 3);
+    assert.deepEqual(detail.displacement_records.map((record) => [record.state, record.kind]), [["finished", undefined], ["finished", "raman"], ["finished", "raman"]]);
     assert.equal(detail.displacement_records[0].forces, undefined);
     // what the engine wrote: the optical mode of silicon (measured 15.53 THz), named and Raman-allowed
     const result = (await api("GET", `/jobs/${job.job.id}/phonons`)).body;
     assert.equal(result.born_charges, false);
-    assert.deepEqual(result.intensities, { infrared: false, raman: false });
+    assert.deepEqual(result.intensities, { infrared: false, raman: true });
     assert.equal(result.gamma.infrared, undefined);
+    // the Raman activities: the optical mode alone, with the off-diagonal elements only, as its symmetry wants
+    const active = result.gamma.raman.lines.filter((line) => !line.acoustic);
+    assert.equal(active.length, 1);
+    assert.deepEqual(active[0].modes, [3, 4, 5]);
+    const d = Math.abs(result.raman.atoms[0].derivative[0][1][2]);
+    assert.ok(d > 1 && Math.abs(active[0].activity - (126 * d * d) / 28.0855) < 1e-6 * active[0].activity, `activity ${active[0].activity}, derivative ${d}`);
+    assert.ok(active[0].squares[0][0] < 1e-8 * active[0].squares[0][1]);
     assert.equal(result.imaginary, false);
     assert.ok(Math.abs(result.gamma.frequencies[5] - 15.45) < 0.05, `optical mode ${result.gamma.frequencies[5]} THz`);
     assert.ok(Math.abs(result.gamma.frequencies[0]) < 1e-3);
     await page.getByRole("img", { name: "Phonon dispersion: 6 branches along the path, frequencies in THz" }).waitFor();
-    const modes = page.getByRole("table", { name: "Modes at the zone centre" });
+    const modes = page.getByRole("table", { name: "Modes at the zone centre", exact: true });
     await modes.getByText("T2g").waitFor();
     await modes.getByText(result.gamma.sets[1].frequency.toFixed(3)).waitFor();
     assert.equal(await modes.getByText("allowed", { exact: true }).count(), 1);
-    await page.getByText(/This is not an\s+infrared or Raman spectrum/).waitFor();
+    await page.getByText(/Raman activities are given below; infrared intensities need Born effective charges/).waitFor();
+    const activities = page.getByRole("table", { name: "Raman activities of the modes at the zone centre" });
+    await activities.getByText("T2g").waitFor();
+    await activities.getByText(active[0].activity.toFixed(3)).waitFor();
+    await page.getByText(/Made from 2 displaced unit cells with 30 k-points, states up to 2 Ry/).waitFor();
     await page.getByLabel("Unit of the frequencies").selectOption("cm-1");
     await modes.getByText((result.gamma.sets[1].frequency * 33.3564095198152).toFixed(1)).waitFor();
     assert.equal(await page.getByRole("button", { name: "Bands, densities of states, optical spectra" }).count(), 0);

@@ -561,6 +561,10 @@ export interface PhonopyRecord {
   /** 1 if the dielectric tensor of the electrons is calculated in one more unit cell, else 0. */
   for_dielectric?: number;
   born_mesh?: [number, number, number] | null;
+  /** What the displaced unit cells are for; absent in records of older versions (then: the Born charges). */
+  unit_cells_for?: { born_charges: boolean; raman: boolean };
+  /** k-points of the dielectric tensor of every displaced unit cell, with Raman activities. */
+  raman_kpoints?: number | null;
 }
 
 /** The dielectric tensor of the electrons at zero frequency as the engine calculated it: independent particles in the
@@ -588,7 +592,7 @@ export interface DisplacementRecord {
   state: "started" | "finished";
   /** "born": a displaced unit cell for the Born effective charges (Berry phases, no forces); "dielectric": the unit cell
    * without a displacement, for the dielectric tensor of the electrons; absent for a supercell with forces. */
-  kind?: "born" | "dielectric";
+  kind?: "born" | "raman" | "dielectric";
   /** The displaced atom, counted from 1 in the supercell, and its displacement along the Cartesian axes. */
   atom?: number;
   vector_angstrom?: [number, number, number];
@@ -623,6 +627,46 @@ export interface GammaModes {
   raman: boolean | null;
   /** Infrared intensity of the set in e²/amu, only with Born effective charges. */
   intensity?: number;
+  /** Raman activity of the set in Å⁴/amu, only if Raman activities were asked for. */
+  raman_activity?: number;
+}
+
+/** Raman activities at the zone centre, far from resonance: tensors in Å²/√amu, activities in Å⁴/amu, Cartesian. */
+export interface RamanActivities {
+  units: string;
+  tensor_units: string;
+  /** Modes of one frequency together: only sums over them do not depend on the choice of the eigenvectors. */
+  lines: {
+    modes: number[];
+    acoustic: boolean;
+    frequency: number;
+    /** 45 a² + 7 γ²: what a powder scatters, both polarizations. */
+    activity: number;
+    mean_squared: number;
+    anisotropy_squared: number;
+    /** Scattered light polarized across over along the polarization of the incoming light, for a powder; null without activity. */
+    depolarization: number | null;
+    /** The squares of the elements of the Raman tensors, summed over the modes of the line. */
+    squares: number[][];
+  }[];
+  modes: { frequency: number; acoustic: boolean; tensor: number[][]; activity: number }[];
+  sum_rule_removed: number[][][];
+}
+
+/** The derivatives of the polarizability by the positions of the atoms that the Raman activities are made from. */
+export interface RamanDerivatives {
+  kpoints: number;
+  above_fermi_ry: number;
+  finer: number | null;
+  transitions_mesh?: PlasmaFrequencyMesh | null;
+  /** Displaced unit cells that were calculated for them. */
+  cells: number;
+  atoms: { atom: number; name: string; inequivalent_atom: number; derivative: number[][][] }[];
+  /** The mean over the atoms, which should vanish, its largest element, and the largest element of all derivatives (Å²). */
+  sum_rule: { mean: number[][][]; largest: number; largest_derivative: number };
+  largest_change_of_dielectric: number;
+  smallest_gap_ry: number | null;
+  approximation: string;
 }
 
 /** Infrared intensities at the zone centre from Born charges and eigenvectors. Strengths in e²/amu, Cartesian. */
@@ -656,7 +700,9 @@ export interface PhononResult {
   dielectric_calculated?: CalculatedDielectric | false;
   /** With charges and dielectric tensor: the frequencies have the splitting of the longitudinal modes; else null. */
   lo_to?: LoToSplitting | null;
-  /** Infrared intensities exist with Born effective charges; Raman intensities never so far. */
+  /** The derivatives of the polarizability if Raman activities were asked for, else false; absent in older files. */
+  raman?: RamanDerivatives | false;
+  /** Infrared intensities exist with Born effective charges, Raman activities if they were asked for. */
   intensities: { infrared: boolean; raman: boolean };
   lowest: number;
   highest: number;
@@ -668,7 +714,7 @@ export interface PhononResult {
   dos: { frequencies: number[]; total: number[] };
   mesh: { divisions: [number, number, number]; points: number; lowest: number; highest: number };
   thermal: { temperatures: number[]; free_energy: number[]; entropy: number[]; heat_capacity: number[] };
-  gamma: { frequencies: number[]; point_group: string | null; sets: GammaModes[]; infrared?: InfraredIntensities } | null;
+  gamma: { frequencies: number[]; point_group: string | null; sets: GammaModes[]; infrared?: InfraredIntensities; raman?: RamanActivities } | null;
   units: { frequency: string; cm_per_thz: number; free_energy: string; entropy: string; heat_capacity: string; per: string };
 }
 
@@ -704,6 +750,10 @@ export interface PhononSettings {
    * electrons, either given (one number, three, or nine) or calculated (k-points in the whole zone, 10 to 1000000, and
    * the states up to so many Ry above the Fermi energy, 0.5 to 50), not both. */
   born_charges?: { k_mesh: [number, number, number]; dielectric?: number[]; dielectric_calculated?: { k_points?: number; above_fermi_ry?: number } };
+  /** Raman activities as well: the k-points of the dielectric tensor of every displaced unit cell (whole zone, 10 to
+   * 1000000), the states up to so many Ry above the Fermi energy (0.5 to 50, default 4), and optionally a mesh of the
+   * transitions 2 to 15 times finer by k·p. */
+  raman?: { k_points: number; above_fermi_ry?: number; finer?: number };
 }
 
 export interface HubbardShell {

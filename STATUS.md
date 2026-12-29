@@ -1205,6 +1205,55 @@ without symmetry, 7 in which the original fails.
     of bands at every irreducible point of the finer mesh (refused beyond 2 GB). Not timed on a large cell, where
     `lapw1` costs most and k·p should gain most. Not with spin-orbit coupling. Not for the Born charges or the
     dielectric tensor of a phonon calculation (they use the k-points themselves).
+  - *Raman activities* (2026-12-29; D-073). `-phonons … -raman N [-raman-de E] [-raman-finer M]`, with or
+    without `-born`: in the displaced unit cells that Phonopy names (every independent atom forth and back) the
+    dielectric tensor of the electrons is made as `wienx epsilon` makes it, with N k-points, the states up to E
+    above the Fermi energy and, if asked, the transitions on a mesh M times finer by k·p (D-072). Its
+    derivative by the position of every atom follows by least squares over the operations of the site and by
+    the operations of the space group, as the derivative of the polarizability of the cell (Å²); the helper
+    makes the Raman tensor of every mode at the zone centre, the activity `45 a² + 7 γ²` of a powder
+    (Å⁴/amu), the depolarization ratio and the squares of the elements, per line of degenerate modes.
+    `case.phonons.json` carries `raman` (the derivatives and how they were made) and `gamma.raman`;
+    `intensities.raman` says whether they are there. A continued job reads the tensors of finished cells back.
+    In the application: "Raman activities" in the dialog of a phonon calculation with the three numbers (no
+    k-points are assumed, the reason is given), the table "Raman activities of the modes at the zone centre"
+    on the page of the phonons with what it rests on, and a warning if k·p did not meet the neighbouring
+    k-points.
+    Evidence (`validation/compare_raman.py`, run on 2026-12-29, 8 of 8 checks of the parts `si` and `flow`
+    agree). No program of WIEN2k makes Raman activities; compared with WIEN2k 24.1 is what they are made of:
+    silicon, one atom of two moved by 0.01 Å along z, 1000 k-points — its own cycle, `lapw1`, `lapw2 -fermi`,
+    `optic`, `joint`, `kram` give Re ε_xy = 0.20357 at the lowest energy, WienX with its own cycle 0.20359
+    (xx 12.46080 and 12.46099, zz 12.52670 and 12.52813). Convergence of that element, as the Raman
+    polarizability Ω dχ_xy/du_z: 65.0 Å² with 1000 k-points, 28.6 with 8000, 22.35 with 27000, 20.65 with
+    64000 (20.7 with 125000 and 21.1 with 216000, by hand); by k·p 23.25 (1000, 3 times finer), 21.6 (1000, 5
+    times) and 21.26 (8000, 3 times: the mesh of 216000). Measured: 23 ± 4 Å². Through the workflow in the
+    cell of eight atoms (`-raman 512 -raman-de 3 -raman-finer 5`): only the three modes T2g at 15.433 THz
+    have an activity, their tensors have the elements xy, xz and yz alone and all the same, depolarization
+    ratio 3/4, activity = 126 d²/M to all digits with the one number d = 20.38 Å² of the derivative, of one
+    sign on one sublattice and the other on the other (sum over the atoms 9e-16); the same number by hand
+    from the two tensors in the events; `-continue` starts nothing again. 20.38 against 21.26 from the other
+    cell and the other route: 4 per cent. Part `zno` (3 of 3 checks; wurtzite ZnO, `-born 4,4,3 -raman 300
+    -raman-de 3 -raman-finer 3`, four displaced cells that serve the charges and the activities): the two
+    modes B1 have no activity, A1 has xx = yy and zz alone, E1 xz and yz alone and equal, E2 xx = yy = xy
+    alone, as the representations require (activities 3.3 and 5.6 Å⁴/amu for E2, 5.5 for A1, 1.2 for E1,
+    depolarization 0.75 for E1 and E2 and 0.010 for A1); the mean of the derivatives over the atoms is 3.7
+    per cent of the largest, which is what these k-points are worth; the Born charges are those without
+    `-raman` (2.124 and 2.177). These numbers of ZnO are not compared with a measurement. Also a unit test of the least squares, a test of the engine
+    (silicon, 30 k-points: shapes and identities) and of the options, tests of the API and the pages, the
+    end-to-end step on silicon (which asks for the activities through the dialog and reads the table).
+    Gates (2026-12-29): 500 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed (the end-to-end
+    steps in a run of their own after two corrections of their script; the sources were those of the gate).
+  - *Limits of the Raman activities.* Far from resonance and at zero frequency of the light (Placzek), with
+    the dielectric tensor of independent particles: no local fields, no excitons, the gap of the functional.
+    Activities, not a spectrum: no factor of the laser frequency and the temperature, no widths, nothing drawn.
+    The modes are the transverse ones; for a longitudinal mode of a polar crystal the electro-optic part is
+    missing. The k-points decide the result and nothing tests them: for silicon the derivative moved between
+    17.0 and 20.4 Å² on meshes of 24³ to 40³ points in the cubic cell (19.3, 17.0, 20.4: not even in one
+    direction), so an activity, which goes with its square, is uncertain by tens of per cent unless meshes are
+    compared. k·p adds its own few per cent (4 from 1000 k-points of silicon, 0.7 from 8000). Each displaced
+    cell costs a cycle and a dielectric tensor; the cells are the conventional ones (eight atoms for silicon,
+    not two). Insulators only, not with spin-orbit coupling, Hubbard U untested here. One displacement size,
+    that of the forces.
   - *Limits of the plasma frequency.* The finer mesh is as good as k·p is: within a few parts in a thousand
     for the sp metals, about one per cent for nickel, whose d bands the basis of one k-point holds least well
     (each spin of nickel alone is off by 2 to 4 per cent, the two in opposite directions: 24.1 and 23.9 eV²
@@ -1230,8 +1279,8 @@ without symmetry, 7 in which the original fails.
     with spin-orbit coupling; a magnetic insulator and a rhombohedral lattice were not compared (two spins only
     on non-magnetic GaAs); the k-mesh of the phases and the size of the displacement are the user's to test;
     the displaced cells are those of the cell of the struct file (four primitive cells for lattice F).
-    Infrared intensities only with Born charges, as lines without widths; no Raman intensities ("allowed" there
-    is a selection rule) and no drawn spectra. Harmonic approximation at one volume: no thermal expansion. Not with an
+    Infrared intensities only with Born charges, Raman activities only if asked for, both as lines without widths;
+    no drawn spectra. Harmonic approximation at one volume: no thermal expansion. Not with an
     operation between the spins, a fixed spin moment or starting moments atom by atom; ferromagnetic
     spin-polarized calculations run but were not compared. Supercells are multiples of the cell of the struct
     file along its three vectors, at most 6 each, and equal ones for a rhombohedral lattice; displaced cells run one after the other, each from superposed
