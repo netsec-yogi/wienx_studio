@@ -702,6 +702,29 @@ describe("calculations", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
     expect((await screen.findByRole("alert")).textContent).toContain("more than the 2 mRy wanted");
     expect(screen.getByRole("alert").textContent).toContain("Ask for the spectra again with more k-points");
+    expect(screen.queryByText("Mesh of the transitions")).toBeNull();
+
+    // the transitions summed on a finer mesh of k.p too: its own facts, and its own warning
+    cleanup();
+    const wider: PlasmaFrequencyMesh = { ...finer, refinement: 3, divisions: [36, 36, 18], kpoints: 23328, irreducible_kpoints: 1270, rms_difference_at_neighbours_ry: 0.0025, rms_difference_wanted_ry: 0.007 };
+    installFakeBackend({ jobs: [withOptics], optics: { ...known, plasma_frequency_mesh: finer, transitions_mesh: wider } });
+    window.location.hash = "#/jobs/j-o";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
+    expect((await screen.findByText("Mesh of the transitions")).nextElementSibling?.textContent).toContain("23328 k-points (36 × 36 × 18), bands and matrix elements between the");
+    expect(screen.getByText("Bands of k·p of the transitions against the eigenvalues of the neighbouring k-points").nextElementSibling?.textContent).toBe("2.50 mRy (root mean square)");
+    expect(screen.getByText(/summed on a mesh of 23328 k-points with the bands between them from k·p/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+    installFakeBackend({
+      jobs: [withOptics],
+      optics: { ...known, plasma_frequency_mesh: finer, transitions_mesh: { ...wider, rms_difference_at_neighbours_ry: 0.0178, neighbours_met: false } },
+    });
+    window.location.hash = "#/jobs/j-o";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Optical spectra" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("On the finer mesh of the transitions");
+    expect(screen.getByRole("alert").textContent).toContain("more than the 7 mRy wanted");
 
     // with the Drude term: the page says that the damping was given and is not a result
     cleanup();
@@ -747,9 +770,15 @@ describe("calculations", () => {
     expect(await dialog.findByText("A shift is for a crystal with a gap, a Drude term for a metal: give one of the two.")).toBeTruthy();
     expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(0);
     fireEvent.change(dialog.getByLabelText("Damping of the Drude term"), { target: { value: "" } });
+    // the finer mesh of the transitions: a factor from 2 to 15
+    fireEvent.change(dialog.getByLabelText("Finer mesh of the transitions"), { target: { value: "1" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start" }));
+    expect(await dialog.findByText("The factor of the finer mesh must be a whole number from 2 to 15.")).toBeTruthy();
+    expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Finer mesh of the transitions"), { target: { value: "3" } });
     fireEvent.click(dialog.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)).toHaveLength(1));
-    expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)[0]?.body).toEqual({ optical_spectra: true, optics_kpoints: 3000, optics_broadening_ev: 0.05, optics_shift_ev: 0.8 });
+    expect(backend.requests("POST", `/jobs/${JOB.job.id}/postprocess`)[0]?.body).toEqual({ optical_spectra: true, optics_kpoints: 3000, optics_broadening_ev: 0.05, optics_shift_ev: 0.8, optics_finer: 3 });
     expect(await screen.findByText("Optical spectra on their k-mesh")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Optical spectra" })).toBeTruthy();
   });

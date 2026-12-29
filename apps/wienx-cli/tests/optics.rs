@@ -152,8 +152,49 @@ fn the_static_dielectric_tensor_of_silicon() {
             "si.{extension}"
         );
     }
+    // the transitions on a mesh three times finer, with the bands and matrix elements between the k-points from
+    // k.p: lapw1, lapw2, optic and joint on that mesh of 15 x 15 x 15 have 12.889 (and 14.66 on the 200 k-points)
+    let said = done(&dir, &["epsilon", "si", "-k", "200", "-de", "2.0", "-finer", "3"]);
+    let finer: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("si.epsilon0.json")).unwrap()).unwrap();
+    let value = finer["tensor"][0][0].as_f64().unwrap();
+    assert!((value - 12.889).abs() < 0.03, "{value}");
+    assert!((value - finer["tensor"][2][2].as_f64().unwrap()).abs() < 1e-8);
+    let mesh = &finer["transitions_mesh"];
+    assert_eq!(mesh["refinement"], 3);
+    assert_eq!(mesh["divisions"], serde_json::json!([15, 15, 15]));
+    assert_eq!(
+        (&mesh["kpoints"], &mesh["irreducible_kpoints"]),
+        (&serde_json::json!(3375), &serde_json::json!(120))
+    );
+    assert_eq!(
+        (&finer["kpoints"], &finer["irreducible_kpoints"]),
+        (&serde_json::json!(200), &serde_json::json!(10))
+    );
+    // five k-points along a reciprocal vector are few for all bands up to 2 Ry: said
+    let rms = mesh["rms_difference_at_neighbours_ry"].as_f64().unwrap();
+    assert!(rms > 0.007 && rms < 0.012, "{rms}");
+    assert_eq!(mesh["neighbours_met"], false);
+    assert!(
+        said.contains("summed on 3375 k-points") && said.contains("take more k-points"),
+        "{said}"
+    );
+    let gap = finer["gap_ry"].as_f64().unwrap();
+    assert!((gap - 0.04242).abs() < 2e-4, "{gap}");
+    assert!(found["transitions_mesh"].is_null());
+    for extension in ["in1", "klist", "kgen"] {
+        assert_eq!(
+            std::fs::read(dir.join(format!("si.{extension}"))).unwrap(),
+            std::fs::read(golden().join(format!("si.{extension}"))).unwrap(),
+            "si.{extension} after -finer"
+        );
+    }
     // options that do not exist, and settings out of range
     for (args, word) in [
+        (
+            vec!["epsilon", "si", "-finer", "16"],
+            "-finer needs a whole number from 1 to 15",
+        ),
         (vec!["epsilon", "si", "-k", "5"], "from 10 to 1000000"),
         (vec!["epsilon", "si", "-de", "0.1"], "0.5 to 50"),
         (vec!["epsilon", "si", "-so"], "does not know the option"),

@@ -410,13 +410,17 @@ fn noculc(mesh: Mesh, d: [f64; 4], f: &[[f64; 4]], v: f64, density: &mut [Vec<f6
         let f1 = v / (e21 * e31 * e41);
         let j = (i1 - 1).min(no);
         iu = i0.max(iu);
+        // what does not depend on the energy, once per column: the same values as inside the loop
+        let slopes: Vec<f64> = fac
+            .iter()
+            .map(|c| (c[1] - c[0]) / e21 + (c[2] - c[0]) / e31 + (c[3] - c[0]) / e41)
+            .collect();
         for i in iu..=j {
             e += det;
             let mut dos1 = (e - e0) * (e - e0) * f1;
             let dos2 = (e - e0) * dos1;
             dos1 *= 3.0;
-            for (nf, c) in fac.iter().enumerate() {
-                let f2 = (c[1] - c[0]) / e21 + (c[2] - c[0]) / e31 + (c[3] - c[0]) / e41;
+            for (nf, (c, f2)) in fac.iter().zip(&slopes).enumerate() {
                 add(i, nf, dos1 * c[0] + dos2 * f2);
             }
         }
@@ -432,17 +436,23 @@ fn noculc(mesh: Mesh, d: [f64; 4], f: &[[f64; 4]], v: f64, density: &mut [Vec<f6
             let (f3, f4) = (b / e32, b / e41);
             let j = (i2 - 1).min(no);
             iu = i1.max(iu);
+            let factors: Vec<[f64; 4]> = fac
+                .iter()
+                .map(|c| {
+                    let fac1 = (c[2] - c[0]) / e31 + (c[3] - c[1]) / e42 + (c[2] - c[1]) / e32;
+                    let fac2 = (c[2] - c[0]) / e31 + (c[3] - c[1]) / e42 + (c[3] - c[0]) / e41;
+                    let fac3 = c[0] + 2.0 * c[1] + (c[2] - c[0]) * e21 / e31;
+                    let fac4 = 2.0 * c[0] + c[1] - (c[3] - c[1]) * e21 / e42;
+                    [fac1, fac2, fac3, fac4]
+                })
+                .collect();
             for i in iu..=j {
                 e += det;
                 let dos3 = f3 * (e2 - e) * (e - e1);
                 let dos4 = dos3 * (e - e1);
                 let dos7 = f4 * (e3 - e) * (e - e0);
                 let dos8 = dos7 * (e - e0);
-                for (nf, c) in fac.iter().enumerate() {
-                    let fac1 = (c[2] - c[0]) / e31 + (c[3] - c[1]) / e42 + (c[2] - c[1]) / e32;
-                    let fac2 = (c[2] - c[0]) / e31 + (c[3] - c[1]) / e42 + (c[3] - c[0]) / e41;
-                    let fac3 = c[0] + 2.0 * c[1] + (c[2] - c[0]) * e21 / e31;
-                    let fac4 = 2.0 * c[0] + c[1] - (c[3] - c[1]) * e21 / e42;
+                for (nf, [fac1, fac2, fac3, fac4]) in factors.iter().enumerate() {
                     add(i, nf, dos3 * fac3 + dos4 * fac1 + dos7 * fac4 + dos8 * fac2);
                 }
             }
@@ -455,13 +465,16 @@ fn noculc(mesh: Mesh, d: [f64; 4], f: &[[f64; 4]], v: f64, density: &mut [Vec<f6
     let f1 = v / (e43 * e42 * e41);
     let j = (i3 - 1).min(no);
     iu = i2.max(iu);
+    let slopes: Vec<f64> = fac
+        .iter()
+        .map(|c| (c[3] - c[0]) / e41 + (c[3] - c[1]) / e42 + (c[3] - c[2]) / e43)
+        .collect();
     for i in iu..=j {
         e += det;
         let mut dos1 = (e - e3) * (e - e3) * f1;
         let dos2 = (e - e3) * dos1;
         dos1 *= 3.0;
-        for (nf, c) in fac.iter().enumerate() {
-            let f2 = (c[3] - c[0]) / e41 + (c[3] - c[1]) / e42 + (c[3] - c[2]) / e43;
+        for (nf, (c, f2)) in fac.iter().zip(&slopes).enumerate() {
             add(i, nf, dos1 * c[3] + dos2 * f2);
         }
     }
@@ -509,7 +522,17 @@ fn section(aa: f64, a0: [f64; 3], pi0: [f64; 3], pp: f64, dom: f64, pimean: f64)
 
 /// `OPT0` (I. Mazin, 1984): one tetrahedron that the Fermi energy `eps` cuts. `e0` and `h0` are the energies of
 /// the lower and of the upper band at the corners, `p0` the matrix elements.
-fn opt0(mesh: Mesh, e0: [f64; 4], h0: [f64; 4], p0: [f64; 4], v: f64, eps: f64, y: &mut [f64]) {
+///
+/// Writes the points of the mesh that the transitions of the tetrahedron reach and returns their range.
+fn opt0(
+    mesh: Mesh,
+    e0: [f64; 4],
+    h0: [f64; 4],
+    p0: [f64; 4],
+    v: f64,
+    eps: f64,
+    y: &mut [f64],
+) -> std::ops::Range<usize> {
     let om0: [f64; 4] = std::array::from_fn(|i| h0[i] - e0[i]);
     // ordering of the transition energies: the largest first
     let mut ind = [1usize; 4];
@@ -603,6 +626,10 @@ fn opt0(mesh: Mesh, e0: [f64; 4], h0: [f64; 4], p0: [f64; 4], v: f64, eps: f64, 
         };
         y[(i - 1) as usize] = value;
     }
+    if mn > mx {
+        return 0..0;
+    }
+    (mn - 1) as usize..mx as usize
 }
 
 /// What `joint` makes: the imaginary part of the dielectric function on the energy mesh.
@@ -749,9 +776,8 @@ pub fn joint(
                     noculc(mesh, transitions, &f, v, &mut density);
                 } else {
                     for (column, values) in f.iter().enumerate() {
-                        partial.fill(0.0);
-                        opt0(mesh, d1, d, *values, v, occupation.fermi, &mut partial);
-                        for (total, part) in density[column].iter_mut().zip(&partial) {
+                        let reached = opt0(mesh, d1, d, *values, v, occupation.fermi, &mut partial);
+                        for (total, part) in density[column][reached.clone()].iter_mut().zip(&partial[reached]) {
                             *total += part;
                         }
                     }

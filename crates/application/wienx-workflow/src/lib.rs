@@ -342,16 +342,19 @@ const USAGE: &str = "usage:
                                     frequency and a damping for every column on lines 4 and 5. -as-wien2k:
                                     the absorption coefficient without the Drude term, as WIEN2k 24.1 writes
                                     it with broadening
-  wienx epsilon CASE [-k N] [-de E] [-orb]
+  wienx epsilon CASE [-k N] [-de E] [-finer M] [-orb]
                                     the dielectric tensor of the electrons at zero frequency for a converged
                                     insulator: lapw1 on N k-points of the whole zone (default 5000) with the
                                     states up to E Ry above the Fermi energy (default 4), lapw2 -fermi, the
                                     matrix elements between full and empty bands, the tetrahedron method and
                                     the Kramers-Kronig relation without broadening. Prints the tensor, writes
                                     CASE.epsilon0.json. Independent particles in the bands of the functional:
-                                    no local fields, no excitons. The files of the k-mesh of the cycle are
-                                    put back afterwards. Not for a metal, not with spin-orbit coupling
-  wienx optics CASE -numk N [-de E] [-gamma G] [-shift S] [-drude D] [-refine M] [-orb]
+                                    no local fields, no excitons. -finer M (2 to 15): the transitions are
+                                    summed on a mesh M times finer along each reciprocal vector, with the
+                                    bands and matrix elements between the N k-points from k.p (see wienx
+                                    optics). The files of the k-mesh of the cycle are put back afterwards.
+                                    Not for a metal, not with spin-orbit coupling
+  wienx optics CASE -numk N [-de E] [-gamma G] [-shift S] [-drude D] [-refine M] [-finer M] [-orb]
                                     the optical spectra of a converged calculation: as wienx epsilon on N
                                     k-points of the whole zone (nothing is assumed for N), then joint and
                                     kram with the Lorentzian broadening G in eV (default 0.1) and the shift
@@ -365,8 +368,14 @@ const USAGE: &str = "usage:
                                     vector, whose bands come from the momentum elements of the nearest of
                                     the N k-points (k.p, with what the states left out do fitted to the
                                     eigenvalues of the neighbouring k-points); without -refine as fine as
-                                    0.015 1/bohr, with -refine 1 on the N k-points themselves. The
-                                    curves hold the transitions between the bands only unless -drude D gives
+                                    0.015 1/bohr, with -refine 1 on the N k-points themselves. -finer M
+                                    (2 to 15) sums the transitions between the bands on such a mesh too, M
+                                    times finer than the N k-points: all states of a k-point, 1 Ry more
+                                    than E, make the bands and the matrix elements beside it, the Fermi
+                                    energy and the occupations are those of the finer mesh. How far the
+                                    bands of k.p miss the eigenvalues of the neighbouring k-points is
+                                    reported; beyond 7 mRy (root mean square) more k-points are asked for.
+                                    The curves hold the transitions between the bands only unless -drude D gives
                                     the damping of the Drude term in eV (0.001 to 5), which is not calculated.
                                     The files of the k-mesh of the cycle are put back afterwards. Not with
                                     spin-orbit coupling

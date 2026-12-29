@@ -1251,7 +1251,7 @@ fn dielectric_cell(
     }
     wienx_core::files::copy(format!("{case}.scf"), format!("{name}.scf"))?;
     record.add(json!({ "event": "stage", "stage": "dielectric", "displacement": number }));
-    let found = crate::optics::static_dielectric(case, asked, hubbard.is_some(), Some(&unit.vectors))
+    let found = crate::optics::static_dielectric(case, asked, None, hubbard.is_some(), Some(&unit.vectors))
         .map_err(|e| Error::Invalid(format!("the dielectric tensor of the electrons: {e}")))?;
     record.add(
         json!({ "event": "displacement", "state": "finished", "number": number, "of": number, "kind": "dielectric",

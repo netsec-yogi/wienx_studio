@@ -70,6 +70,14 @@ export function OpticsFields({ choice, onChange, touched }: Props) {
             hint="For a metal, in eV, 0.001 to 5. Empty: the plasma frequency is calculated and shown, and the spectra hold the transitions between the bands only. A number: the electrons at the Fermi energy are added as a Drude term with the calculated plasma frequency and this damping. The damping is not calculated; it stands for the scattering of the electrons (often 0.05 to 0.2 eV). Not for a crystal with a gap."
             numeric
           />
+          <TextField
+            label="Finer mesh of the transitions"
+            value={choice.finer}
+            onChange={(finer) => set({ finer })}
+            error={shown(errors.finer)}
+            hint="A whole number from 2 to 15. Empty: the transitions are summed on the k-points above. A number M: they are summed on a mesh M times finer along each reciprocal vector, whose bands and matrix elements come from those of the nearest k-point (k·p) instead of from a calculation of their own; the states then go 1 Ry higher. How well these bands meet the eigenvalues of the neighbouring k-points is shown with the spectra."
+            numeric
+          />
         </>
       )}
     </>

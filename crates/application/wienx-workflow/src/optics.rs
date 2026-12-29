@@ -27,6 +27,9 @@ use wienx_potential::System;
 
 type M3 = [[f64; 3]; 3];
 
+/// The bands at a point of a finer mesh and the rows of `case.symmat` there.
+type Beside = (Vec<f64>, Vec<Vec<f64>>);
+
 /// Step of the energy mesh of the transitions, Ry: that of the template of `case.injoint`.
 const STEP: f64 = 0.001;
 
@@ -45,9 +48,18 @@ const KP_WINDOW: f64 = 0.15;
 /// times as much. Beyond it the result says that more k-points are needed.
 const KP_GOOD: f64 = 0.002;
 
+/// The same for the finer mesh of the transitions, where all bands up to the limit asked for are compared: the
+/// default broadening of the spectra, 0.1 eV.
+const KP_GOOD_WIDE: f64 = 0.007;
+
 /// So many bands above the highest one with electrons are followed on the finer mesh: one of them may come
 /// below the Fermi energy between the points of the mesh of the transitions.
 const KP_MORE: usize = 4;
+
+/// With a finer mesh of the transitions the states of `lapw1` go this many Ry above the limit asked for: the bands
+/// of k·p within 1 Ry of the highest state miss the eigenvalues of the neighbouring k-points by tenths of a Ry,
+/// those below by a few mRy.
+const KP_MARGIN: f64 = 1.0;
 
 /// The most points that the finer mesh of the plasma frequency may have in the whole zone.
 const FINEST: usize = 2_000_000;
@@ -204,6 +216,8 @@ struct Dense {
     plasma2: Option<[f64; 3]>,
     /// For a metal: the mesh that the plasma frequency was summed on, if it is not that of the transitions.
     finer: Value,
+    /// The mesh that the transitions were summed on, if it is not that of `lapw1`.
+    wider: Value,
     br1: M3,
     /// Valence electrons of `case.in2`.
     valence: Option<f64>,
@@ -233,7 +247,7 @@ fn of_the_mesh(case: &str, spins: &[&str], in1: &str) -> Vec<String> {
 fn transitions(
     case: &str,
     asked: &Asked,
-    refine: Option<u32>,
+    (finer_transitions, refine): (Option<u32>, Option<u32>),
     orbital: bool,
     unit: Unit,
     insulator_only: bool,
@@ -262,13 +276,20 @@ fn transitions(
         )));
     }
     let in1 = if complex { "in1c" } else { "in1" };
-    let in1_text = with_limits(&read(case, in1)?, asked.above)?;
+    // for k·p the states go higher than the transitions that are wanted: the highest of them are not good beside
+    // their k-point, where the states above them are missing
+    let margin = if finer_transitions.is_some_and(|m| m > 1) {
+        KP_MARGIN
+    } else {
+        0.0
+    };
+    let in1_text = with_limits(&read(case, in1)?, asked.above + margin)?;
     let names = of_the_mesh(case, spins, in1);
     let aside = crate::bands::Aside::files(&names)?;
     let result = on_dense_mesh(
         case,
         asked,
-        refine,
+        (finer_transitions, refine),
         orbital,
         unit,
         insulator_only,
@@ -284,7 +305,7 @@ fn transitions(
 fn on_dense_mesh(
     case: &str,
     asked: &Asked,
-    refine: Option<u32>,
+    (finer_transitions, refine): (Option<u32>, Option<u32>),
     orbital: bool,
     unit: Unit,
     insulator_only: bool,
@@ -319,6 +340,7 @@ fn on_dense_mesh(
         gap: None,
         plasma2: None,
         finer: Value::Null,
+        wider: Value::Null,
         br1: geometry.br1,
         valence: None,
     };
@@ -346,11 +368,18 @@ fn on_dense_mesh(
         dense.metal |= insulating.is_none();
         occupations.push((occupation, insulating));
     }
-    let (lowest, top) = occupations
-        .iter()
-        .flat_map(|o| o.0.states.iter().flatten())
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), s| (l.min(s.0), h.max(s.0)));
-    // a metal: the plasma frequency is summed on a finer mesh, with the bands between the k-points from k·p
+    // the transitions on a finer mesh, if asked for: the bands and elements between the k-points from k·p
+    let wider = match finer_transitions {
+        Some(factor) if factor > 1 => Finer::new(
+            &structure,
+            asked.kpoints,
+            Some(factor),
+            &geometry.br1,
+            occupations[0].0.states.len(),
+        )?,
+        _ => None,
+    };
+    // a metal: the plasma frequency is summed on a finer mesh still, with the bands between the k-points from k·p
     let finer = if dense.metal && refine != Some(1) {
         Finer::new(
             &structure,
@@ -359,26 +388,22 @@ fn on_dense_mesh(
             &geometry.br1,
             occupations[0].0.states.len(),
         )?
+        .filter(|f| wider.as_ref().is_none_or(|w| f.factor > w.factor))
     } else {
         None
     };
-    let mut beside_of_spins: Vec<Vec<Option<kdotp::Beside>>> = Vec::new();
+    let heads: Vec<String> = ["x><x", "y><y", "z><z", "x><y", "x><z", "y><z"]
+        .iter()
+        .map(|pair| format!("Re <{pair}>"))
+        .collect();
+    let mut gathered = Vec::new();
     let mut lowest_weights = Vec::new();
-    let mut fits = Vec::new();
     for (spin, (occupation, insulating)) in spins.iter().zip(&occupations) {
         // the bands that hold electrons anywhere: only they are the lower one of a pair
-        let occupied = match insulating {
-            Some((full, _)) => *full,
-            None => occupation
-                .states
-                .iter()
-                .map(|states| states.iter().rposition(|s| s.1.abs() > 1.0e-12).map_or(0, |n| n + 1))
-                .max()
-                .unwrap_or(0),
-        };
+        let occupied = with_electrons(occupation, insulating);
         let points = occupation.states.len();
         let most = occupation.states.iter().map(Vec::len).max().unwrap_or(0);
-        // the states of k·p: at each k-point those up to KP_ABOVE over the Fermi energy, counted from the lowest
+        // the states of k·p for the plasma frequency: at each k-point those up to KP_ABOVE over the Fermi energy
         let near = match &finer {
             Some(_) => occupation
                 .states
@@ -389,16 +414,20 @@ fn on_dense_mesh(
                 .max(occupied),
             None => 0,
         };
-        let lower = occupied.max(near);
-        let memory = points as f64 * lower as f64 * most as f64 * 6.0 * 8.0;
+        // on the finer mesh a band above those with electrons may come below the Fermi energy
+        let lower_wide = (occupied + KP_MORE).min(most);
+        let (lower, kept, lower_kept) = match &wider {
+            Some(wider) => (most, wider.mesh.points.len(), lower_wide),
+            None => (occupied.max(near), points, occupied.max(near)),
+        };
+        let memory = kept as f64 * lower_kept as f64 * most as f64 * 6.0 * 8.0 * spins.len() as f64;
         if memory > MOST_MEMORY {
             return Err(Error::Invalid(format!(
-                "the matrix elements of {points} k-points, {lower} lower bands and {most} bands in all \
+                "the matrix elements of {kept} k-points, {lower_kept} lower bands and {most} bands in all \
                  would take {:.1} GB: take fewer k-points or a lower limit of the states",
                 memory / 1e9
             )));
         }
-        let tetrahedra = tetrahedron::read(&read(case, "kgen")?, points)?;
         let input = momentum::Input {
             points: 1_000_000_000,
             first_point: 1,
@@ -410,15 +439,25 @@ fn on_dense_mesh(
             as_optic: false,
         };
         let vector = format!("{case}.vector{spin}");
-        let mut beside: Vec<Option<kdotp::Beside>> = vec![None; finer.as_ref().map_or(0, |f| f.mesh.points.len())];
-        let mut fitted = kdotp::Fit::default();
-        let mut products = Products {
-            heads: ["x><x", "y><y", "z><z", "x><y", "x><z", "y><z"]
-                .iter()
-                .map(|pair| format!("Re <{pair}>"))
-                .collect(),
-            points: Vec::with_capacity(points),
+        let mut one = Gathered {
+            products: Products {
+                heads: heads.clone(),
+                points: Vec::with_capacity(points),
+            },
+            wide: vec![None; wider.as_ref().map_or(0, |w| w.mesh.points.len())],
+            beside: vec![None; finer.as_ref().map_or(0, |f| f.mesh.points.len())],
+            fitted: kdotp::Fit::default(),
+            fitted_wide: kdotp::Fit::default(),
         };
+        let neighbours_of = |mesh: &Finer, point: usize| -> Vec<(Vec<f64>, [f64; 3])> {
+            mesh.around
+                .get(point)
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .map(|(other, q)| (occupation.states[*other].iter().map(|s| s.0).collect(), *q))
+                .collect()
+        };
+        let threads = crate::estimate::threads();
         momentum::elements(
             &structure,
             in1_text,
@@ -427,48 +466,134 @@ fn on_dense_mesh(
             complex,
             &input,
             |found| {
-                let rows = found
-                    .p
-                    .iter()
-                    .map(|p| momentum::symmetrized(*p, &operations)[..6].to_vec())
-                    .collect();
+                let total = found.last + 1 - found.first;
+                if (finer.is_some() || wider.is_some()) && found.first != 1 {
+                    return Err(Error::Invalid(format!(
+                        "k-point {}: the bands start at number {}, k.p needs them from the lowest",
+                        found.point, found.first
+                    )));
+                }
                 if let Some(finer) = &finer {
-                    let total = found.last + 1 - found.first;
                     let size = near.min(total);
-                    if found.first != 1 || size < occupied.min(total) {
-                        return Err(Error::Invalid(format!(
-                            "k-point {}: the bands start at number {}, k.p needs them from the lowest",
-                            found.point, found.first
-                        )));
-                    }
                     let mut bands = kdotp::Bands::new(&found.energies[..size], &found.p, total)?;
-                    let energies: Vec<(Vec<f64>, [f64; 3])> = finer
-                        .around
-                        .get(found.point - 1)
-                        .map_or(&[][..], Vec::as_slice)
-                        .iter()
-                        .map(|(other, q)| (occupation.states[*other].iter().map(|s| s.0).collect(), *q))
-                        .collect();
+                    let energies = neighbours_of(finer, found.point - 1);
                     let neighbours: Vec<([f64; 3], &[f64])> =
                         energies.iter().map(|(e, q)| (*q, e.as_slice())).collect();
                     let fit = bands.fit(
                         &neighbours,
                         occupied + KP_MORE,
                         (occupation.fermi - KP_WINDOW, occupation.fermi + KP_WINDOW),
+                        threads,
                     )?;
-                    fitted.before = fitted.before.max(fit.before);
-                    fitted.after = fitted.after.max(fit.after);
-                    fitted.compared += fit.compared;
-                    fitted.squares += fit.squares;
-                    for (point, q) in finer.near.get(found.point - 1).map_or(&[][..], Vec::as_slice) {
-                        beside[*point] = Some(bands.beside(*q, occupied + KP_MORE, &operations)?);
+                    one.fitted.add(&fit);
+                    let children = finer.near.get(found.point - 1).map_or(&[][..], Vec::as_slice);
+                    let beside = kdotp::in_parallel(threads, children.len(), |i| {
+                        bands.beside(children[i].1, occupied + KP_MORE, &operations)
+                    });
+                    for ((point, _), beside) in children.iter().zip(beside) {
+                        one.beside[*point] = Some(beside?);
                     }
                 }
-                products.points.push((found.first, found.last, rows));
+                match &wider {
+                    Some(wider) => {
+                        // all states of the k-point: the transitions go up to the highest of them
+                        let mut bands = kdotp::Bands::new(&found.energies[..total], &found.p, total)?;
+                        let energies = neighbours_of(wider, found.point - 1);
+                        let neighbours: Vec<([f64; 3], &[f64])> =
+                            energies.iter().map(|(e, q)| (*q, e.as_slice())).collect();
+                        let fit = bands.fit(
+                            &neighbours,
+                            total,
+                            (f64::NEG_INFINITY, occupation.fermi + asked.above),
+                            threads,
+                        )?;
+                        one.fitted_wide.add(&fit);
+                        let children = wider.near.get(found.point - 1).map_or(&[][..], Vec::as_slice);
+                        let pairs = kdotp::in_parallel(threads, children.len(), |i| {
+                            bands.pairs(children[i].1, lower_wide, occupation.fermi + asked.above, &operations)
+                        });
+                        for ((point, _), pairs) in children.iter().zip(pairs) {
+                            one.wide[*point] = Some(pairs?);
+                        }
+                    }
+                    None => {
+                        let rows = found
+                            .p
+                            .iter()
+                            .map(|p| momentum::symmetrized(*p, &operations)[..6].to_vec())
+                            .collect();
+                        one.products.points.push((found.first, found.last, rows));
+                    }
+                }
                 Ok(())
             },
         )
         .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
+        gathered.push(one);
+        lowest_weights.push(
+            occupation
+                .states
+                .iter()
+                .filter_map(|states| states.first().map(|s| s.1))
+                .filter(|w| *w > 1.0e-15)
+                .sum::<f64>(),
+        );
+    }
+    // the mesh that the transitions are summed on: that of lapw1, or the finer one with its own occupations
+    let mut of_the_finer: Vec<(Occupation, Option<(usize, f64)>)> = Vec::new();
+    let tetrahedra = match &wider {
+        None => tetrahedron::read(&read(case, "kgen")?, occupations[0].0.states.len())?,
+        Some(wider) => {
+            let extension = if complex { "in2c" } else { "in2" };
+            let in2 = wienx_electronic_structure::valence::input::read(&read(case, extension)?, structure.sites.len())
+                .map_err(|e| Error::Invalid(format!("{case}.{extension}: {e}")))?;
+            let correction = wienx_electronic_structure::valence::fermi::Switches::new(in2.value).correction;
+            let mut energies: Vec<Vec<Vec<f64>>> = Vec::new();
+            for one in &mut gathered {
+                let mut of_spin = Vec::with_capacity(one.wide.len());
+                let mut points = Vec::with_capacity(one.wide.len());
+                for point in one.wide.drain(..) {
+                    let Some((levels, rows)) = point else {
+                        return Err(Error::Invalid(
+                            "k.p: a point of the finer mesh has no k-point to take its bands from".into(),
+                        ));
+                    };
+                    points.push((1, levels.len(), rows));
+                    of_spin.push(levels);
+                }
+                one.products.points = points;
+                energies.push(of_spin);
+            }
+            let (tetrahedra, fine) = wider.occupations(&energies, &occupations, &lowest_weights, correction)?;
+            dense.metal = false;
+            for occupation in fine {
+                let insulating = occupation.insulating();
+                if insulating.is_none() && insulator_only {
+                    return Err(Error::Invalid(format!(
+                        "the dielectric tensor of the electrons is calculated for an insulator only: on the finer                          mesh of {} k-points bands are filled in part (the bands from k.p cross the Fermi energy                          between the {} k-points of lapw1)",
+                        wider.mesh.divisions.iter().map(|n| *n as usize).product::<usize>(),
+                        asked.kpoints
+                    )));
+                }
+                dense.metal |= insulating.is_none();
+                of_the_finer.push((occupation, insulating));
+            }
+            let fits: Vec<kdotp::Fit> = gathered.iter().map(|g| g.fitted_wide).collect();
+            dense.wider = wider.told(&tetrahedra, of_the_finer[0].0.fermi, &fits, KP_GOOD_WIDE);
+            dense.wider["bands_compared_up_to_ry_above_fermi"] = json!(asked.above);
+            dense.wider["states_up_to_ry_above_fermi"] = json!(asked.above + KP_MARGIN);
+            tetrahedra
+        }
+    };
+    let used = if wider.is_some() { &of_the_finer } else { &occupations };
+    let (lowest, top) = used
+        .iter()
+        .flat_map(|o| o.0.states.iter().flatten())
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), s| (l.min(s.0), h.max(s.0)));
+    for ((spin, (occupation, insulating)), one) in spins.iter().zip(used).zip(&gathered) {
+        let occupied = with_electrons(occupation, insulating);
+        let most = occupation.states.iter().map(Vec::len).max().unwrap_or(0);
+        let products = &one.products;
         let joint_input = JointInput {
             first: 1,
             last: most,
@@ -480,7 +605,7 @@ fn on_dense_mesh(
             columns: 6,
             intraband: None,
         };
-        let joint = dielectric::joint(&joint_input, &products, occupation, &tetrahedra, geometry.volume)
+        let joint = dielectric::joint(&joint_input, products, occupation, &tetrahedra, geometry.volume)
             .map_err(|e| Error::Invalid(format!("{case}: {e}")))?;
         // a metal: the plasma frequency of this spin from every band with itself at the Fermi energy
         let (mut plasma, mut of_joint, mut at_fermi, mut averaged) = (Value::Null, Value::Null, Value::Null, 0);
@@ -537,23 +662,16 @@ fn on_dense_mesh(
             of_joint = json!(as_joint.plasma2.iter().map(|p| p * to_ev).collect::<Vec<f64>>());
             at_fermi = json!(found.bands.iter().map(|b| b.0).collect::<Vec<_>>());
         }
-        beside_of_spins.push(beside);
-        fits.push(fitted);
-        lowest_weights.push(
-            occupation
-                .states
-                .iter()
-                .filter_map(|states| states.first().map(|s| s.1))
-                .filter(|w| *w > 1.0e-15)
-                .sum::<f64>(),
-        );
-        drop(products);
         let counted: f64 = (0..3)
             .map(|c| dielectric::electrons_of_sum_rule(&joint, c))
             .sum::<f64>()
             / 3.0;
-        dense.irreducible = points;
-        dense.tetrahedra = tetrahedra.list.len();
+        // the mesh of lapw1; that of the sum, if it is a finer one, is told apart
+        dense.irreducible = occupations[0].0.states.len();
+        dense.tetrahedra = match &wider {
+            None => tetrahedra.list.len(),
+            Some(_) => tetrahedron::read(&read(case, "kgen")?, dense.irreducible)?.list.len(),
+        };
         if let Some((_, gap)) = insulating {
             dense.gap = Some(dense.gap.map_or(*gap, |g: f64| g.min(*gap)));
         }
@@ -567,12 +685,14 @@ fn on_dense_mesh(
             "degenerate_states_averaged": if insulating.is_none() { json!(averaged) } else { Value::Null } }));
         dense.joints.push(joint);
     }
-    if let Some(finer) = &finer {
-        let occupied: Vec<&(Occupation, Option<(usize, f64)>)> = occupations.iter().collect();
+    if let (Some(finer), true) = (&finer, dense.metal) {
+        let beside: Vec<Vec<Option<kdotp::Beside>>> =
+            gathered.iter_mut().map(|g| std::mem::take(&mut g.beside)).collect();
+        let fits: Vec<kdotp::Fit> = gathered.iter().map(|g| g.fitted).collect();
         finer.plasma(
             &mut dense,
-            &occupied,
-            &beside_of_spins,
+            &occupations,
+            &beside,
             (&lowest_weights, &fits),
             unit,
             geometry.volume,
@@ -625,7 +745,32 @@ fn of_each_band(rows: &[Vec<f64>], size: usize, energies: &[f64], averaged: &mut
     own
 }
 
-/// The finer mesh of the plasma frequency of a metal.
+/// The bands that hold electrons at some k-point, counted from the lowest.
+fn with_electrons(occupation: &Occupation, insulating: &Option<(usize, f64)>) -> usize {
+    match insulating {
+        Some((full, _)) => *full,
+        None => occupation
+            .states
+            .iter()
+            .map(|states| states.iter().rposition(|s| s.1.abs() > 1.0e-12).map_or(0, |n| n + 1))
+            .max()
+            .unwrap_or(0),
+    }
+}
+
+/// What the pass over the k-points of one spin leaves.
+struct Gathered {
+    /// The products of the pairs on the mesh that the transitions are summed on.
+    products: Products,
+    /// Per point of the finer mesh of the transitions: all its bands and the products of the pairs.
+    wide: Vec<Option<Beside>>,
+    /// Per point of the finer mesh of the plasma frequency: the bands around the Fermi energy.
+    beside: Vec<Option<kdotp::Beside>>,
+    fitted: kdotp::Fit,
+    fitted_wide: kdotp::Fit,
+}
+
+/// A finer mesh whose bands come from k·p: that of the plasma frequency of a metal, or that of the transitions.
 ///
 /// The Fermi surface of a metal with small gaps at the zone faces has pieces where the velocity turns within a
 /// distance in k that no mesh of `lapw1` resolves at a bearable cost; the bands there are those of two or three
@@ -768,7 +913,7 @@ impl Finer {
     fn plasma(
         &self,
         dense: &mut Dense,
-        occupations: &[&(Occupation, Option<(usize, f64)>)],
+        occupations: &[(Occupation, Option<(usize, f64)>)],
         beside: &[Vec<Option<kdotp::Beside>>],
         (lowest_weights, fits): (&[f64], &[kdotp::Fit]),
         unit: Unit,
@@ -805,15 +950,7 @@ impl Finer {
                 energies.extend_from_slice(spin[point].as_ref().map_or(&[][..], |b| &b.energies[..bands]));
             }
         }
-        let tetrahedra = tetrahedron::Tetrahedra {
-            volume: self.mesh.tetrahedron_volume(),
-            list: self
-                .mesh
-                .tetrahedra
-                .iter()
-                .map(|t| (t.multiplicity as i32, t.corners.map(|c| c as usize)))
-                .collect(),
-        };
+        let tetrahedra = self.tetrahedra();
         let fermi = tetrahedron::fermi_energy(states, row, &energies, &tetrahedra)?;
         let weights: f64 = self.mesh.points.iter().map(|p| p.weight).sum();
         let to_ev = (Unit::Ev.from_rydberg() / unit.from_rydberg()).powi(2);
@@ -867,23 +1004,100 @@ impl Finer {
             }
         }
         dense.plasma2 = Some(total);
-        let rms = (fits.iter().map(|f| f.squares).sum::<f64>()
-            / fits.iter().map(|f| f.compared).sum::<usize>().max(1) as f64)
-            .sqrt();
-        dense.finer = json!({
+        dense.finer = self.told(&tetrahedra, fermi, fits, KP_GOOD);
+        dense.finer["bands"] = json!(bands);
+        dense.finer["states_up_to_ry_above_fermi"] = json!(KP_ABOVE);
+        dense.finer["neighbours_compared_within_ry_of_fermi"] = json!(KP_WINDOW);
+        Ok(())
+    }
+
+    fn tetrahedra(&self) -> tetrahedron::Tetrahedra {
+        tetrahedron::Tetrahedra {
+            volume: self.mesh.tetrahedron_volume(),
+            list: self
+                .mesh
+                .tetrahedra
+                .iter()
+                .map(|t| (t.multiplicity as i32, t.corners.map(|c| c as usize)))
+                .collect(),
+        }
+    }
+
+    /// What is told about the mesh: `bands` for that of the plasma frequency, with the states around the Fermi
+    /// energy only; without, that of the transitions with all states.
+    fn told(&self, tetrahedra: &tetrahedron::Tetrahedra, fermi: f64, fits: &[kdotp::Fit], wanted: f64) -> Value {
+        let compared = fits.iter().map(|f| f.compared).sum::<usize>();
+        let rms = (fits.iter().map(|f| f.squares).sum::<f64>() / compared.max(1) as f64).sqrt();
+        json!({
             "refinement": self.factor, "divisions": self.mesh.divisions,
             "kpoints": self.mesh.divisions.iter().map(|n| *n as usize).product::<usize>(),
-            "irreducible_kpoints": points, "tetrahedra": tetrahedra.list.len(), "bands": bands,
-            "fermi_ry": fermi, "states_up_to_ry_above_fermi": KP_ABOVE,
-            "neighbours_compared_within_ry_of_fermi": KP_WINDOW,
-            "eigenvalues_compared": fits.iter().map(|f| f.compared).sum::<usize>(),
+            "irreducible_kpoints": self.mesh.points.len(), "tetrahedra": tetrahedra.list.len(),
+            "fermi_ry": fermi,
+            "eigenvalues_compared": compared,
             "largest_difference_at_neighbours_unfitted_ry": fits.iter().map(|f| f.before).fold(0.0, f64::max),
             "largest_difference_at_neighbours_ry": fits.iter().map(|f| f.after).fold(0.0, f64::max),
-            "rms_difference_at_neighbours_ry": rms, "rms_difference_wanted_ry": KP_GOOD,
-            "neighbours_met": rms <= KP_GOOD,
+            "rms_difference_at_neighbours_ry": rms, "rms_difference_wanted_ry": wanted,
+            "neighbours_met": rms <= wanted,
             "largest_step_from_a_kpoint_per_bohr": self.farthest,
-        });
-        Ok(())
+        })
+    }
+
+    /// The occupations of the bands of this mesh (`energies[spin][point]`, all bands of the point): the Fermi
+    /// energy for the number of states that the weights of the mesh of `lapw1` add up to, and the weights of the
+    /// tetrahedron method as `lapw2` makes them.
+    fn occupations(
+        &self,
+        energies: &[Vec<Vec<f64>>],
+        coarse: &[(Occupation, Option<(usize, f64)>)],
+        lowest_weights: &[f64],
+        correction: bool,
+    ) -> Result<(tetrahedron::Tetrahedra, Vec<Occupation>)> {
+        let points = self.mesh.points.len();
+        // k-points with fewer bands than the most get energies above all others there: empty states
+        let bands = energies.iter().flatten().map(Vec::len).max().unwrap_or(0);
+        let above = energies
+            .iter()
+            .flatten()
+            .flatten()
+            .fold(f64::NEG_INFINITY, |h, e| h.max(*e))
+            + 1.0;
+        let mut states = 0.0;
+        for ((occupation, _), lowest) in coarse.iter().zip(lowest_weights) {
+            let all: f64 = occupation.states.iter().flatten().map(|s| s.1).sum();
+            states += all / lowest;
+        }
+        let row = bands * energies.len();
+        if row as f64 <= states {
+            return Err(Error::Invalid(format!(
+                "k.p: {bands} bands on the finer mesh do not hold the {states:.3} states below the Fermi energy: a \
+                 higher limit of the states (-de)"
+            )));
+        }
+        let mut flat = Vec::with_capacity(points * row);
+        for point in 0..points {
+            for spin in energies {
+                flat.extend_from_slice(&spin[point]);
+                flat.extend(std::iter::repeat_n(above, bands - spin[point].len()));
+            }
+        }
+        let tetrahedra = self.tetrahedra();
+        let fermi = tetrahedron::fermi_energy(states, row, &flat, &tetrahedra)?;
+        let weights = tetrahedron::weights(row, &flat, fermi, correction, &tetrahedra)?;
+        let found = (0..energies.len())
+            .map(|spin| Occupation {
+                fermi,
+                states: (0..points)
+                    .map(|point| {
+                        let at = point * row + spin * bands;
+                        // in the measure of case.weight: a full band adds up to what it does there
+                        (0..energies[spin][point].len())
+                            .map(|n| (flat[at + n], weights[at + n] * lowest_weights[spin]))
+                            .collect()
+                    })
+                    .collect(),
+            })
+            .collect();
+        Ok((tetrahedra, found))
     }
 }
 
@@ -905,8 +1119,14 @@ fn summed(joints: &[dielectric::Joint]) -> dielectric::Joint {
 /// density has converged. `vectors` are the vectors of the position coordinates in the axes the tensor is
 /// wanted in (one per row, bohr); without them the axes are those of the matrix elements. `orbital`: the
 /// states are those of an orbital potential (`lapw1 -orb`).
-pub(crate) fn static_dielectric(case: &str, asked: &Asked, orbital: bool, vectors: Option<&M3>) -> Result<Value> {
-    let dense = transitions(case, asked, Some(1), orbital, Unit::Ry, true)?;
+pub(crate) fn static_dielectric(
+    case: &str,
+    asked: &Asked,
+    finer: Option<u32>,
+    orbital: bool,
+    vectors: Option<&M3>,
+) -> Result<Value> {
+    let dense = transitions(case, asked, (finer, Some(1)), orbital, Unit::Ry, true)?;
     let to_axes = match vectors {
         Some(vectors) => Some(rotation_to(vectors, &dense.br1)?),
         None => None,
@@ -949,6 +1169,7 @@ pub(crate) fn static_dielectric(case: &str, asked: &Asked, orbital: bool, vector
         "step_ry": STEP,
         "spins": dense.spins,
         "gap_ry": dense.gap,
+        "transitions_mesh": dense.wider,
         "sum_rule_electrons": electrons, "valence_electrons": dense.valence,
         "approximation": APPROXIMATION,
     }))
@@ -972,13 +1193,29 @@ struct Shown {
     /// How many times finer along each reciprocal vector the mesh of the plasma frequency is; 1 for the mesh of
     /// the transitions itself, nothing for as fine as needed.
     refine: Option<u32>,
+    /// How many times finer along each reciprocal vector the mesh of the transitions is than that of `lapw1`;
+    /// nothing or 1 for that mesh itself.
+    finer: Option<u32>,
     orbital: bool,
+}
+
+/// The factor after `-finer`.
+fn finer_of(text: Option<&&str>) -> Result<u32> {
+    text.and_then(|t| t.parse::<u32>().ok())
+        .filter(|m| (1..=MOST_REFINED).contains(m))
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "-finer needs a whole number from 1 to {MOST_REFINED}: how many times finer along each reciprocal \
+                 vector the mesh of the transitions is than the k-points of lapw1, with the bands and matrix \
+                 elements between them from k.p (1: those k-points themselves)"
+            ))
+        })
 }
 
 fn shown(options: &[&str]) -> Result<Shown> {
     let mut words = options.iter();
     let (mut kpoints, mut above, mut orbital) = (None, None, false);
-    let (mut broadening, mut shift, mut drude, mut refine) = (0.1, 0.0, None, None);
+    let (mut broadening, mut shift, mut drude, mut refine, mut finer) = (0.1, 0.0, None, None, None);
     let number = |word: &str, text: Option<&&str>, low: f64, high: f64, what: &str| -> Result<f64> {
         text.and_then(|t| t.parse::<f64>().ok())
             .filter(|v| (low..=high).contains(v))
@@ -1026,6 +1263,7 @@ fn shown(options: &[&str]) -> Result<Shown> {
                         })?,
                 )
             }
+            "-finer" => finer = Some(finer_of(words.next())?),
             "-orb" => orbital = true,
             other => return Err(Error::Invalid(format!("optics does not know the option '{other}'"))),
         }
@@ -1041,6 +1279,7 @@ fn shown(options: &[&str]) -> Result<Shown> {
         shift,
         drude,
         refine,
+        finer,
         orbital,
     })
 }
@@ -1057,7 +1296,14 @@ pub(crate) fn check(options: &[&str]) -> Result<()> {
 /// spins, `CASE.epsilon`, `.sigmak`, `.absorp`, `.eloss`, `.refraction`, `.reflectivity`, `.sumrules`).
 pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
     let asked = shown(options)?;
-    let dense = transitions(case, &asked.mesh, asked.refine, asked.orbital, Unit::Ev, false)?;
+    let dense = transitions(
+        case,
+        &asked.mesh,
+        (asked.finer, asked.refine),
+        asked.orbital,
+        Unit::Ev,
+        false,
+    )?;
     if dense.metal && asked.shift > 0.0 {
         return Err(Error::Invalid(
             "-shift moves the transitions across a gap (scissors operator): this calculation has none".into(),
@@ -1184,7 +1430,7 @@ pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
         "above_fermi_ry": asked.mesh.above, "complete_up_to_ev": complete,
         "transitions_up_to_ev": total.energies.last().copied().unwrap_or(0.0),
         "broadening_ev": spectra.broadening, "broadening_asked_ev": asked.broadening, "shift_ev": asked.shift,
-        "metal": dense.metal, "plasma_frequency_mesh": dense.finer, "intraband": with_drude, "drude_damping_ev": asked.drude,
+        "metal": dense.metal, "transitions_mesh": dense.wider, "plasma_frequency_mesh": dense.finer, "intraband": with_drude, "drude_damping_ev": asked.drude,
         "gap_ev": dense.gap.map(|g| g * ev),
         "spins": dense.spins,
         "sum_rule_electrons": electrons, "valence_electrons": dense.valence,
@@ -1196,25 +1442,17 @@ pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
         },
     });
     programs::replace(&format!("{case}.optics.json"), format!("{all}\n").as_bytes())?;
-    let finer = match (
-        dense.finer["kpoints"].as_u64(),
-        dense.finer["rms_difference_at_neighbours_ry"].as_f64(),
-    ) {
-        (Some(points), Some(rms)) => format!(
-            " (on {points} k-points with the bands between the k-points from k.p, which meet the eigenvalues of \
-             the neighbouring k-points within {:.2} mRy, root mean square{})",
-            rms * 1000.0,
-            if dense.finer["neighbours_met"] == json!(false) {
-                format!(": more than the {} mRy wanted, take more k-points", KP_GOOD * 1000.0)
-            } else {
-                String::new()
-            }
-        ),
-        _ => String::new(),
+    let finer = match on_the_finer(&dense.finer) {
+        Some(told) => format!(" ({told})"),
+        None => String::new(),
+    };
+    let wider = match on_the_finer(&dense.wider) {
+        Some(told) => format!("; the transitions summed {told}"),
+        None => String::new(),
     };
     println!(
         "optics: {case}.optics.json holds the spectra up to {complete:.2} eV ({} energies, components {}); {} k-points \
-         ({} irreducible), broadening {} eV{}; {case}.joint and the files of kram are written as well",
+         ({} irreducible){wider}, broadening {} eV{}; {case}.joint and the files of kram are written as well",
         count,
         groups
             .iter()
@@ -1241,11 +1479,32 @@ pub fn optics(case: &str, options: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
-/// `wienx epsilon CASE [-k N] [-de E] [-orb]`: the dielectric tensor of the electrons at zero frequency of a
+/// What is said of a finer mesh with the bands from k·p, if there is one.
+fn on_the_finer(mesh: &Value) -> Option<String> {
+    let (points, rms) = (
+        mesh["kpoints"].as_u64()?,
+        mesh["rms_difference_at_neighbours_ry"].as_f64()?,
+    );
+    Some(format!(
+        "on {points} k-points with the bands between the k-points from k.p, which meet the eigenvalues of the \
+         neighbouring k-points within {:.2} mRy, root mean square{}",
+        rms * 1000.0,
+        if mesh["neighbours_met"] == json!(false) {
+            format!(
+                ": more than the {} mRy wanted, take more k-points",
+                mesh["rms_difference_wanted_ry"].as_f64().unwrap_or(KP_GOOD) * 1000.0
+            )
+        } else {
+            String::new()
+        }
+    ))
+}
+
+/// `wienx epsilon CASE [-k N] [-de E] [-finer M] [-orb]`: the dielectric tensor of the electrons at zero frequency of a
 /// calculation that has converged, printed and written to `CASE.epsilon0.json`.
 pub fn epsilon(case: &str, options: &[&str]) -> Result<bool> {
     let mut words = options.iter();
-    let (mut kpoints, mut above, mut orbital) = (None, None, false);
+    let (mut kpoints, mut above, mut orbital, mut finer) = (None, None, false, None);
     while let Some(word) = words.next() {
         match *word {
             "-k" => kpoints = Some(*words.next().ok_or_else(|| Error::Invalid("-k needs a number".into()))?),
@@ -1256,12 +1515,13 @@ pub fn epsilon(case: &str, options: &[&str]) -> Result<bool> {
                         .ok_or_else(|| Error::Invalid("-de needs a number".into()))?,
                 )
             }
+            "-finer" => finer = Some(finer_of(words.next())?),
             "-orb" => orbital = true,
             other => return Err(Error::Invalid(format!("epsilon does not know the option '{other}'"))),
         }
     }
     let asked = Asked::new(kpoints, above)?;
-    let found = static_dielectric(case, &asked, orbital, None)?;
+    let found = static_dielectric(case, &asked, finer, orbital, None)?;
     let name = format!("{case}.epsilon0.json");
     programs::replace(&name, format!("{found}\n").as_bytes())?;
     let tensor: M3 = serde_json::from_value(found["tensor"].clone())
@@ -1273,6 +1533,9 @@ pub fn epsilon(case: &str, options: &[&str]) -> Result<bool> {
     );
     for row in tensor {
         println!("  {:12.6} {:12.6} {:12.6}", row[0], row[1], row[2]);
+    }
+    if let Some(told) = on_the_finer(&found["transitions_mesh"]) {
+        println!("the transitions summed {told}");
     }
     println!(
         "gap {:.5} Ry; the sum rule counts {:.3} electrons{}; independent particles, no local fields; written \

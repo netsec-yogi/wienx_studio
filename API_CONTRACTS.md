@@ -273,6 +273,10 @@ CalculationSettings   all optional; unknown entries are refused
                                    plasma frequency; without it the plasma frequency is only reported. Refused
                                    together with a shift above zero (400); for a crystal with a gap the engine
                                    refuses it
+  optics_finer: int                2 to 15; no default. The transitions are summed on a mesh this many times
+                                   finer along each reciprocal vector than optics_kpoints, with the bands and
+                                   matrix elements between the k-points from k·p (D-072); the states of lapw1
+                                   then go 1 Ry above optics_above_fermi_ry. Without it: on the k-points themselves
   band_path: string                only with band_structure: the corners of the path, "NAME x y z" separated
                                    by commas, "|" where the path jumps; coordinates as in case.klist, as
                                    fractions (1/3) or decimals. Default: the usual path of the lattice, which
@@ -592,6 +596,7 @@ PostProcessing {                   all optional, at least band_structure, densit
   optics_broadening_ev: number
   optics_shift_ev: number
   optics_drude_ev: number
+  optics_finer: int
 }                                  any other field is refused (400): nothing of the calculation itself changes
 ```
 
@@ -729,8 +734,8 @@ components: [{
 }]
 units: { energy: "eV", conductivity: "1/(Ohm cm)", absorption: "10^4/cm" }
 axes: string                       the Cartesian axes of the components
-kpoints: int                       as asked for, in the whole zone
-irreducible_kpoints, tetrahedra: int
+kpoints: int                       as asked for, in the whole zone: the k-points of lapw1
+irreducible_kpoints, tetrahedra: int       of those k-points
 above_fermi_ry: number
 complete_up_to_ev: number          above_fermi_ry in eV: up to here every transition is counted
 transitions_up_to_ev: number       the widest transition that entered the Kramers-Kronig relation and the sum rule
@@ -747,6 +752,13 @@ plasma_frequency_mesh: null | {    for a metal: the finer mesh the plasma freque
   rms_difference_wanted_ry: number, neighbours_met: bool      false: more k-points are needed, the page says so
   largest_difference_at_neighbours_ry, largest_difference_at_neighbours_unfitted_ry: number
   eigenvalues_compared: number, largest_step_from_a_kpoint_per_bohr: number
+}
+transitions_mesh: null | {         the finer mesh the transitions between the bands were summed on, if optics_finer
+                                   (-finer M) asked for one (D-072); null otherwise. The fields of
+                                   plasma_frequency_mesh without bands and neighbours_compared_within_ry_of_fermi;
+                                   states_up_to_ry_above_fermi is above_fermi_ry + 1, the bands are compared up to
+                                   bands_compared_up_to_ry_above_fermi, rms_difference_wanted_ry is 0.007; fermi_ry,
+                                   gap_ev, metal and the occupations of spins are those of this mesh
 }
 intraband: bool                    whether the Drude term of the electrons at the Fermi energy is part of the curves
 drude_damping_ev: number | null    the damping that was given for it

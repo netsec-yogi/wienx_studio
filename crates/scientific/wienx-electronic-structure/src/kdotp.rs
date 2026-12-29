@@ -30,6 +30,26 @@ pub struct Bands {
     curvature: Vec<f64>,
 }
 
+/// `f(0)`, ..., `f(n - 1)` in this order, worked out by at most `threads` threads at a time.
+pub fn in_parallel<T: Send>(threads: usize, n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let threads = threads.clamp(1, n.max(1));
+    if threads == 1 {
+        return (0..n).map(f).collect();
+    }
+    let chunk = n.div_ceil(threads);
+    let f = &f;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..n)
+            .step_by(chunk)
+            .map(|start| scope.spawn(move || (start..(start + chunk).min(n)).map(f).collect::<Vec<T>>()))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            .collect()
+    })
+}
+
 /// How well the bands beside a k-point meet the eigenvalues of its neighbours.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Fit {
@@ -51,6 +71,16 @@ pub struct Beside {
     /// For each of them the products of its own momentum, averaged over the operations: Re xx, yy, zz, xy, xz,
     /// yz. Degenerate states share the trace over their set.
     pub own: Vec<[f64; 6]>,
+}
+
+impl Fit {
+    /// Takes the comparison of another k-point in.
+    pub fn add(&mut self, other: &Fit) {
+        self.before = self.before.max(other.before);
+        self.after = self.after.max(other.after);
+        self.squares += other.squares;
+        self.compared += other.compared;
+    }
 }
 
 impl Bands {
@@ -116,7 +146,13 @@ impl Bands {
     ///
     /// # Errors
     /// If a diagonalisation fails.
-    pub fn fit(&mut self, neighbours: &[([f64; 3], &[f64])], bands: usize, window: (f64, f64)) -> Result<Fit> {
+    pub fn fit(
+        &mut self,
+        neighbours: &[([f64; 3], &[f64])],
+        bands: usize,
+        window: (f64, f64),
+        threads: usize,
+    ) -> Result<Fit> {
         let n = self.size;
         let mut fit = Fit::default();
         const ROUNDS: usize = 4;
@@ -124,14 +160,18 @@ impl Bands {
             let mut sums = vec![(0.0, 0.0); n];
             let (mut worst, mut squares) = (0.0_f64, 0.0);
             let mut compared = 0;
-            for (q, actual) in neighbours {
+            let beside: Vec<&([f64; 3], &[f64])> = neighbours
+                .iter()
+                .filter(|(q, _)| q[0] * q[0] + q[1] * q[1] + q[2] * q[2] >= 1.0e-12)
+                .collect();
+            let solved = in_parallel(threads, beside.len(), |i| {
+                wienx_faer::Faer
+                    .hermitian_eigen(&self.hamiltonian(beside[i].0))
+                    .map_err(|e| Error::Invalid(format!("k.p: {e}")))
+            });
+            for ((q, actual), eigen) in beside.into_iter().zip(solved) {
+                let eigen = eigen?;
                 let q2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
-                if q2 < 1.0e-12 {
-                    continue;
-                }
-                let eigen = wienx_faer::Faer
-                    .hermitian_eigen(&self.hamiltonian(*q))
-                    .map_err(|e| Error::Invalid(format!("k.p: {e}")))?;
                 let c = eigen.vectors.as_slice();
                 for band in 0..bands.min(n).min(actual.len()) {
                     let difference = eigen.values[band] - actual[band];
@@ -169,6 +209,52 @@ impl Bands {
     /// Number of states.
     pub fn size(&self) -> usize {
         self.size
+    }
+
+    /// The bands at `k + q` up to the energy `limit` (at least the lowest `lower`) with the products of the
+    /// momentum elements between them, averaged over the operations (Re xx, yy, zz, xy, xz, yz), for the pairs
+    /// `n1 <= n2` with `n1` among the lowest `lower` bands: in the order `n1` ascending, then `n2`, as
+    /// `case.symmat` has them.
+    ///
+    /// # Errors
+    /// If the diagonalisation fails.
+    pub fn pairs(&self, q: [f64; 3], lower: usize, limit: f64, operations: &[M3]) -> Result<(Vec<f64>, Vec<Vec<f64>>)> {
+        let n = self.size;
+        let lower = lower.min(n);
+        let eigen = wienx_faer::Faer
+            .hermitian_eigen(&self.hamiltonian(q))
+            .map_err(|e| Error::Invalid(format!("k.p: {e}")))?;
+        let keep = eigen.values.iter().filter(|e| **e <= limit).count().max(lower);
+        let c = eigen.vectors.as_slice();
+        // pc[a][i * keep + m] = Σ_j p_a(i, j) c(j, m)
+        let pc: [Vec<Complex64>; 3] = std::array::from_fn(|a| {
+            let mut out = vec![Complex64::default(); n * keep];
+            for i in 0..n {
+                let row = &self.p[a][i * n..(i + 1) * n];
+                for m in 0..keep {
+                    let column = &c[m * n..(m + 1) * n];
+                    out[i * keep + m] = row.iter().zip(column).map(|(p, c)| p * c).sum();
+                }
+            }
+            out
+        });
+        let mut rows = Vec::with_capacity(lower * keep);
+        for left in 0..lower {
+            for right in left..keep {
+                let element: [Complex64; 3] = std::array::from_fn(|a| {
+                    let mut sum: Complex64 = (0..n).map(|i| c[left * n + i].conj() * pc[a][i * keep + right]).sum();
+                    let left_out: Complex64 = (0..n)
+                        .map(|i| c[left * n + i].conj() * c[right * n + i] * self.curvature[i])
+                        .sum();
+                    if left == right {
+                        sum += q[a];
+                    }
+                    sum - left_out * q[a]
+                });
+                rows.push(symmetrized(element, operations)[..6].to_vec());
+            }
+        }
+        Ok((eigen.values[..keep].to_vec(), rows))
     }
 
     /// The lowest `keep` bands at `k + q` (`q` Cartesian in the axes of the elements, bohr⁻¹).
@@ -321,7 +407,7 @@ mod tests {
         let neighbours: Vec<([f64; 3], &[f64])> =
             steps.iter().copied().zip(energies.iter().map(Vec::as_slice)).collect();
         let mut bands = model();
-        let fit = bands.fit(&neighbours, 5, (-1.0, 2.0)).unwrap();
+        let fit = bands.fit(&neighbours, 5, (-1.0, 2.0), 3).unwrap();
         assert!(fit.before > 1.0e-4 && fit.after < 0.05 * fit.before, "{fit:?}");
         assert_eq!(fit.compared, 30);
         // with the fit the momentum is still half the slope of the band
@@ -335,6 +421,49 @@ mod tests {
         for n in 0..4 {
             let slope = (up.energies[n] - down.energies[n]) / (2.0 * step) / 2.0;
             assert!((found.own[n][2] - slope * slope).abs() < 1e-8);
+        }
+    }
+
+    #[test]
+    fn the_pairs_beside_the_point_keep_the_sum_over_the_states() {
+        // the trace of p² over all states does not depend on the states it is taken in; q adds 2 q·tr(p) + n q²
+        let bands = model();
+        let q = [0.02, 0.01, -0.03];
+        let (energies, rows) = bands.pairs(q, 5, f64::INFINITY, &ONE).unwrap();
+        // up to an energy: fewer bands, the same pairs among them
+        let (some, fewer) = bands.pairs(q, 2, energies[2] + 1e-9, &ONE).unwrap();
+        assert_eq!((some.len(), fewer.len()), (3, 5));
+        assert!((fewer[4][0] - rows[6][0]).abs() < 1e-13 && (fewer[0][1] - rows[0][1]).abs() < 1e-13);
+        assert_eq!((energies.len(), rows.len()), (5, 15));
+        let found = bands.beside(q, 5, &ONE).unwrap();
+        let mut at = 0;
+        for left in 0..5 {
+            assert!((energies[left] - found.energies[left]).abs() < 1e-13);
+            for a in 0..3 {
+                assert!((rows[at][a] - found.own[left][a]).abs() < 1e-12);
+            }
+            at += 5 - left;
+        }
+        for a in 0..3 {
+            let mut here = 0.0;
+            let mut at = 0;
+            for left in 0..5 {
+                for right in left..5 {
+                    here += if left == right { 1.0 } else { 2.0 } * rows[at][a];
+                    at += 1;
+                }
+            }
+            let mut there = 0.0;
+            for i in 0..5 {
+                for j in 0..5 {
+                    let mut p = bands.p[a][i * 5 + j];
+                    if i == j {
+                        p += q[a];
+                    }
+                    there += p.norm_sqr();
+                }
+            }
+            assert!((here - there).abs() < 1e-11, "{here} {there}");
         }
     }
 

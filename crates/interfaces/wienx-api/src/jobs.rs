@@ -138,6 +138,11 @@ pub struct CalculationSettings {
     /// between the bands only. Not calculated: a number of the user. For an insulator the engine refuses it.
     #[serde(default)]
     pub optics_drude_ev: Option<f64>,
+    /// The transitions are summed on a mesh this many times finer along each reciprocal vector than the
+    /// k-points of the spectra, 2 to 15, with the bands and matrix elements between them from k·p
+    /// (`wienx optics -finer`). Without it they are summed on those k-points themselves.
+    #[serde(default)]
+    pub optics_finer: Option<u32>,
     /// Sphere radii from `setrmt` reduced by this many per cent below touching spheres, a decimal number from
     /// 0 to 50 (`init_lapw -red`). A series of volumes needs spheres that do not overlap at its smallest
     /// volume.
@@ -692,6 +697,11 @@ pub struct PostProcessing {
     /// between the bands only. Not calculated: a number of the user. For an insulator the engine refuses it.
     #[serde(default)]
     pub optics_drude_ev: Option<f64>,
+    /// The transitions are summed on a mesh this many times finer along each reciprocal vector than the
+    /// k-points of the spectra, 2 to 15, with the bands and matrix elements between them from k·p
+    /// (`wienx optics -finer`). Without it they are summed on those k-points themselves.
+    #[serde(default)]
+    pub optics_finer: Option<u32>,
 }
 
 /// What the job manager is asked for: the options of `wienx bands` and of `wienx dos`.
@@ -713,6 +723,7 @@ pub fn post(asked: PostProcessing) -> Result<Post, String> {
         optics_broadening_ev: asked.optics_broadening_ev,
         optics_shift_ev: asked.optics_shift_ev,
         optics_drude_ev: asked.optics_drude_ev,
+        optics_finer: asked.optics_finer,
         ..CalculationSettings::default()
     };
     let post = Post {
@@ -1028,7 +1039,8 @@ pub fn optics_options(settings: Option<&CalculationSettings>) -> Result<Option<V
         || s.optics_above_fermi_ry.is_some()
         || s.optics_broadening_ev.is_some()
         || s.optics_shift_ev.is_some()
-        || s.optics_drude_ev.is_some();
+        || s.optics_drude_ev.is_some()
+        || s.optics_finer.is_some();
     if !s.optical_spectra {
         return if given {
             Err("settings of the optical spectra were given, but no optical spectra are asked for".into())
@@ -1087,6 +1099,15 @@ pub fn optics_options(settings: Option<&CalculationSettings>) -> Result<Option<V
                 return Err(format!("{what}, must be between {low} and {high}, got {v}"));
             }
             options.extend([option.to_string(), v.to_string()]);
+        }
+    }
+    match s.optics_finer {
+        None => {}
+        Some(m @ 2..=15) => options.extend(["-finer".to_string(), m.to_string()]),
+        Some(m) => {
+            return Err(format!(
+                "the finer mesh of the transitions is 2 to 15 times finer than the k-points, got {m}"
+            ))
         }
     }
     Ok(Some(options))
@@ -1713,6 +1734,19 @@ mod tests {
                 .unwrap(),
             ["-numk", "3000", "-drude", "0.1"]
         );
+        assert_eq!(
+            of(json!({ "optical_spectra": true, "optics_kpoints": 500, "optics_finer": 3 }))
+                .unwrap()
+                .unwrap(),
+            ["-numk", "500", "-finer", "3"]
+        );
+        for wrong in [1, 16] {
+            let refused = of(json!({ "optical_spectra": true, "optics_kpoints": 500, "optics_finer": wrong }));
+            assert!(refused.unwrap_err().contains("2 to 15 times finer"), "{wrong}");
+        }
+        assert!(of(json!({ "optics_finer": 3 }))
+            .unwrap_err()
+            .contains("no optical spectra"));
         for (more, word) in [
             (json!({ "optics_drude_ev": 0.0 }), "between 0.001 and 5"),
             (

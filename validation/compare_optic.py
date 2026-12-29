@@ -34,6 +34,11 @@ lapw2 -fermi, optic, joint, kram of the original with the templates (two columns
       the switch WienX has it there too, and only that file differs.
   (j) metals, `wienx optics -drude`: the plasma frequency against `wienx joint` with switch 6 on the same mesh,
       spin by spin, the squares added; the dielectric function against `wienx kram` with that Drude term.
+  (k) metals, `wienx optics -refine 3`: the plasma frequency and the Fermi energy on the finer mesh of k.p against
+      kgen, lapw1, lapw2 -fermi, optic and joint with switch 6 on that mesh.
+  (l) every case, `wienx optics -finer 3`: the dielectric function (and the static constant of an insulator) from
+      the transitions on the finer mesh of k.p against kgen, lapw1, lapw2 -fermi, optic, joint and kram on that
+      mesh, and against the sum on the k-points themselves, which it has to beat by a factor of two at least.
 """
 import json
 import os
@@ -402,6 +407,85 @@ def finer(name, o, c, sp, points, above):
            f"{mesh['largest_difference_at_neighbours_unfitted_ry'] * 1000:.2f} before the fit of the states left out)")
 
 
+# (l): largest difference allowed of the dielectric function (of the largest value of its curve) and of the static
+# constant. k.p between the k-points is an approximation, and these are its measured sizes: nickel's d bands are
+# the hardest (their bands miss the neighbouring k-points by some 18 mRy, which the result says); zinc oxide starts
+# from 300 k-points only (8 x 8 x 4), magnesium has many crossings of bands near the Fermi energy.
+WIDER = {"ni": (0.1, 0.0), "mg": (0.02, 0.0), "zno": (0.02, 5e-3)}
+
+
+def wider(name, o, c, sp, points, above):
+    """(l): the transitions on the finer mesh of k.p against lapw1, lapw2, optic, joint and kram on that mesh."""
+    extensions = ["struct", "in1", "in1c", "in2", "in2c", "vsp", "vspup", "vspdn", "vns", "vnsup", "vnsdn", "clmsum", "clmup", "clmdn", "klist", "kgen"]
+    h = work / name / "wider" / name
+    linked(h, o, name, extensions)
+    out = run(h, "optics", name, "-numk", str(points), "-de", str(above), "-refine", "1", "-finer", "3", may_fail=True)
+    if out.returncode != 0:
+        report(False, f"(l) {name}: wienx optics -finer 3 failed: {(out.stdout + out.stderr)[-400:]}"); return
+    found = json.loads((h / f"{name}.optics.json").read_text())
+    mesh = found["transitions_mesh"]
+    kept = all((h / f"{name}.{x}").read_bytes() == (o / f"{name}.{x}").read_bytes() for x in ["klist", "kgen", "in1c" if c else "in1"])
+    coarse = json.loads((work / name / "spectra" / name / f"{name}.optics.json").read_text())
+    g = work / name / "wider_direct" / name
+    linked(g, o, name, extensions)
+    in1 = g / f"{name}.in1{'c' if c else ''}"
+    lines = [f"K-VECTORS FROM UNIT:4   -9.0{above:10.1f} 99999   emin / de (emax=Ef+de) / nband" if line.startswith("K-VECTORS") else line for line in in1.read_text().splitlines()]
+    in1.write_text("\n".join(lines) + "\n")
+    (g / f"{name}.inop").write_text("99999 1\n-1000.0 1000.0 9999\n6\n1\n2\n3\n4\n5\n6\nOFF\n")
+    rydberg = 13.605697631835938
+    step = (found["energies_ev"][1] - found["energies_ev"][0]) / 2 / rydberg
+    (g / f"{name}.injoint").write_text(f"    1  9999 9999\n   0.0000    {step:.8f}   {found['transitions_up_to_ev'] / rydberg + 0.4 * step:.8f}\neV\n     4\n     6\n")
+    (g / f"{name}.inkram").write_text(f"  {found['broadening_ev']}\n  0.0\n  0\n")
+    spins = ["up", "dn"] if sp else [""]
+    flags = lambda s: [f"-{s}"] if s else []
+    run(g, "kgen", name, "-div", *(str(x) for x in mesh["divisions"]))
+    for s in spins: run(g, "lapw1", name, *c, *flags(s))
+    fermi = None
+    for s in spins:
+        said = run(g, "lapw2", name, *c, "-fermi", *flags(s)).stdout
+        fermi = float(re.search(r"Fermi energy\s+(-?[0-9.]+)", said).group(1))
+    for s in spins:
+        run(g, "optic", name, *c, *flags(s)); run(g, "joint", name, *flags(s))
+    if sp:
+        up, dn = ((g / f"{name}.joint{s}").read_text().splitlines() for s in spins)
+        if len(up) != len(dn):
+            report(False, f"(l) {name}: the joint files of the two spins have {len(up)} and {len(dn)} lines"); return
+        rows = up[:3]
+        for a, b in zip(up[3:], dn[3:]):
+            rows.append(a[:13] + "".join(f" {float(a[13 + 19 * i:32 + 19 * i]) + float(b[13 + 19 * i:32 + 19 * i]):18.8E}" for i in range(6)))
+        (g / f"{name}.joint").write_text("\n".join(rows) + "\n")
+    run(g, "kram", name)
+    table = columns(g / f"{name}.epsilon")
+    energies = found["energies_ev"]
+    if len(table) < len(energies) or max(abs(table[i][0] - e) for i, e in enumerate(energies)) > 2e-5 or coarse["energies_ev"][:10] != energies[:10]:
+        report(False, f"(l) {name}: the energies of case.optics.json are not those of the chain"); return
+    # a metal without its Drude term: below the first transitions the curves are set by a few k-points at the Fermi energy
+    first = next(i for i, e in enumerate(energies) if e >= (0.5 if found["metal"] else 0.0))
+    order = ["xx", "yy", "zz", "xy", "xz", "yz"]
+    worst, unrefined, statics = 0.0, 0.0, []
+    for component, before in zip(found["components"], coarse["components"]):
+        if not component["diagonal"]: continue
+        m = order.index(component["members"][0])
+        for key, column in (("epsilon_re", 1 + 2 * m), ("epsilon_im", 2 + 2 * m)):
+            n = min(len(energies), len(before[key]))
+            largest = max(abs(row[column]) for row in table[first:len(energies)]) or 1.0
+            worst = max(worst, max(abs(table[i][column] - component[key][i]) for i in range(first, len(energies))) / largest)
+            unrefined = max(unrefined, max(abs(table[i][column] - before[key][i]) for i in range(first, n)) / largest)
+        if not found["metal"]:
+            statics.append((component["label"], component["static"], before["static"], table[0][1 + 2 * m]))
+    energy = abs(mesh["fermi_ry"] - fermi)
+    allowed, allowed_static = WIDER.get(name, (0.01, 2e-3))
+    static = max((abs(x[1] - x[3]) / x[3] for x in statics), default=0.0)
+    report(worst <= allowed and worst < 0.5 * unrefined and static <= allowed_static and (energy <= 1e-3 or not found["metal"]) and mesh["refinement"] == 3 and kept,
+           f"(l) {name}: wienx optics -finer 3, {points} k-points and {mesh['kpoints']} of k.p ({mesh['irreducible_kpoints']} irreducible, divisions "
+           f"{' '.join(str(x) for x in mesh['divisions'])}) against lapw1, lapw2 -fermi, optic, joint and kram on that mesh: the dielectric function (xx, yy, zz"
+           f"{', from 0.5 eV' if found['metal'] else ''}) differs by {worst:.1e} of the largest value of its curve; summed on the {points} k-points themselves by {unrefined:.1e}"
+           + "".join(f"; static constant {label}: {ours:.4f}, on that mesh {direct:.4f}, on the {points} k-points {before:.4f}" for label, ours, before, direct in statics)
+           + (f"; Fermi energy {mesh['fermi_ry']:.5f} against {fermi:.5f} Ry" if found["metal"] else "")
+           + f". The bands of k.p meet the eigenvalues of the neighbouring k-points within {mesh['rms_difference_at_neighbours_ry'] * 1000:.2f} mRy (root mean square over all bands "
+           f"up to {above} Ry above the Fermi energy; {mesh['largest_difference_at_neighbours_ry'] * 1000:.1f} at most){'' if mesh['neighbours_met'] else ', which the result marks as too much'}")
+
+
 def spectra(name, o, c, sp, points, above):
     """(g): what `wienx optics` writes for the plot against the chain of the separate programs."""
     extensions = ["struct", "in1", "in1c", "in2", "in2c", "vsp", "vspup", "vspdn", "vns", "vnsup", "vnsdn", "clmsum", "clmup", "clmdn", "klist", "kgen"]
@@ -471,6 +555,7 @@ def spectra(name, o, c, sp, points, above):
     if name in METALS:
         with_drude(name, g, c, sp, points, above)
         finer(name, o, c, sp, points, above)
+    wider(name, o, c, sp, points, above)
 
 
 def one(name):

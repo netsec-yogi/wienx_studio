@@ -1178,12 +1178,38 @@ without symmetry, 7 in which the original fails.
     Fermi energy within 2e-6 Ry; Al 12.486 against 12.494, 2e-5 Ry; Ni 6.971 against 6.894 (1.1 per cent),
     2e-4 Ry. Four unit tests of the k·p routine, a golden test on aluminium, the end-to-end step on iron.
     Gates (2026-12-29): 498 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed.
+  - *Finer mesh of the transitions* (2026-12-29; D-072). The transitions between the bands can be summed on a
+    finer mesh too: `wienx optics -finer M`, `wienx epsilon -finer M`, the field "Finer mesh of the transitions"
+    of both dialogs (setting `optics_finer`, 2 to 15; nothing is refined unless asked). All states of a k-point,
+    1 Ry more than asked for, give the bands and the matrix elements at the points of the finer mesh around it
+    (k·p, with the fit of D-071 to all bands at the neighbouring k-points); the Fermi energy and the occupations
+    are those of the finer mesh. The page names the mesh, shows how far the bands of k·p miss the eigenvalues of
+    the neighbouring k-points and warns above 7 mRy (root mean square). Results: silicon, static constant, 1000
+    k-points 12.49; with `-finer 3` 13.325 in 6 s against 13.331 from 27000 k-points in 21 s; with `-finer 5`
+    13.458 in 11 s against 13.465 from 125000 in 86 s. Magnesium, spectra: 35 s against 55 s on 23328 k-points.
+    Evidence: check (l) of `compare_optic.py`, k·p three times finer against `kgen -div`, `lapw1`, `lapw2 -fermi`,
+    `optic`, `joint` and `kram` on that mesh; largest difference of the dielectric function, of the largest value
+    of its curve (in brackets: summed on the k-points themselves): Si 1.6e-3 (0.29), GaAs 1.2e-3 (0.24), ZnO from
+    300 k-points 1.3e-2 (0.19), Al 8.1e-3 (0.57), Mg 1.4e-2 (0.63), Ni from 500 k-points 6.8e-2 (0.57; flagged:
+    18 mRy); static constants Si 13.325 / 13.322, GaAs 13.765 / 13.745, ZnO 4.874, 4.917 / 4.893, 4.933; Fermi
+    energies of the metals within 3e-5 Ry. A unit test of the sum over the states, a golden test on silicon
+    (`epsilon -finer 3` from 200 k-points: 12.878 against 12.889 on 15 × 15 × 15), tests of the setting and the
+    page, an end-to-end step on silicon. `joint` itself became faster with identical files (D-072, item 7).
+    Gates (2026-12-29): 499 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed; 85 of 85 checks of
+    `compare_optic.py` agree.
+  - *Limits of the finer mesh of the transitions.* An approximation whose size depends on the crystal: parts in a
+    thousand for silicon and GaAs, one per cent for ZnO, aluminium and magnesium, several per cent for nickel
+    (d bands; the result says so). Coarse starting meshes are the weak point (five k-points along a reciprocal
+    vector for silicon: 9 mRy, flagged). The fit is one number per state, the same in every direction. No factor
+    is chosen automatically and the application does not test the convergence. Memory: the products of all pairs
+    of bands at every irreducible point of the finer mesh (refused beyond 2 GB). Not timed on a large cell, where
+    `lapw1` costs most and k·p should gain most. Not with spin-orbit coupling. Not for the Born charges or the
+    dielectric tensor of a phonon calculation (they use the k-points themselves).
   - *Limits of the plasma frequency.* The finer mesh is as good as k·p is: within a few parts in a thousand
     for the sp metals, about one per cent for nickel, whose d bands the basis of one k-point holds least well
     (each spin of nickel alone is off by 2 to 4 per cent, the two in opposite directions: 24.1 and 23.9 eV²
     against 24.6 and 23.0). The fit of the states left out is one number per state, the same in every direction.
-    Only the plasma frequency is summed on the finer mesh: the transitions between the bands stay on the k-points
-    asked for. At most 2 million points; every point costs a diagonalisation among the states up to 1 Ry above
+    Without `-finer` only the plasma frequency is summed on the finer mesh. At most 2 million points; every point costs a diagonalisation among the states up to 1 Ry above
     the Fermi energy, which is seconds for these metals and has not been timed for a large cell. No published
     value for magnesium was found to compare with. The application does not test this. The damping is the user's number; a single Drude term
     per axis, the same damping for all axes and both spins in the application (per column on the command line).

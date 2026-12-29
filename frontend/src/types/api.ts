@@ -794,6 +794,8 @@ export interface CalculationSettings {
   optics_shift_ev?: number;
   /** Damping of the Drude term of a metal in eV, 0.001 to 5; without it no Drude term is added. Not for an insulator. */
   optics_drude_ev?: number;
+  /** The transitions summed on a mesh this many times finer along each reciprocal vector, 2 to 15, with the bands between the k-points from k·p. */
+  optics_finer?: number;
 }
 
 /** Body of POST /jobs/{id}/postprocess: what a calculation that has converged is asked to do afterwards. */
@@ -812,6 +814,7 @@ export type PostProcessing = Pick<
   | "optics_broadening_ev"
   | "optics_shift_ev"
   | "optics_drude_ev"
+  | "optics_finer"
 >;
 
 /** One component of the dielectric tensor with its spectra, on the energies of the file. */
@@ -837,9 +840,9 @@ export interface OpticalComponent {
 }
 
 /** The optical spectra of a calculation, as the engine wrote them (case.optics.json). */
-/** The finer mesh of the plasma frequency of a metal (`plasma_frequency_mesh` of `CASE.optics.json`). */
+/** A finer mesh with the bands between the k-points from k·p (`plasma_frequency_mesh` and `transitions_mesh` of `CASE.optics.json`). */
 export interface PlasmaFrequencyMesh {
-  /** How many times finer along each reciprocal vector than the mesh of the transitions. */
+  /** How many times finer along each reciprocal vector than the k-points of the spectra. */
   refinement: number;
   divisions: [number, number, number];
   /** Points in the whole zone. */
@@ -876,6 +879,11 @@ export interface OpticalSpectra {
    * k·p. Null if it was summed on the k-points themselves; absent in files of older versions.
    */
   plasma_frequency_mesh?: PlasmaFrequencyMesh | null;
+  /**
+   * The finer mesh that the transitions between the bands were summed on, if one was asked for, with the bands and
+   * matrix elements between the k-points from k·p. Null or absent: they were summed on the k-points themselves.
+   */
+  transitions_mesh?: PlasmaFrequencyMesh | null;
   /** Whether the Drude term of the electrons at the Fermi energy is part of the curves. */
   intraband: boolean;
   /** The damping of the Drude term that was given, eV; null or absent without one. */

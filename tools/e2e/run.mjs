@@ -793,6 +793,22 @@ try {
     assert.match(kept.job.message, /the optical spectra were not made: the optical spectra: -drude adds the term of the electrons at the Fermi energy/);
     assert.deepEqual((await api("GET", `/jobs/${silicon.job.id}/optics`)).body, optics);
     assert.equal((await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_drude_ev: 0.1, optics_shift_ev: 1 })).status, 400);
+    // the transitions on a mesh twice as fine, with the bands and matrix elements between the k-points from k.p
+    const twice = await api("POST", `/jobs/${silicon.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_above_fermi_ry: 2, optics_finer: 2 });
+    assert.equal(twice.status, 200, JSON.stringify(twice.body));
+    assert.equal((await finished(silicon.job.id, (silicon.job.post_runs ?? 0) + 3)).job.message, "");
+    const refined = (await api("GET", `/jobs/${silicon.job.id}/optics`)).body;
+    const wider = refined.transitions_mesh;
+    assert.ok(wider && wider.refinement === 2 && wider.kpoints > 8 * 200 && wider.rms_difference_at_neighbours_ry > 0, JSON.stringify(wider));
+    assert.deepEqual([refined.kpoints, refined.metal, refined.irreducible_kpoints], [300, false, optics.irreducible_kpoints]);
+    // the same crystal on more points: the static constant moves, and stays that of silicon
+    assert.ok(refined.components[0].static > 10 && refined.components[0].static < 20 && refined.components[0].static !== only.static, `static dielectric constant ${refined.components[0].static}`);
+    await page.goto(`${base}/#/jobs/${silicon.job.id}`);
+    await page.reload();
+    await page.getByRole("tab", { name: "Optical spectra" }).click();
+    await page.getByText("Mesh of the transitions").waitFor();
+    await page.getByText(new RegExp(`${wider.kpoints} k-points \\(${wider.divisions.join(" × ")}\\), bands and matrix elements between the 300 k-points from k·p`)).waitFor();
+    assert.equal((await api("POST", `/jobs/${silicon.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_finer: 1 })).status, 400);
     // settings out of range do not reach the engine
     assert.equal((await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true })).status, 400);
     assert.equal((await api("POST", `/jobs/${iron.job.id}/postprocess`, { optical_spectra: true, optics_kpoints: 300, optics_broadening_ev: 9 })).status, 400);

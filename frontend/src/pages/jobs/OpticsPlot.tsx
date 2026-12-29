@@ -67,6 +67,7 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
   const energyAxis = energyTicks(low, high);
   const statics = spectra.components.filter((component) => component.diagonal && component.static !== null);
   const mesh = spectra.plasma_frequency_mesh ?? null;
+  const wider = spectra.transitions_mesh ?? null;
   const plasma = spectra.components.filter((component) => component.diagonal && (component.plasma_frequency_ev ?? null) !== null);
   return (
     <div className="stack">
@@ -123,7 +124,8 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
         <figcaption className="chart__caption">
           <span className="muted">
             {quantity.label}, {unitOf(curve, spectra)}, against the photon energy in eV. Transitions between the bands on {spectra.kpoints} k-points in the whole Brillouin zone (
-            {spectra.irreducible_kpoints} inequivalent, tetrahedron method), states up to {spectra.above_fermi_ry} Ry above the Fermi energy: the spectra are complete up to{" "}
+            {spectra.irreducible_kpoints} inequivalent, tetrahedron method)
+            {wider ? `, summed on a mesh of ${wider.kpoints} k-points with the bands between them from k·p` : ""}, states up to {spectra.above_fermi_ry} Ry above the Fermi energy: the spectra are complete up to{" "}
             {spectra.complete_up_to_ev.toFixed(1)} eV. Lorentzian broadening {spectra.broadening_ev} eV
             {spectra.shift_ev > 0 ? `; transitions shifted up by ${spectra.shift_ev} eV` : ""}
             {spectra.intraband ? `; Drude term with the calculated plasma frequency and the damping ${spectra.drude_damping_ev ?? "?"} eV that was given` : ""}. Axes: {spectra.axes}. Approximation: {spectra.approximation}.
@@ -183,6 +185,20 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
             <dd className="num">{(mesh.rms_difference_at_neighbours_ry * 1000).toFixed(2)} mRy (root mean square)</dd>
           </div>
         )}
+        {wider && (
+          <div>
+            <dt>Mesh of the transitions</dt>
+            <dd className="num">
+              {wider.kpoints} k-points ({wider.divisions.join(" × ")}), bands and matrix elements between the {spectra.kpoints} k-points from k·p
+            </dd>
+          </div>
+        )}
+        {wider && (
+          <div>
+            <dt>Bands of k·p of the transitions against the eigenvalues of the neighbouring k-points</dt>
+            <dd className="num">{(wider.rms_difference_at_neighbours_ry * 1000).toFixed(2)} mRy (root mean square)</dd>
+          </div>
+        )}
         {statics.map((component) => (
           <div key={component.label}>
             <dt>Static dielectric constant of the electrons, {component.label}</dt>
@@ -200,6 +216,12 @@ function Plot({ spectra }: { spectra: OpticalSpectra }) {
         <p className="notice notice--warning" role="alert">
           The bands between the k-points miss the eigenvalues of the neighbouring k-points by more than the {(mesh.rms_difference_wanted_ry * 1000).toFixed(0)} mRy wanted: the plasma
           frequency is less sure than it could be. Ask for the spectra again with more k-points.
+        </p>
+      )}
+      {wider && !wider.neighbours_met && (
+        <p className="notice notice--warning" role="alert">
+          On the finer mesh of the transitions the bands between the k-points miss the eigenvalues of the neighbouring k-points by more than the{" "}
+          {(wider.rms_difference_wanted_ry * 1000).toFixed(0)} mRy wanted: the spectra are less sure than they could be. Ask for them again with more k-points.
         </p>
       )}
       <p className="muted">

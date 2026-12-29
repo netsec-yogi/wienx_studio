@@ -498,6 +498,21 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   the mesh of the transitions add up to) and `ω_p²` as above with the tetrahedra of the finer mesh. Default `M`:
   the smallest odd number with the widest step of the mesh over `M` at most 0.015 bohr⁻¹, at most 15, lowered
   while the finer mesh has more than 2 million points.
+- **Finer mesh of the transitions** (`kdotp.rs` `Bands::pairs`, `optics.rs`; D-072; `-finer M`). Not in the
+  original. The same matrix in *all* states of `k` that `lapw1` found, which goes 1 Ry above the limit asked for
+  (the highest bands of k·p are wrong by tenths of a Ry; they are dropped: only the bands up to the limit asked
+  for above the Fermi energy of the k-points are kept). `α_n` is fitted to all bands up to that limit at the
+  neighbours. At `k + q` the rows of `case.symmat` are `Re p'_a(n1,n2) p'_b(n1,n2)*` averaged over the operations,
+  for `n1` among the bands with electrons and four more and every `n2 ≥ n1`, with `p'` as above (the term with
+  `α` between different bands is `−q Σ_n α_n c*_n,n1 c_n,n2`). The Fermi energy of the finer mesh is `EFERMI` for the
+  number of states of the k-points, the weights are those of `lapw2` (`weights` of the tetrahedron method, with
+  the correction of Blöchl if `case.in2` asks for it) times the weight sum of the lowest band, so that they read as
+  `case.weight`. Then `joint`, the plasma frequency and `kram` as on any mesh. A k-point of the finer mesh with
+  fewer bands than another counts the missing ones as empty.
+- **`joint`, the same sums in less time** (D-072). In `noculc` the factors of each column that do not depend on
+  the energy are worked out before the loop over the energies instead of inside it; `opt0` hands back the range of
+  energies of its tetrahedron and only that range is added to the curve. The operations on every number and their
+  order are unchanged: the files are the same to the last bit.
 - **Spectra for the plots** (`optics.rs`, `wienx optics`; D-069). The same dense mesh and matrix elements; the lower
   band of a pair is any band with electrons at some k-point (for a metal the cut tetrahedra of `joint`, with the
   occupations of `case.weight`). `joint` per spin on a mesh of 1 mRy in eV, the columns of the spins added
