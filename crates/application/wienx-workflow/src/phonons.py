@@ -132,6 +132,69 @@ def activity(irreps):
     return out
 
 
+# modes at the zone centre closer than this (THz) are taken as one degenerate set
+DEGENERATE_WITHIN = 1e-4
+
+
+def infrared(phonon, charges, nac_factor, dielectric):
+    """The infrared intensities of the modes at the zone centre, from the Born effective charges (of the atoms of
+    the primitive cell, e) and the eigenvectors of the dynamical matrix without the field of the longitudinal
+    modes, which is what light, being transverse, drives. The dipole a mode makes per unit of its normal
+    coordinate is Z_a = sum_kb Z*_k,ab e(kb)/sqrt(M_k) in e/sqrt(amu), and the absorption integrated over the
+    line is proportional to |Z|^2. Phonopy must have run the zone centre with eigenvectors before.
+
+    With the dielectric tensor of the electrons, also what the modes add to it at low frequency:
+    4 pi/volume sum_m Z_m Z_m^T / omega_m^2, the static dielectric tensor being the sum of both."""
+    frequencies = np.array(phonon.qpoints.frequencies[0], dtype=float)
+    vectors = np.array(phonon.qpoints.eigenvectors[0])
+    masses = np.array(phonon.primitive.masses, dtype=float)
+    atoms = len(masses)
+    if charges.shape != (atoms, 3, 3) or vectors.shape != (3 * atoms, 3 * atoms):
+        raise RuntimeError("the Born charges do not belong to the eigenvectors of the primitive cell")
+    # Z*[k, a, b] is the polarization along a for a displacement along b
+    weighted = (charges / np.sqrt(masses)[:, None, None]).transpose(1, 0, 2).reshape(3, 3 * atoms)
+    dipoles = (weighted @ vectors).T  # one vector per mode
+    # the three translations: no frequency, and no dipole once the sum rule holds
+    acoustic = set(int(i) for i in np.argsort(np.abs(frequencies))[:3])
+    modes = []
+    for m, z in enumerate(dipoles):
+        strength = np.real(np.outer(z, np.conj(z)))
+        modes.append({"frequency": float(frequencies[m]), "acoustic": m in acoustic,
+                      "intensity": float(np.trace(strength)), "strength": strength.tolist()})
+    # modes of one frequency share a line: only the sum over them does not depend on how the eigenvectors of
+    # a degenerate set were chosen
+    lines = []
+    for m in np.argsort(frequencies):
+        m = int(m)
+        if lines and not modes[m]["acoustic"] and not lines[-1]["acoustic"] and abs(frequencies[m] - frequencies[lines[-1]["modes"][-1]]) < DEGENERATE_WITHIN:
+            lines[-1]["modes"].append(m)
+        elif lines and modes[m]["acoustic"] and lines[-1]["acoustic"]:
+            lines[-1]["modes"].append(m)
+        else:
+            lines.append({"modes": [m], "acoustic": modes[m]["acoustic"]})
+    for line in lines:
+        strength = sum(np.array(modes[m]["strength"]) for m in line["modes"])
+        line["frequency"] = float(np.mean(frequencies[line["modes"]]))
+        line["intensity"] = float(np.trace(strength))
+        line["strength"] = strength.tolist()
+    out = {"units": "e^2/amu", "modes": modes, "lines": lines}
+    if dielectric is not None:
+        unstable = [m for m in range(len(modes)) if m not in acoustic and frequencies[m] <= 0.0]
+        if unstable:
+            out["no_static_dielectric"] = "a mode at the zone centre is unstable"
+        else:
+            # Phonopy: frequency = sqrt(eigenvalue in eV/(angstrom^2 amu)) times this factor
+            to_thz = float(phonon.unit_conversion_factor) if hasattr(phonon, "unit_conversion_factor") else float(phonon._factor)
+            lattice = np.zeros((3, 3))
+            for m, mode in enumerate(modes):
+                if m not in acoustic:
+                    lattice += np.array(mode["strength"]) / (frequencies[m] / to_thz) ** 2
+            lattice *= 4.0 * np.pi * nac_factor / float(phonon.primitive.volume)
+            out["dielectric_of_the_lattice"] = lattice.tolist()
+            out["static_dielectric"] = (np.array(dielectric, dtype=float) + lattice).tolist()
+    return out
+
+
 def results(request):
     import phonopy
     from phonopy.file_IO import write_FORCE_SETS
@@ -170,9 +233,11 @@ def results(request):
         except ImportError:
             from phonopy.interface.calculator import get_default_physical_units
             factor = get_default_physical_units("vasp")["nac_factor"]
-        phonon.nac_params = {"born": primitive, "dielectric": np.array(born["dielectric"], dtype=float), "factor": float(factor)}
-        phonon.save("phonopy_params.yaml", settings={"force_sets": True, "force_constants": True})
-        answer["lo_to"] = {"sum_rule_removed": mean.tolist()}
+        born_primitive, nac_factor = primitive, float(factor)
+        if born.get("dielectric") is not None:
+            phonon.nac_params = {"born": primitive, "dielectric": np.array(born["dielectric"], dtype=float), "factor": float(factor)}
+            phonon.save("phonopy_params.yaml", settings={"force_sets": True, "force_constants": True})
+            answer["lo_to"] = {"sum_rule_removed": mean.tolist()}
 
     # the dispersion: every segment with its own points
     paths = [np.linspace(np.array(s["from"], dtype=float), np.array(s["to"], dtype=float), int(s["points"])) for s in request["path"]]
@@ -201,9 +266,12 @@ def results(request):
                          "heat_capacity": np.array(thermal.heat_capacity).tolist()}
 
     # the zone centre: frequencies, and their representations where Phonopy can name them
-    phonon.run_qpoints([[0.0, 0.0, 0.0]])
+    phonon.run_qpoints([[0.0, 0.0, 0.0]], with_eigenvectors=True)
     gamma = {"frequencies": np.array(phonon.qpoints.frequencies[0]).tolist()}
     if born is not None:
+        gamma["infrared"] = infrared(phonon, born_primitive, nac_factor, born.get("dielectric"))
+        gamma["infrared"]["sum_rule_removed"] = mean.tolist()
+    if born is not None and born.get("dielectric") is not None:
         # the limit of small wave vectors along each reciprocal vector of the primitive cell and along the
         # Cartesian axes: the frequencies with the field of the longitudinal modes
         reciprocal = np.linalg.inv(np.array(phonon.primitive.cell, dtype=float))  # columns: the vectors over 2 pi
@@ -236,6 +304,8 @@ def results(request):
                                   "acoustic": translation,
                                   "infrared": allowed[n][0] and not translation,
                                   "raman": allowed[n][1] and not translation})
+            if "infrared" in gamma:
+                gamma["sets"][-1]["intensity"] = float(sum(gamma["infrared"]["modes"][int(i)]["intensity"] for i in indices))
     except Exception as error:  # the representations are an extra: the frequencies stand without them
         gamma["no_representations"] = str(error) or type(error).__name__
     answer["gamma"] = gamma

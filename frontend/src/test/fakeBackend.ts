@@ -365,7 +365,7 @@ export const PHONONS: PhononResult = {
   displacements: 1,
   distance_angstrom: 0.01,
   born_charges: false,
-  intensities: false,
+  intensities: { infrared: false, raman: false },
   lowest: 0,
   highest: 15.45,
   imaginary: false,

@@ -180,6 +180,9 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
   const gamma = result.gamma;
   const charges = result.born_charges;
   const split = result.lo_to ?? null;
+  const infrared = gamma?.infrared ?? null;
+  const lines = (infrared?.lines ?? []).filter((line) => !line.acoustic);
+  const strongest = Math.max(0, ...lines.map((line) => line.intensity));
   return (
     <div className="stack">
       {result.imaginary && (
@@ -262,12 +265,86 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
             </table>
           </div>
           <p className="muted">
-            {gamma.point_group === null ? "" : `Point group ${gamma.point_group}. `}“Allowed” says only that the symmetry of the mode permits it in such a spectrum. This is not an
-            infrared or Raman spectrum: no intensities are calculated, so an allowed mode can be too weak to see.{" "}
+            {gamma.point_group === null ? "" : `Point group ${gamma.point_group}. `}“Allowed” says only that the symmetry of the mode permits it in such a spectrum.{" "}
+            {infrared === null
+              ? "This is not an infrared or Raman spectrum: no intensities are calculated, so an allowed mode can be too weak to see. Infrared intensities need Born effective charges."
+              : "Infrared intensities are given below; Raman intensities are not calculated, so a mode allowed there can be too weak to see."}{" "}
             {split === null
               ? "The frequencies are those without the electric field of the vibration: the splitting of longitudinal and transverse optical modes (LO–TO) of a polar crystal is missing. It needs Born effective charges and the dielectric constant of the electrons."
               : "The frequencies of this table are those without the electric field of the vibration (transverse); with the field they depend on the direction from which the zone centre is approached, see below."}
           </p>
+        </div>
+      )}
+      {infrared !== null && (
+        <div className="stack">
+          <h3>Infrared intensities</h3>
+          <div className="table-wrap">
+            <table className="table table--dense">
+              <caption className="sr-only">Infrared intensities of the modes at the zone centre</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Modes</th>
+                  <th scope="col" className="table__num">
+                    Frequency ({unitName(unit)})
+                  </th>
+                  <th scope="col">Representation</th>
+                  <th scope="col" className="table__num">
+                    Intensity (e²/amu)
+                  </th>
+                  <th scope="col" className="table__num">
+                    Of the strongest
+                  </th>
+                  <th scope="col" className="table__num">
+                    Field along x
+                  </th>
+                  <th scope="col" className="table__num">
+                    y
+                  </th>
+                  <th scope="col" className="table__num">
+                    z
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((line) => (
+                  <tr key={line.modes.join("-")}>
+                    <th scope="row" className="num">
+                      {line.modes.length === 1 ? (line.modes[0] ?? 0) + 1 : `${(line.modes[0] ?? 0) + 1}–${(line.modes.at(-1) ?? 0) + 1}`}
+                    </th>
+                    <td className="table__num num">{line.frequency < result.imaginary_below ? `${shown(line.frequency)} (imaginary)` : shown(line.frequency)}</td>
+                    <td>{gamma?.sets.find((set) => set.modes.join("-") === line.modes.join("-"))?.label ?? "not named"}</td>
+                    <td className="table__num num">{line.intensity.toFixed(4)}</td>
+                    <td className="table__num num">{strongest > 0 ? `${((100 * line.intensity) / strongest).toFixed(1)} %` : "–"}</td>
+                    {[0, 1, 2].map((axis) => (
+                      <td key={axis} className="table__num num">
+                        {(line.strength[axis]?.[axis] ?? 0).toFixed(4)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted">
+            For every mode the dipole it makes per unit of its normal coordinate, from the Born effective charges (after the mean over the atoms was taken off) and the eigenvectors of
+            the transverse modes; the intensity is its square, summed over modes of one frequency, and the absorption integrated over the line is proportional to it. The last columns
+            split it by the direction of the electric field of the light. Harmonic and at zero temperature: no line widths, so this is a list of lines and not a measured spectrum. Raman
+            intensities are not calculated.
+          </p>
+          {infrared.static_dielectric !== undefined && infrared.dielectric_of_the_lattice !== undefined ? (
+            <p>
+              Static dielectric constant along x, y, z:{" "}
+              <span className="num">{[0, 1, 2].map((axis) => (infrared.static_dielectric?.[axis]?.[axis] ?? 0).toFixed(2)).join(", ")}</span>, of which the vibrations add{" "}
+              <span className="num">{[0, 1, 2].map((axis) => (infrared.dielectric_of_the_lattice?.[axis]?.[axis] ?? 0).toFixed(2)).join(", ")}</span> to the dielectric constant of the
+              electrons that was given.
+            </p>
+          ) : (
+            <p className="muted">
+              {infrared.no_static_dielectric !== undefined
+                ? `No static dielectric constant: ${infrared.no_static_dielectric}.`
+                : "The static dielectric constant, to which these modes add, needs the dielectric constant of the electrons, which was not given."}
+            </p>
+          )}
         </div>
       )}
       {charges !== false && (

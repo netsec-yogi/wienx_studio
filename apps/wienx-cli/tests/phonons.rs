@@ -216,7 +216,10 @@ fn silicon_gives_the_forces_of_the_original_and_its_optical_mode() {
     let result: Value =
         serde_json::from_str(&std::fs::read_to_string(case.join("case.phonons.json")).unwrap()).unwrap();
     assert_eq!(result["born_charges"], false);
-    assert_eq!(result["intensities"], false);
+    assert_eq!(
+        result["intensities"],
+        serde_json::json!({ "infrared": false, "raman": false })
+    );
     assert_eq!(result["imaginary"], false);
     let frequencies: Vec<f64> = result["gamma"]["frequencies"]
         .as_array()

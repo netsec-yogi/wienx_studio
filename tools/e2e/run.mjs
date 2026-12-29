@@ -922,7 +922,8 @@ try {
     // what the engine wrote: the optical mode of silicon (measured 15.53 THz), named and Raman-allowed
     const result = (await api("GET", `/jobs/${job.job.id}/phonons`)).body;
     assert.equal(result.born_charges, false);
-    assert.equal(result.intensities, false);
+    assert.deepEqual(result.intensities, { infrared: false, raman: false });
+    assert.equal(result.gamma.infrared, undefined);
     assert.equal(result.imaginary, false);
     assert.ok(Math.abs(result.gamma.frequencies[5] - 15.45) < 0.05, `optical mode ${result.gamma.frequencies[5]} THz`);
     assert.ok(Math.abs(result.gamma.frequencies[0]) < 1e-3);

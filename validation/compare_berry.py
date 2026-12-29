@@ -22,6 +22,10 @@ parts:
          in PBE; WienX refuses it, BerryPI goes on with the band counts of case.scf2.
   zno    wurtzite ZnO (lattice H): (b) on the primitive cell, and the charges of the whole calculation with
          their sum and the symmetry of the tensors.
+  infrared  not among the default parts: it continues copies of the jobs that born and zno left in WORKDIR.
+         (e) the infrared strengths of all modes against sum Z* Z*^T / M; GaAs against Z*^2 over the reduced
+         mass; the modes of ZnO that symmetry forbids; the static dielectric constant against the frequency
+         of the longitudinal mode that Phonopy makes from the dipole-dipole term (Lyddane-Sachs-Teller).
 """
 import json
 import math
@@ -311,7 +315,70 @@ def spins():
     against_berrypi("gaas with two spins, As moved", theirs, ours, spins=2)
 
 
+def infrared_of(d, name, mesh, epsilon, cc):
+    """Phonopy once more on a finished job of the parts born and zno (a copy of it), and the checks of the infrared
+    intensities that need no other program: the sum over all modes, which the eigenvectors cannot change, and with
+    a dielectric constant the frequency of the longitudinal mode, which Phonopy makes on another way."""
+    source = work / name / "wienx"
+    if not (source / "case" / "case.phonons.json").exists():
+        sys.exit(f"infrared: run the part {name} in this directory first")
+    shutil.rmtree(d, ignore_errors=True); shutil.copytree(source, d)
+    run(d / "case", "calculate", "case", "-events", "../events.jsonl", "-phonons", "1,1,1", "-born", ",".join(str(m) for m in mesh),
+        *(["-epsilon", epsilon] if epsilon else []), "-continue", "-scf", "-ec", "0.000001", "-cc", cc)
+    result = json.loads((d / "case" / "case.phonons.json").read_text())
+    found = result["gamma"]["infrared"]
+    masses = dict(re.findall(r"symbol: (\w+).*?mass: ([\d.]+)", (d / "case" / "phonopy_params.yaml").read_text(), re.S))
+    atoms = result["born_charges"]["atoms"]
+    mean = found["sum_rule_removed"]
+    expected = [[0.0] * 3 for _ in range(3)]
+    for atom in atoms:
+        z = [[atom["charge"][i][j] - mean[i][j] for j in range(3)] for i in range(3)]
+        mass = float(masses[re.sub(r"[^A-Za-z]", "", atom["name"])])
+        for i in range(3):
+            for j in range(3):
+                expected[i][j] += sum(z[i][k] * z[j][k] for k in range(3)) / mass * result["primitive_atoms"] / len(atoms)
+    total = [[sum(line["strength"][i][j] for line in found["lines"]) for j in range(3)] for i in range(3)]
+    worst = max(abs(total[i][j] - expected[i][j]) for i in range(3) for j in range(3))
+    report(worst < 1e-8 and result["intensities"] == {"infrared": True, "raman": False},
+           f"infrared, {name}: the strengths of all modes add up to sum Z* Z*^T / M of the atoms within {worst:.0e} e^2/amu "
+           f"({total[0][0]:.5f} across, {total[2][2]:.5f} along z)")
+    return result, found, masses
+
+
+def lst(name, result, found, epsilon, axis, towards):
+    """Lyddane-Sachs-Teller for a direction with one polar mode: static over electronic dielectric constant against
+    the squared ratio of the frequencies, the longitudinal one from the dipole-dipole term of Phonopy."""
+    polar = [l for l in found["lines"] if not l["acoustic"] and l["strength"][axis][axis] > 1e-6]
+    limit = next(l for l in result["lo_to"]["limits"] if l["towards"] == towards)["frequencies"]
+    ratio = found["static_dielectric"][axis][axis] / epsilon
+    squared = (limit[-1] / polar[0]["frequency"]) ** 2
+    report(len(polar) == 1 and abs(ratio - squared) < 1e-4,
+           f"infrared, {name}: static dielectric constant {found['static_dielectric'][axis][axis]:.3f} along {towards} with {epsilon} given; "
+           f"over it {ratio:.5f}, (LO {limit[-1]:.3f} / TO {polar[0]['frequency']:.3f} THz of Phonopy)^2 = {squared:.5f}")
+
+
+def infrared():
+    result, found, masses = infrared_of(work / "infrared" / "gaas", "born", (4, 4, 4), "10.9", "0.0001")
+    z = sum(abs(a["charge"][0][0]) for a in result["born_charges"]["atoms"]) / len(result["born_charges"]["atoms"])
+    reduced_mass = 1.0 / (1.0 / float(masses["Ga"]) + 1.0 / float(masses["As"]))
+    line = [l for l in found["lines"] if not l["acoustic"]]
+    report(len(line) == 1 and len(line[0]["modes"]) == 3 and abs(line[0]["intensity"] - 3 * z * z / reduced_mass) < 1e-6,
+           f"infrared, gaas: the three transverse modes together {line[0]['intensity']:.7f} e^2/amu, 3 Z*^2 / reduced mass = {3 * z * z / reduced_mass:.7f} "
+           f"(the difference is with the acoustic modes, whose force constants do not quite cancel)")
+    lst("gaas", result, found, 10.9, 0, "x")
+    result, found, _ = infrared_of(work / "infrared" / "zno", "zno", (4, 4, 3), None, "0.0005")
+    sets = result["gamma"]["sets"]
+    silent = max(s["intensity"] for s in sets if not s["infrared"] and not s["acoustic"])
+    active = min(s["intensity"] for s in sets if s["infrared"])
+    report(silent < 1e-12 and active > 0.1 and "static_dielectric" not in found,
+           f"infrared, zno: the modes symmetry forbids ({', '.join(s['label'] for s in sets if not s['infrared'] and not s['acoustic'])}) have at most {silent:.0e} e^2/amu, "
+           + ", ".join(f"{s['label']} at {s['frequency']:.2f} THz {s['intensity']:.4f}" for s in sets if s["infrared"]) + "; no static dielectric constant without the electronic one")
+    result, found, _ = infrared_of(work / "infrared" / "zno_eps", "zno", (4, 4, 3), "3.70,3.70,3.75", "0.0005")
+    lst("zno", result, found, 3.70, 0, "x")
+    lst("zno", result, found, 3.75, 2, "z")
+
+
 for part in parts:
-    {"gaas": gaas, "born": born, "zno": zno, "spins": spins}[part]()
+    {"gaas": gaas, "born": born, "zno": zno, "spins": spins, "infrared": infrared}[part]()
 print("all agree" if not failed else f"{len(failed)} differences")
 sys.exit(1 if failed else 0)

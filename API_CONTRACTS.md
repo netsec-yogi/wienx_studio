@@ -445,7 +445,8 @@ follow those with forces and carry `kind: "born"`: finished, they have `energy`,
 whole phase along the three reciprocal vectors, wrapped), `largest_spread` and `phases` (the phase of every string
 of k-points, which a continued job reads back; left out of `displacement_records`), and no forces. Before each
 the stage `berry` is announced. Then `{ event: "born_charges", charges, dielectric }`. At the end stage `phonons` and
-`{ event: "phonons", displacements, atoms, lowest_thz, highest_thz, imaginary, dispersion, born_charges, lo_to }`.
+`{ event: "phonons", displacements, atoms, lowest_thz, highest_thz, imaginary, dispersion, born_charges, lo_to,
+infrared_intensities }`.
 
 `JobSummary` of such a job has `displacements` (finished displaced cells) and `displacements_of` (how many
 Phonopy asked for; null before); `JobDetail` has `phonopy` (the event above), `displacement_records` (the last
@@ -469,7 +470,7 @@ PhononResult {                      case.phonons.json; frequencies in THz, imagi
     sum_rule_removed: 3x3           the mean that was taken off every tensor before
     limits: [{ towards: "b1" | "b2" | "b3" | "x" | "y" | "z", direction, frequencies }]   the zone centre approached from a direction
   }
-  intensities: false                no infrared or Raman intensities
+  intensities: { infrared: boolean, raman: false }   infrared ones come with the Born charges (gamma.infrared); Raman ones never
   lowest, highest: number           over path and mesh
   imaginary: boolean                a frequency below imaginary_below (-0.1)
   drift_ev_angstrom: [number]       per displaced cell
@@ -482,7 +483,14 @@ PhononResult {                      case.phonons.json; frequencies in THz, imagi
                                     per mole of primitive cells
   gamma: { frequencies: [number], point_group: string | null,
            sets: [{ modes: [index], frequency, label: string | null, acoustic: boolean,
-                    infrared: boolean | null, raman: boolean | null }] } | null
+                    infrared: boolean | null, raman: boolean | null, intensity?: number }],
+           infrared?: {             only with Born charges (D-067); strengths 3x3 Cartesian in e^2/amu
+             units: "e^2/amu",
+             lines: [{ modes: [index], acoustic, frequency, intensity, strength: 3x3 }]   modes of one frequency together
+             modes: [{ frequency, acoustic, intensity, strength: 3x3 }]   the split within a line is arbitrary
+             sum_rule_removed: 3x3
+             dielectric_of_the_lattice?: 3x3, static_dielectric?: 3x3   only with the dielectric tensor given
+             no_static_dielectric?: string } } | null
                                     infrared, raman: allowed by symmetry or not; null without a label
   units: { frequency, cm_per_thz, free_energy, entropy, heat_capacity, per }
 }

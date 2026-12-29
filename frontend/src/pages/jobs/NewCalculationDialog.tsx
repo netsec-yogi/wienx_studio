@@ -614,7 +614,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                 value={born}
                 options={BORN}
                 onChange={setBorn}
-                hint="For an insulator whose atoms carry charge: how much the polarization changes when an atom moves. They are calculated from Berry phases (the method of BerryPI) in the cell of the struct file with every independent atom moved forth and back, which adds displaced cells to the calculation. A metal has no polarization: the calculation stops if the occupied bands are not separated from the empty ones."
+                hint="For an insulator whose atoms carry charge: how much the polarization changes when an atom moves. They are calculated from Berry phases (the method of BerryPI) in the cell of the struct file with every independent atom moved forth and back, which adds displaced cells to the calculation. With them the infrared intensities of the modes at the zone centre are given. A metal has no polarization: the calculation stops if the occupied bands are not separated from the empty ones."
               />
               {born === "yes" && (
                 <fieldset className="stack">
@@ -672,8 +672,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             <p className="muted">
               Start from optimized positions (and volume): forces that are left in the structure show up as wrong or imaginary frequencies. Every displaced cell is initialised with
               the choices below (its k-mesh thinned by the number of cells, so give the mesh of the unit cell) and converged with forces; with an energy convergence looser than
-              0.00001 Ry the forces are too noisy. Calculated are frequencies and what follows from them. Not calculated: Born effective charges (so no LO–TO splitting in polar
-              crystals) and infrared or Raman intensities; the modes at the zone centre are only marked as allowed by symmetry or not.
+              0.00001 Ry the forces are too noisy. Calculated are frequencies and what follows from them; the modes at the zone centre are marked as allowed by symmetry or not.
+              Infrared intensities come only with the Born effective charges chosen above, and the LO–TO splitting of a polar crystal needs the dielectric constant of the electrons
+              as well. Raman intensities are not calculated.
             </p>
           </fieldset>
         )}

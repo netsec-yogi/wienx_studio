@@ -595,9 +595,24 @@ export interface GammaModes {
   /** Irreducible representation; null where Phonopy could not name it. */
   label: string | null;
   acoustic: boolean;
-  /** Whether symmetry allows the modes in an infrared or a Raman spectrum; null without a label. No intensity is known. */
+  /** Whether symmetry allows the modes in an infrared or a Raman spectrum; null without a label. */
   infrared: boolean | null;
   raman: boolean | null;
+  /** Infrared intensity of the set in e²/amu, only with Born effective charges. */
+  intensity?: number;
+}
+
+/** Infrared intensities at the zone centre from Born charges and eigenvectors. Strengths in e²/amu, Cartesian. */
+export interface InfraredIntensities {
+  units: string;
+  /** Modes of one frequency together: only their sum does not depend on the choice of the eigenvectors. */
+  lines: { modes: number[]; acoustic: boolean; frequency: number; intensity: number; strength: number[][] }[];
+  modes: { frequency: number; acoustic: boolean; intensity: number; strength: number[][] }[];
+  sum_rule_removed: number[][];
+  /** Only with the dielectric tensor of the electrons given: what the vibrations add, and the sum of both. */
+  dielectric_of_the_lattice?: number[][];
+  static_dielectric?: number[][];
+  no_static_dielectric?: string;
 }
 
 /** What GET /jobs/{id}/phonons answers: case.phonons.json of the engine. Frequencies in THz. */
@@ -614,8 +629,8 @@ export interface PhononResult {
   dielectric?: number[][] | null;
   /** With charges and dielectric tensor: the frequencies have the splitting of the longitudinal modes; else null. */
   lo_to?: LoToSplitting | null;
-  /** Always false so far: no infrared or Raman intensities. */
-  intensities: boolean;
+  /** Infrared intensities exist with Born effective charges; Raman intensities never so far. */
+  intensities: { infrared: boolean; raman: boolean };
   lowest: number;
   highest: number;
   /** Whether a frequency lies below imaginary_below (negative: imaginary). */
@@ -626,7 +641,7 @@ export interface PhononResult {
   dos: { frequencies: number[]; total: number[] };
   mesh: { divisions: [number, number, number]; points: number; lowest: number; highest: number };
   thermal: { temperatures: number[]; free_energy: number[]; entropy: number[]; heat_capacity: number[] };
-  gamma: { frequencies: number[]; point_group: string | null; sets: GammaModes[] } | null;
+  gamma: { frequencies: number[]; point_group: string | null; sets: GammaModes[]; infrared?: InfraredIntensities } | null;
   units: { frequency: string; cm_per_thz: number; free_energy: string; entropy: string; heat_capacity: string; per: string };
 }
 

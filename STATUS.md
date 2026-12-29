@@ -1,6 +1,6 @@
 # Status
 
-Last update: 2026-12-28. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
+Last update: 2026-12-29. Milestone: **WienX v0.1 — Foundation and Structure Studio**.
 
 WienX runs a self-consistent calculation on its own from a struct file alone (`wienx init`, then `wienx scf`), without spin polarization and with it (`wienx init -sp`; collinear with a ferromagnetic start, as `init_lapw -sp` and `runsp_lapw`), with straight mixing or with the default multisecant mixer MSR1 of WIEN2k, in the same number of iterations as WIEN2k. The initialisation covers the batch mode of `init_lapw` at all four precisions. The application starts such calculations as jobs (Job Manager): from a WIEN2k struct file and a few settings, followed iteration by iteration. It cannot yet start from the structure of a project, and it computes nothing beyond the cycle (no bands, densities of states, forces, spin-orbit coupling). The interface says so wherever a calculation would appear. The command-line programs listed under "Since v0.1" replace single WIEN2k programs.
 
@@ -1090,13 +1090,27 @@ without symmetry, 7 in which the original fails.
     Z*(O) = -2.108 and -2.176, mean 0.007. A golden test runs the chain on GaAs with As moved against BerryPI
     after a cycle of WIEN2k (phases within 1e-4 rad at a charge convergence of 1e-4).
     Gates (2026-12-28): 470 Rust tests, 96 frontend tests, 24 end-to-end steps, all passed.
+  - *Infrared intensities* (2026-12-29; D-067). With `-born`, the modes at the zone centre get their infrared
+    intensity from the Born charges and the eigenvectors of the transverse modes: the dipole per unit of the
+    normal coordinate, squared and summed over the modes of one frequency (e²/amu), with the split by the
+    direction of the field. `case.phonons.json` holds them in `gamma.infrared` and `intensities.infrared` is
+    true; the page has a table of lines. With `-epsilon` the static dielectric tensor is given as well (what
+    the vibrations add to the given one). Evidence (`compare_berry.py infrared`, all agree, on the jobs of the
+    parts born and zno): the strengths of all modes add up to `Σ Z* Z*^T/M` within 1e-15; GaAs: the three
+    transverse modes 0.3716896 against `3 Z*²/μ` = 0.3716898 e²/amu; ZnO: E2 and B1, which symmetry forbids,
+    at most 1e-29, A1 (11.04 THz) 0.737 and E1 (12.02 THz) 1.392 e²/amu; the static dielectric constant over
+    the given one equals the squared ratio of Phonopy's longitudinal and transverse frequencies
+    (Lyddane-Sachs-Teller) to 1e-5: GaAs 12.70 with 10.9 given (measured 12.9), ZnO 8.18 across and 9.37 along
+    the axis with 3.70 and 3.75 given (measured 7.8 and 8.75). No other program was run for this: the checks
+    are identities, and Phonopy's dipole-dipole term as a second way to the same charges and eigenvectors.
+    Gates (2026-12-29): 470 Rust tests, 96 frontend tests, 24 end-to-end steps, all passed.
   - *Limits.* The dielectric tensor of the electrons is not calculated: without a value from the user the
     splitting of longitudinal and transverse optical modes of a polar crystal is missing. Born charges: not
     with spin-orbit coupling; a magnetic insulator and a rhombohedral lattice were not compared (two spins only
     on non-magnetic GaAs); the k-mesh of the phases and the size of the displacement are the user's to test;
     the displaced cells are those of the cell of the struct file (four primitive cells for lattice F).
-    No infrared or Raman intensities and no spectra; "allowed" is
-    a selection rule. Harmonic approximation at one volume: no thermal expansion. Not with an
+    Infrared intensities only with Born charges, as lines without widths; no Raman intensities ("allowed" there
+    is a selection rule) and no drawn spectra. Harmonic approximation at one volume: no thermal expansion. Not with an
     operation between the spins, a fixed spin moment or starting moments atom by atom; ferromagnetic
     spin-polarized calculations run but were not compared. Supercells are multiples of the cell of the struct
     file along its three vectors, at most 6 each, and equal ones for a rhombohedral lattice; displaced cells run one after the other, each from superposed

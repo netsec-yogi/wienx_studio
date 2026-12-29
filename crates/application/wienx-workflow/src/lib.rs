@@ -497,13 +497,16 @@ const USAGE: &str = "usage:
                                     phonopy_disp.yaml, phonopy_params.yaml, CASE_unit.struct and
                                     CASE_displacement_NNN.struct/.scf; -continue skips displacements
                                     that had finished. Infrared and Raman activity are those allowed by
-                                    symmetry: there are no intensities.
+                                    symmetry; infrared intensities come with -born, Raman intensities
+                                    are not calculated.
                                     -born: the Born effective charges of an insulator, from Berry
                                     phases (wienx berry) on K1 x K2 x K3 k-points of the cell of
                                     CASE.struct with every independent atom moved forth and back (more
                                     displaced cells, each converged with -cc, default 0.0001); they are
                                     written to CASE.phonons.json with the sum over the atoms, which
-                                    should vanish. -epsilon: the dielectric tensor of the electrons
+                                    should vanish, and give the infrared intensities of the modes at
+                                    the zone centre (with -epsilon also the static dielectric tensor).
+                                    -epsilon: the dielectric tensor of the electrons
                                     (Cartesian), which WienX does not calculate and for which nothing is
                                     assumed: with it Phonopy adds the dipole-dipole part, and the
                                     longitudinal modes are split from the transverse ones; without it

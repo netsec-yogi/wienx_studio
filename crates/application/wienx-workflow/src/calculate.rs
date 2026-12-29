@@ -1390,9 +1390,9 @@ fn displaced_cells(
     let mut request = json!({ "task": "results", "forces": finished.iter().map(|f| &f.1).collect::<Vec<_>>(),
         "path": path, "mesh": settings.mesh,
         "temperatures": { "from": 0.0, "to": settings.highest_temperature, "step": 10.0 } });
-    if let (Some(charges), Some(dielectric)) = (&charges, dielectric) {
-        // the splitting of the longitudinal modes: the charges of all atoms of the unit cell, and what the
-        // user gave for the electrons
+    if let Some(charges) = &charges {
+        // the charges of all atoms of the unit cell give the infrared intensities; the splitting of the
+        // longitudinal modes also needs what the user gave for the electrons (null without it)
         request["born"] = json!({
             "charges": charges["atoms"].as_array().into_iter().flatten().map(|a| a["charge"].clone()).collect::<Vec<_>>(),
             "dielectric": dielectric });
@@ -1432,14 +1432,15 @@ fn displaced_cells(
         "born_charges": charges.clone().unwrap_or(Value::Bool(false)),
         "dielectric": dielectric, "dielectric_given": dielectric.is_some(),
         "lo_to": answer["lo_to"],
-        // what a spectrum would need and does not exist here
-        "intensities": false,
+        // what a spectrum needs: infrared intensities come with the Born charges, Raman ones do not exist here
+        "intensities": { "infrared": !answer["gamma"]["infrared"].is_null(), "raman": false },
     });
     programs::replace(&format!("{case}.phonons.json"), format!("{all}\n").as_bytes())?;
     record.add(
         json!({ "event": "phonons", "displacements": cells.len(), "atoms": atoms,
         "lowest_thz": lowest, "highest_thz": answer["mesh"]["highest"], "imaginary": imaginary,
-        "dispersion": !lines.is_empty(), "born_charges": charges.is_some(), "lo_to": !answer["lo_to"].is_null() }),
+        "dispersion": !lines.is_empty(), "born_charges": charges.is_some(), "lo_to": !answer["lo_to"].is_null(),
+        "infrared_intensities": !answer["gamma"]["infrared"].is_null() }),
     );
     println!("phonons: {case}.phonons.json holds dispersion, density of states and thermal properties; FORCE_SETS and phonopy_params.yaml are for Phonopy");
     Ok(End::Converged)

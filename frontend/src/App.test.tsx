@@ -834,7 +834,8 @@ describe("calculations", () => {
     expect(modes.getByText("T2g")).toBeTruthy();
     expect(modes.getByText("15.450")).toBeTruthy();
     expect(modes.getAllByText("allowed")).toHaveLength(1);
-    expect(screen.getByText(/This is not an\s+infrared or Raman spectrum: no intensities are calculated/)).toBeTruthy();
+    expect(screen.getByText(/This is not an infrared or Raman spectrum: no intensities are calculated/)).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Infrared intensities of the modes at the zone centre" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     // other units are a conversion of the same numbers
     fireEvent.change(screen.getByLabelText("Unit of the frequencies"), { target: { value: "cm-1" } });
@@ -920,10 +921,49 @@ describe("calculations", () => {
         lo_to: { sum_rule_removed: charges.sum_rule.mean, limits: [{ towards: "x", direction: [0, 0.5, 0.5], frequencies: [0, 0, 0, 7.9, 7.9, 8.6] }] },
       },
     });
-    render(<App />);
+    const second = render(<App />);
     const limits = within(await screen.findByRole("table", { name: "Frequencies at the zone centre by direction" }));
     expect(limits.getByText(/8\.600/)).toBeTruthy();
     expect(screen.getByText(/that tensor is not calculated by WienX/).textContent).toContain("diagonal 10.9, 10.9, 10.9");
+    second.unmount();
+    // infrared intensities come with the charges: lines of degenerate modes, the silent one with zero
+    const diagonal = (x: number, z: number) => [[x, 0, 0], [0, x, 0], [0, 0, z]];
+    const infrared = {
+      units: "e^2/amu",
+      modes: [],
+      lines: [
+        { modes: [0, 1, 2], acoustic: true, frequency: 0, intensity: 0, strength: diagonal(0, 0) },
+        { modes: [3], acoustic: false, frequency: 7.5, intensity: 0, strength: diagonal(0, 0) },
+        { modes: [4], acoustic: false, frequency: 11.04, intensity: 0.7366, strength: diagonal(0, 0.7366) },
+        { modes: [5, 6], acoustic: false, frequency: 12.02, intensity: 1.3923, strength: diagonal(0.6962, 0) },
+      ],
+      sum_rule_removed: charges.sum_rule.mean,
+    };
+    const sets = [{ modes: [5, 6], frequency: 12.02, label: "E1", acoustic: false, infrared: true, raman: true, intensity: 1.3923 }];
+    const gamma = { frequencies: [0, 0, 0, 7.5, 11.04, 12.02, 12.02], point_group: "6mm", sets, infrared };
+    installFakeBackend({ jobs: [job], phonons: { ...PHONONS, born_charges: charges, dielectric: null, lo_to: null, intensities: { infrared: true, raman: false }, gamma } });
+    const third = render(<App />);
+    const intensities = within(await screen.findByRole("table", { name: "Infrared intensities of the modes at the zone centre" }));
+    expect(intensities.getAllByRole("row")).toHaveLength(4);
+    expect(intensities.getByText("6–7")).toBeTruthy();
+    expect(intensities.getByText("E1")).toBeTruthy();
+    expect(intensities.getByText("1.3923")).toBeTruthy();
+    expect(intensities.getByText("52.9 %")).toBeTruthy();
+    expect(intensities.getByText("0.0 %")).toBeTruthy();
+    expect(screen.getByText(/Infrared intensities are given below; Raman intensities are not calculated/)).toBeTruthy();
+    expect(screen.getByText(/needs the dielectric constant of the electrons, which was not given/)).toBeTruthy();
+    third.unmount();
+    installFakeBackend({
+      jobs: [job],
+      phonons: {
+        ...PHONONS,
+        born_charges: charges,
+        intensities: { infrared: true, raman: false },
+        gamma: { ...gamma, infrared: { ...infrared, dielectric_of_the_lattice: diagonal(4.48, 5.62), static_dielectric: diagonal(8.18, 9.37) } },
+      },
+    });
+    render(<App />);
+    expect((await screen.findByText(/Static dielectric constant along x, y, z/)).textContent).toContain("8.18, 8.18, 9.37, of which the vibrations add 4.48, 4.48, 5.62");
   });
 
   it("tells the Hubbard U of a calculation on its page in words", async () => {

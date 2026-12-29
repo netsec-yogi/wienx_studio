@@ -431,7 +431,15 @@ Nothing of this is in WIEN2k itself; its users run Phonopy or PHONON beside it. 
   term correction with the Born charges (their mean taken off) and that tensor, factor e²/4πε0 = 14.39965 eV Å. It
   enters dispersion, density of states and thermal properties; at the zone centre the frequencies are also given
   for the limit along each reciprocal vector and each Cartesian axis.
-- **Not computed.** The dielectric tensor of the electrons. Intensities. Anharmonic effects. Thermal expansion.
+- **Infrared intensities** (`phonons.py`, D-067). With Born charges: at the zone centre, from the eigenvectors
+  `e_m` of the dynamical matrix without the dipole-dipole term (the transverse modes that light drives), the dipole
+  of mode `m` per unit of its normal coordinate `Z_m,a = Σ_κb Z*_κ,ab e_m(κb)/√M_κ` (e/√amu; charges after their
+  mean over the atoms was taken off, masses of Phonopy). Strength tensor `S_m = Z_m Z_m^T`, intensity its trace
+  (e²/amu); modes within 1e-4 THz are one line and only the sum over a line is reported as a result, since it alone
+  does not depend on the choice of degenerate eigenvectors. No widths: a list of lines. With the dielectric tensor
+  of the electrons given: `ε0 = ε∞ + (4π/Ω) (e²/4πε0) Σ_m S_m/ω_m²` over the optical modes (not if one is unstable).
+- **Not computed.** The dielectric tensor of the electrons. Raman intensities. Line widths. Anharmonic effects.
+  Thermal expansion.
 
 ## Total energy
 
