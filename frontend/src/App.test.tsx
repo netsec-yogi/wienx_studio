@@ -1278,6 +1278,31 @@ describe("calculations", () => {
     expect(screen.getByText(/Made from 6 displaced unit cells with 300 k-points, the transitions summed on 6912 k-points by k·p, states up to 3 Ry; the derivatives of all atoms add up to 1\.2e-2 Å² at most \(largest single one 4\.56 Å²\)/)).toBeTruthy();
     expect(screen.queryByText(/the Raman activities are less sure than they could be/)).toBeNull();
     fifth.unmount();
+    // the spectra: drawn by the engine from the lines, with a width that is chosen (5 cm⁻¹ to begin with)
+    const drawing = installFakeBackend({ jobs: [job], phonons: { ...PHONONS, born_charges: charges, raman: derivatives, intensities: { infrared: true, raman: true }, gamma: { ...gamma, raman } } });
+    const sixth = render(<App />);
+    expect(await screen.findByRole("img", { name: "Infrared spectrum: 1 lines of width 5.0 cm⁻¹" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Raman spectrum: 1 lines of width 5.0 cm⁻¹" })).toBeTruthy();
+    expect(screen.getByText(/Raman activity \(Å⁴\/amu per THz\)/)).toBeTruthy();
+    expect(screen.getByText(/The width is chosen, not calculated/)).toBeTruthy();
+    const askedFirst = drawing.requests("POST", "/jobs/j-ph/phonons/spectra");
+    expect(askedFirst).toHaveLength(1);
+    expect((askedFirst[0]?.body as { width_thz: number }).width_thz).toBeCloseTo(5 / 33.3564095198152, 12);
+    expect(screen.queryByLabelText(/^Temperature/)).toBeNull();
+    // a width that is none is not sent; with the light of the experiment the Stokes intensities are asked for
+    fireEvent.change(screen.getByLabelText(/Width of the lines/), { target: { value: "0" } });
+    expect(screen.getByText("A width from 0.05 to 1000 cm⁻¹.")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Draw" }).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Width of the lines/), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText(/Light of the Raman experiment/), { target: { value: "532" } });
+    expect(screen.getByLabelText<HTMLInputElement>(/^Temperature/).value).toBe("300");
+    fireEvent.click(screen.getByRole("button", { name: "Draw" }));
+    expect(await screen.findByText(/Intensity of the Stokes lines for light of 532 nm at 300 K/)).toBeTruthy();
+    const askedSecond = drawing.requests("POST", "/jobs/j-ph/phonons/spectra")[1]?.body as { width_thz: number; laser_nm: number; temperature_k: number };
+    expect(askedSecond.width_thz).toBeCloseTo(10 / 33.3564095198152, 12);
+    expect([askedSecond.laser_nm, askedSecond.temperature_k]).toEqual([532, 300]);
+    expect(screen.getByRole("img", { name: "Raman spectrum: 1 lines of width 10.0 cm⁻¹" })).toBeTruthy();
+    sixth.unmount();
     installFakeBackend({
       jobs: [job],
       phonons: { ...PHONONS, born_charges: false, raman: { ...derivatives, transitions_mesh: { ...mesh, rms_difference_at_neighbours_ry: 0.011, neighbours_met: false } }, intensities: { infrared: false, raman: true }, gamma: { frequencies: gamma.frequencies, point_group: "6mm", sets, raman } },

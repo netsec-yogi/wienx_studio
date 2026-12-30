@@ -392,5 +392,24 @@ fn silicon_gives_the_forces_of_the_original_and_its_optical_mode() {
     }
     let out = wienx(&dir, &["calculate", "case", "-raman", "100"]);
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("belong to -phonons"));
+    // the spectrum drawn from the one line: a Lorentzian at the optical mode, of the area of the line
+    let out = wienx(&dir, &["spectra", "case", "-width", "0.2", "-laser", "532"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let drawn: Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
+    assert!(drawn.get("infrared").is_none());
+    assert_eq!(drawn["raman"]["quantity"], "stokes_intensity");
+    assert_eq!(drawn["raman"]["temperature_k"], 300.0);
+    let lines = drawn["raman"]["lines"].as_array().expect("lines");
+    assert_eq!((lines.len(), &lines[0]["intensity"]), (1, &serde_json::json!(1.0)));
+    let mode = lines[0]["frequency"].as_f64().unwrap();
+    let grid: Vec<f64> = serde_json::from_value(drawn["frequencies"].clone()).unwrap();
+    let curve: Vec<f64> = serde_json::from_value(drawn["raman"]["spectrum"].clone()).unwrap();
+    let top = (0..grid.len()).max_by(|&a, &b| curve[a].total_cmp(&curve[b])).unwrap();
+    let step = drawn["step_thz"].as_f64().unwrap();
+    assert!((grid[top] - mode).abs() <= step && (curve[top] - 2.0 / (std::f64::consts::PI * 0.2)).abs() < 0.01);
+    let area: f64 = curve.iter().sum::<f64>() * step;
+    assert!((area - 1.0).abs() < 0.03, "{area}");
+    let out = wienx(&dir, &["spectra", "case", "-width", "0"]);
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("0.001 to 30"));
     let _ = std::fs::remove_dir_all(&dir);
 }

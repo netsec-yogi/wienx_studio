@@ -682,6 +682,32 @@ export interface InfraredIntensities {
   no_static_dielectric?: string;
 }
 
+/** What POST /jobs/{id}/phonons/spectra is asked: how the lines are drawn. */
+export interface VibrationalSpectraRequest {
+  width_thz?: number;
+  laser_nm?: number;
+  temperature_k?: number;
+}
+
+export interface DrawnSpectrum {
+  units: string;
+  line_units: string;
+  lines: { frequency: number; intensity: number; activity?: number; modes: number[] }[];
+  left_out: { frequency: number; modes: number[]; reason: string }[];
+  spectrum: number[];
+}
+
+/** What POST /jobs/{id}/phonons/spectra answers: the lines as Lorentzians of one chosen width, added. Frequencies in THz. */
+export interface VibrationalSpectra {
+  width_thz: number;
+  shape: string;
+  frequencies: number[];
+  step_thz: number;
+  note: string;
+  infrared?: DrawnSpectrum;
+  raman?: DrawnSpectrum & { quantity: "activity" | "stokes_intensity"; laser_nm?: number; laser_thz?: number; temperature_k?: number; factor?: string };
+}
+
 /** What GET /jobs/{id}/phonons answers: case.phonons.json of the engine. Frequencies in THz. */
 export interface PhononResult {
   phonopy: string;

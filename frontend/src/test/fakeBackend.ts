@@ -2,7 +2,7 @@
 // fixed, contract-shaped fixtures and records every request. Used by tests only.
 
 import { vi } from "vitest";
-import type { BandStructure, Checked, DensityOfStates, Feature, JobDetail, NewCalculation, OpticalSpectra, PhononResult, PhonopyAvailability, PostProcessing, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
+import type { BandStructure, Checked, DensityOfStates, Feature, JobDetail, NewCalculation, OpticalSpectra, PhononResult, PhonopyAvailability, VibrationalSpectra, VibrationalSpectraRequest, PostProcessing, Project, Report, Resources, Settings, Structure, Verification } from "../types/api";
 
 export const STRUCTURE: Structure = {
   name: "rock salt",
@@ -295,6 +295,32 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       if (method === "GET" && rest === "/log") return json(200, { text: "cycle 2: energy -1160.14339288 Ry\n\nconverged after 2 iterations\n" });
       if (method === "GET" && rest === "/optics") return options.optics === undefined ? notFound("The optical spectra") : json(200, options.optics);
       if (method === "GET" && rest === "/dos") return options.dos === undefined ? notFound("The densities of states") : json(200, options.dos);
+      if (method === "POST" && rest === "/phonons/spectra") {
+        // shaped as the engine answers; the numbers are fixtures, the request is echoed
+        const asked = body as VibrationalSpectraRequest;
+        const answer: VibrationalSpectra = {
+          width_thz: asked.width_thz ?? 0.15,
+          shape: "Lorentzian",
+          frequencies: [0, 5, 10, 15],
+          step_thz: 5,
+          note: "The width is chosen, not calculated: a phonon calculation in the harmonic approximation gives lines without a width.",
+          ...(options.phonons?.intensities.infrared ? { infrared: { units: "e^2/amu per THz", line_units: "e^2/amu", lines: [{ frequency: 10, intensity: 1, modes: [3] }], left_out: [], spectrum: [0, 0.1, 4.2, 0.1] } } : {}),
+          ...(options.phonons?.intensities.raman
+            ? {
+                raman: {
+                  units: asked.laser_nm === undefined ? "angstrom^4/amu per THz" : "relative to the strongest line, per THz",
+                  line_units: "",
+                  quantity: asked.laser_nm === undefined ? "activity" : "stokes_intensity",
+                  ...(asked.laser_nm === undefined ? {} : { laser_nm: asked.laser_nm, temperature_k: asked.temperature_k ?? 300 }),
+                  lines: [{ frequency: 10, intensity: 1, activity: 25, modes: [3] }],
+                  left_out: [],
+                  spectrum: [0, 0.2, 8.4, 0.2],
+                },
+              }
+            : {}),
+        };
+        return json(200, answer);
+      }
       if (method === "GET" && rest === "/phonons") return options.phonons === undefined ? notFound("The phonons") : json(200, options.phonons);
       if (method === "GET" && rest === "/bands") return options.bands === undefined ? notFound("The band structure") : json(200, options.bands);
       if (method === "GET" && rest === "/files") return json(200, [{ name: "case.scf", size: 2048 }, { name: "case.struct", size: 900 }]);

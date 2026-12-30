@@ -1229,6 +1229,46 @@ impl Manager {
         }
     }
 
+    /// The infrared and the Raman spectrum of the phonons of a job, asked of the engine (`spectra case
+    /// options...` in the directory of the job, where nothing is written): its answer, one JSON object.
+    ///
+    /// # Errors
+    /// `NotFound` for an unknown job; `Invalid` with the engine's message if it refuses (no engine, no phonons,
+    /// no intensities, an option out of range); `Io` if the process cannot be made.
+    pub fn spectra(&self, id: &str, options: &[String]) -> Result<String> {
+        let dir = self.case_dir(id)?;
+        let engine = self
+            .inner
+            .engine
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("no engine is configured".into()))?;
+        let run = Command::new(&engine.program)
+            .args(&engine.arguments)
+            .args(["spectra", CASE])
+            .args(options)
+            .current_dir(&dir)
+            .stdin(Stdio::null())
+            .env("OMP_NUM_THREADS", "1")
+            .output()
+            .map_err(io("running the engine for the spectra"))?;
+        let last = |bytes: &[u8]| {
+            String::from_utf8_lossy(bytes)
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .to_string()
+        };
+        if run.status.success() {
+            Ok(last(&run.stdout))
+        } else {
+            let message = last(&run.stderr);
+            Err(Error::Invalid(
+                message.strip_prefix("invalid input: ").unwrap_or(&message).to_string(),
+            ))
+        }
+    }
+
     /// Create a job and put it in the queue.
     ///
     /// # Errors

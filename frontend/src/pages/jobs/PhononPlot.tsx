@@ -1,14 +1,14 @@
 import { Download } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "../../components/ui/Button";
-import { SelectField } from "../../components/ui/Field";
+import { SelectField, TextField } from "../../components/ui/Field";
 import { Facts } from "../../components/ui/Panel";
 import { ErrorState, LoadingState } from "../../components/ui/States";
 import { downloadText, fileStem } from "../../lib/download";
 import { columnsCsv, dispersionCsv, inUnit, type FrequencyUnit } from "../../lib/jobs";
 import { useAsyncData } from "../../lib/useAsyncData";
 import { api, ApiError } from "../../services/api";
-import type { JobDetail, PhononResult } from "../../types/api";
+import type { JobDetail, PhononResult, VibrationalSpectraRequest } from "../../types/api";
 import { energyTicks } from "./BandPlot";
 
 const WIDTH = 600;
@@ -168,7 +168,127 @@ function allowed(value: boolean | null): string {
   return value === null ? "not determined" : value ? "allowed" : "–";
 }
 
-function Result({ result, name }: { result: PhononResult; name: string }) {
+/** A number typed into a field, if it is one within the limits. */
+function typed(text: string, low: number, high: number): number | null {
+  const value = Number(text.trim());
+  return /^\d+(\.\d+)?$/.test(text.trim()) && value >= low && value <= high ? value : null;
+}
+
+/**
+ * The infrared and the Raman spectrum, drawn by the engine from the lines: every line a Lorentzian of the width given here.
+ * The width is entered in cm⁻¹, as spectra are measured; the engine is asked in THz.
+ */
+function Spectra({ jobId, result, unit, stem }: { jobId: string; result: PhononResult; unit: FrequencyUnit; stem: string }) {
+  const perThz = result.units.cm_per_thz;
+  const [width, setWidth] = useState("5");
+  const [laser, setLaser] = useState("");
+  const [temperature, setTemperature] = useState("300");
+  const [asked, setAsked] = useState<VibrationalSpectraRequest>({ width_thz: 5 / perThz });
+  const load = useCallback(() => api.phononSpectra(jobId, asked), [jobId, asked]);
+  const drawn = useAsyncData(load);
+  const hasRaman = result.intensities.raman;
+  const widthValue = typed(width, 0.05, 1000);
+  const laserValue = laser.trim() === "" ? null : typed(laser, 100, 20000);
+  const temperatureValue = typed(temperature, 0, 5000);
+  const widthError = widthValue === null ? "A width from 0.05 to 1000 cm⁻¹." : undefined;
+  const laserError = laser.trim() !== "" && laserValue === null ? "A wavelength from 100 to 20000 nm, or nothing." : undefined;
+  const temperatureError = laser.trim() !== "" && temperatureValue === null ? "A temperature from 0 to 5000 K." : undefined;
+  const ready = widthValue !== null && laserError === undefined && temperatureError === undefined;
+  const draw = () => {
+    if (widthValue === null) return;
+    setAsked({
+      width_thz: widthValue / perThz,
+      ...(hasRaman && laserValue !== null && temperatureValue !== null ? { laser_nm: laserValue, temperature_k: temperatureValue } : {}),
+    });
+  };
+  const spectra = drawn.data;
+  const xs = spectra === null ? [] : spectra.frequencies.map((thz) => inUnit(thz, unit));
+  return (
+    <div className="stack">
+      <h3>Spectra</h3>
+      <div className="toolbar">
+        <TextField label="Width of the lines" value={width} onChange={setWidth} unit="cm⁻¹" numeric error={widthError} hint="Full width at half maximum. Chosen, not calculated." />
+        {hasRaman && (
+          <TextField
+            label="Light of the Raman experiment"
+            value={laser}
+            onChange={setLaser}
+            unit="nm"
+            numeric
+            error={laserError}
+            hint="Wavelength, for instance 532. Empty: the activities are drawn as they are."
+          />
+        )}
+        {hasRaman && laser.trim() !== "" && <TextField label="Temperature" value={temperature} onChange={setTemperature} unit="K" numeric error={temperatureError} />}
+        <Button variant="secondary" onClick={draw} disabled={!ready || drawn.loading}>
+          Draw
+        </Button>
+        {spectra !== null && (
+          <Button
+            variant="secondary"
+            onClick={() =>
+              downloadText(
+                `${stem}-vibrational-spectra.csv`,
+                columnsCsv([
+                  { name: "frequency_thz", values: spectra.frequencies },
+                  ...(spectra.infrared ? [{ name: `infrared (${spectra.infrared.units})`, values: spectra.infrared.spectrum }] : []),
+                  ...(spectra.raman ? [{ name: `raman ${spectra.raman.quantity} (${spectra.raman.units})`, values: spectra.raman.spectrum }] : []),
+                ]),
+                "text/csv",
+              )
+            }
+          >
+            <Download size={16} aria-hidden /> Spectra (CSV)
+          </Button>
+        )}
+      </div>
+      {spectra === null ? (
+        drawn.loading ? (
+          <LoadingState label="Drawing the spectra…" />
+        ) : (
+          <ErrorState title="The spectra could not be drawn" error={drawn.error} onRetry={drawn.reload} />
+        )
+      ) : (
+        <>
+          {spectra.infrared && (
+            <Curve
+              xs={xs}
+              ys={spectra.infrared.spectrum}
+              label={`Infrared spectrum: ${spectra.infrared.lines.length} lines of width ${(spectra.width_thz * perThz).toFixed(1)} cm⁻¹`}
+              xName={`frequency (${unitName(unit)})`}
+              yName={`Infrared intensity (${spectra.infrared.units.replace("e^2", "e²")})`}
+            />
+          )}
+          {spectra.raman && (
+            <Curve
+              xs={xs}
+              ys={spectra.raman.spectrum}
+              label={`Raman spectrum: ${spectra.raman.lines.length} lines of width ${(spectra.width_thz * perThz).toFixed(1)} cm⁻¹`}
+              xName={`frequency (${unitName(unit)})`}
+              yName={
+                spectra.raman.quantity === "stokes_intensity"
+                  ? `Intensity of the Stokes lines for light of ${spectra.raman.laser_nm ?? 0} nm at ${spectra.raman.temperature_k ?? 0} K (${spectra.raman.units})`
+                  : `Raman activity (${spectra.raman.units.replace("angstrom^4", "Å⁴")})`
+              }
+            />
+          )}
+          <p className="muted">
+            Every line of the tables above as a Lorentzian of the same width, with the area of the line, added up by the engine. {spectra.note} So the heights depend on the width
+            given here, the areas do not.
+            {spectra.raman?.quantity === "stokes_intensity"
+              ? " The Raman spectrum is that of the Stokes lines of a powder: every activity times (ν₀ − ν)⁴/ν × (n + 1), with the frequency ν₀ of the light and the number n of phonons at the temperature, relative to the strongest line. Still far from resonance, and without the response of the instrument."
+              : spectra.raman
+                ? " The Raman spectrum is drawn from the activities as they are; with the wavelength of the light they become the intensities of the Stokes lines at a temperature."
+                : ""}
+            {[...(spectra.infrared?.left_out ?? []), ...(spectra.raman?.left_out ?? [])].length > 0 ? " Modes with an imaginary frequency are left out." : ""}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Result({ result, name, jobId }: { result: PhononResult; name: string; jobId: string }) {
   const [unit, setUnit] = useState<FrequencyUnit>("THz");
   const [quantity, setQuantity] = useState<(typeof THERMAL)[number]["value"]>("heat_capacity");
   const stem = fileStem(name, "calculation");
@@ -426,6 +546,7 @@ function Result({ result, name }: { result: PhononResult; name: string }) {
           )}
         </div>
       )}
+      {(infrared !== null || raman !== null) && <Spectra jobId={jobId} result={result} unit={unit} stem={stem} />}
       {charges !== false && (
         <div className="stack">
           <h3>Born effective charges</h3>
@@ -644,7 +765,7 @@ export function PhononPanel({ detail, live }: { detail: JobDetail; live: boolean
     <div className="stack">
       <Displacements detail={detail} />
       {result.data !== null ? (
-        <Result result={result.data} name={detail.job.name} />
+        <Result result={result.data} name={detail.job.name} jobId={jobId} />
       ) : result.loading ? (
         <LoadingState label="Reading the phonons…" />
       ) : missing ? (

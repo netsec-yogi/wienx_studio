@@ -633,6 +633,15 @@ impl App {
                     .map_err(|_| Failure::not_found("the phonons of this calculation cannot be read"))?;
                 ok(&phonons)
             }
+            ("POST", ["jobs", id, "phonons", "spectra"]) => {
+                // drawn by the engine from the lines of the phonon calculation; nothing is computed here
+                let asked: jobs::VibrationalSpectra = parse(body, "request for spectra")?;
+                let options = jobs::spectra_options(&asked).map_err(Failure::bad)?;
+                let answer = self.jobs.spectra(id, &options)?;
+                let value: Value = serde_json::from_str(&answer)
+                    .map_err(|_| Failure::new(500, "engine", format!("the engine answered '{answer}'")))?;
+                Ok((200, value))
+            }
             ("GET", ["jobs", id, "log"]) => ok(&json!({ "text": self.jobs.log(id, jobs::TEXT_LIMIT)? })),
             ("GET", ["jobs", id, "files"]) => ok(&self.jobs.files(id)?),
             ("GET", ["jobs", id, "files", name]) => {

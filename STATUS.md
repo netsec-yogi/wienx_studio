@@ -1243,9 +1243,19 @@ without symmetry, 7 in which the original fails.
     end-to-end step on silicon (which asks for the activities through the dialog and reads the table).
     Gates (2026-12-29): 500 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed (the end-to-end
     steps in a run of their own after two corrections of their script; the sources were those of the gate).
+  - *Drawn infrared and Raman spectra* (2026-12-30; D-074). `wienx spectra case [-width THz] [-laser NM
+    [-temperature K]]` turns the lines of a phonon calculation with infrared intensities or Raman activities
+    into curves: every line a Lorentzian of its area and of one width, which is chosen and not calculated;
+    with the wavelength of the light the Raman activities become Stokes intensities at a temperature,
+    `S (ν₀ − ν)⁴/ν (n + 1)`, relative to the strongest line. The page of the phonons has the section
+    "Spectra" (width in cm⁻¹, light, temperature, "Draw", CSV), which asks the engine through
+    `POST /jobs/{id}/phonons/spectra`. Evidence: three unit tests of the engine (area, place, height and half
+    width of a line; the Stokes factor at 0 K and 300 K; refusals), a test of the API options, the silicon
+    test of the engine (one line at the optical mode, area 1), a test of the page. Limits: no calculated
+    widths, relative and not absolute Raman intensities, no response of an instrument, transverse modes only.
   - *Limits of the Raman activities.* Far from resonance and at zero frequency of the light (Placzek), with
     the dielectric tensor of independent particles: no local fields, no excitons, the gap of the functional.
-    Activities, not a spectrum: no factor of the laser frequency and the temperature, no widths, nothing drawn.
+    No calculated widths (the drawn spectra take a chosen one, D-074).
     The modes are the transverse ones; for a longitudinal mode of a polar crystal the electro-optic part is
     missing. The k-points decide the result and nothing tests them: for silicon the derivative moved between
     17.0 and 20.4 Å² on meshes of 24³ to 40³ points in the cubic cell (19.3, 17.0, 20.4: not even in one

@@ -15,6 +15,7 @@ mod phonons;
 mod polarization;
 mod positions;
 mod programs;
+mod spectra;
 mod volume;
 
 use std::process::ExitCode;
@@ -382,6 +383,14 @@ const USAGE: &str = "usage:
   wienx phonopy                     whether Phonopy is found on this machine and which: one line of JSON
                                     (the Python named by WIENX_PHONOPY_PYTHON, that of the command
                                     phonopy, python3, ~/.local/phonopy-venv/bin/python, in this order)
+  wienx spectra <case> [-width THZ] [-laser NM [-temperature K]]
+                                    the infrared and the Raman spectrum of the phonon calculation in this
+                                    directory (case.phonons.json with -born or -raman), one line of JSON:
+                                    every line as a Lorentzian of the full width at half maximum THZ
+                                    (0.15), which is chosen and not calculated. With -laser the Raman
+                                    activities become the intensities of the Stokes lines for light of
+                                    that wavelength at K kelvin (300), relative to the strongest line.
+                                    Nothing is written
   wienx afminput CASE [-find | -shift X,Y,Z | -op \"R R R T; R R R T; R R R T\"]
                                     the rules CASE.inclmcopy_st for an antiferromagnet (afminput): the atoms
                                     that change places between the spins and the lattice harmonics that
@@ -709,6 +718,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["testconv", case, ref options @ ..] => programs::testconv(case, options),
         ["calculate", case, ref options @ ..] => calculate::calculate(case, options),
         ["estimate", case, ref options @ ..] => estimate::estimate(case, options),
+        ["spectra", case, ref options @ ..] => spectra::spectra(case, options),
         ["phonopy"] => {
             // one line of JSON, for the application
             match phonons::find() {

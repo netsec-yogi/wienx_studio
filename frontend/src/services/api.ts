@@ -20,6 +20,8 @@ import type {
   NewCalculation,
   Operation,
   PhononResult,
+  VibrationalSpectra,
+  VibrationalSpectraRequest,
   PhonopyAvailability,
   PostProcessing,
   Project,
@@ -272,6 +274,8 @@ export const api = {
   jobDos: (jobId: string) => request<DensityOfStates>("GET", `/jobs/${id(jobId)}/dos`, undefined, "Read the densities of states"),
   jobOptics: (jobId: string) => request<OpticalSpectra>("GET", `/jobs/${id(jobId)}/optics`, undefined, "Read the optical spectra"),
   jobPhonons: (jobId: string) => request<PhononResult>("GET", `/jobs/${id(jobId)}/phonons`, undefined, "Read the phonons"),
+  phononSpectra: (jobId: string, asked: VibrationalSpectraRequest) =>
+    request<VibrationalSpectra>("POST", `/jobs/${id(jobId)}/phonons/spectra`, asked, "Draw the spectra"),
   phonopy: () => request<PhonopyAvailability>("GET", "/system/phonopy", undefined, "Look for Phonopy"),
   jobBands: (jobId: string) => request<BandStructure>("GET", `/jobs/${id(jobId)}/bands`, undefined, "Read the band structure"),
   jobFiles: (jobId: string) => request<JobFile[]>("GET", `/jobs/${id(jobId)}/files`, undefined, "List the files of the calculation"),

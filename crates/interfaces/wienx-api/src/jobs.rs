@@ -928,6 +928,54 @@ fn mesh_options(s: &CalculationSettings) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// What `POST /jobs/{id}/phonons/spectra` is asked: how the lines of a phonon calculation are drawn.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VibrationalSpectra {
+    /// Full width at half maximum of every line in THz (the engine takes 0.15 if it is missing).
+    pub width_thz: Option<f64>,
+    /// Wavelength of the light of a Raman experiment in nm: the Raman spectrum is then made of Stokes
+    /// intensities.
+    pub laser_nm: Option<f64>,
+    /// Temperature of the Stokes intensities in K (the engine takes 300).
+    pub temperature_k: Option<f64>,
+}
+
+/// The options of `wienx spectra` for a request.
+///
+/// # Errors
+/// A message for a number out of range or a temperature without light.
+pub fn spectra_options(asked: &VibrationalSpectra) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    if let Some(width) = asked.width_thz {
+        if !(0.001..=30.0).contains(&width) {
+            return Err(format!(
+                "the width of the lines must be between 0.001 and 30 THz, got {width}"
+            ));
+        }
+        out.extend(["-width".to_string(), width.to_string()]);
+    }
+    match (asked.laser_nm, asked.temperature_k) {
+        (None, Some(_)) => return Err("a temperature needs the wavelength of the light as well".into()),
+        (None, None) => {}
+        (Some(laser), temperature) => {
+            if !(100.0..=20_000.0).contains(&laser) {
+                return Err(format!(
+                    "the wavelength of the light must be between 100 and 20000 nm, got {laser}"
+                ));
+            }
+            out.extend(["-laser".to_string(), laser.to_string()]);
+            if let Some(t) = temperature {
+                if !(0.0..=5000.0).contains(&t) {
+                    return Err(format!("the temperature must be between 0 and 5000 K, got {t}"));
+                }
+                out.extend(["-temperature".to_string(), t.to_string()]);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The options of `wienx kmesh` for a calculation: how the symmetry is found and which mesh is asked for.
 ///
 /// # Errors
@@ -1371,6 +1419,26 @@ mod tests {
         assert!(
             serde_json::from_value::<CalculationSettings>(json!({ "position_optimization": { "steps": 3 } })).is_err()
         );
+    }
+
+    #[test]
+    fn a_request_for_spectra_becomes_the_options_of_the_engine() {
+        let of = |v: serde_json::Value| spectra_options(&serde_json::from_value::<VibrationalSpectra>(v).unwrap());
+        assert_eq!(of(json!({})).unwrap(), Vec::<String>::new());
+        assert_eq!(of(json!({ "width_thz": 0.3 })).unwrap(), ["-width", "0.3"]);
+        assert_eq!(
+            of(json!({ "width_thz": 0.3, "laser_nm": 532, "temperature_k": 77 })).unwrap(),
+            ["-width", "0.3", "-laser", "532", "-temperature", "77"]
+        );
+        assert!(of(json!({ "width_thz": 0 })).unwrap_err().contains("0.001 and 30"));
+        assert!(of(json!({ "laser_nm": 50 })).unwrap_err().contains("100 and 20000"));
+        assert!(of(json!({ "temperature_k": 300 }))
+            .unwrap_err()
+            .contains("needs the wavelength"));
+        assert!(of(json!({ "laser_nm": 532, "temperature_k": -1 }))
+            .unwrap_err()
+            .contains("0 and 5000"));
+        assert!(serde_json::from_value::<VibrationalSpectra>(json!({ "width": 1 })).is_err());
     }
 
     #[test]
