@@ -16,6 +16,7 @@ mod polarization;
 mod positions;
 mod programs;
 mod spectra;
+mod spheres;
 mod volume;
 
 use std::process::ExitCode;
@@ -201,6 +202,18 @@ const USAGE: &str = "usage:
                                     on a mesh of its own lapw1 therefore runs again with eigenvalues 1.5 Ry
                                     further up (at most three times) while the curves would end below -emax;
                                     -de E: instead once, up to E Ry above the Fermi energy
+  wienx spheres CASE [-sgroup | -exact T] [-setrmt] [-rmt ATOM:ELEMENT:RMT,...] [-nn F]
+                                    the spheres a calculation with these choices would start with: after
+                                    sgroup if asked for, with the radii of the file or those of setrmt
+                                    (-setrmt), and with radii given by hand for single inequivalent atoms
+                                    (-rmt 1:Si:2.10,2:O:1.60: number in the struct file, element as a check
+                                    of the number, bohr). Runs nn as x nn of WIEN2k with the factor F
+                                    (2: neighbours up to F times the nearest distance) and prints one line
+                                    of JSON: every atom with its radius, the radius setrmt would choose,
+                                    its neighbours, its coordination, the distance between its sphere and
+                                    the nearest, the pairs that overlap, and the output of nn. nn sets no
+                                    radius; overlapping spheres are reported, not changed. Meant for a
+                                    copy of the struct file (it writes the files of sgroup, setrmt and nn)
   wienx kmesh CASE [-sgroup | -exact T] (-numk N | -numk 0 N1 N2 N3 | -numk -1 SPACING) [-nokshift]
                                     the k-mesh a calculation with these choices would get: runs the steps of
                                     the initialisation that fix it (sgroup if asked for, nn, symmetry, kgen)
@@ -425,7 +438,7 @@ const USAGE: &str = "usage:
   wienx init CASE [-prec 0|1|2|3[n]] [-numk N | -numk 0 N1 N2 N3 | -numk -1 DK] [-nometal] [-vxc NAME|N]
              [-ecut RY] [-rkmax X] [-lvns L] [-lmax L] [-gmax G] [-fftfac F] [-fft N1 N2 N3] [-autofft]
              [-mix X] [-fermit RY] [-fermits RY] [-nokshift] [-hdlo] [-nohdlo] [-sp] [-moments LETTERS]
-             [-red X]
+             [-red X] [-rmt ATOM:ELEMENT:RMT,...] [-nn F]
                                     the initialisation of a calculation from CASE.struct alone (init_lapw in
                                     batch mode with instgen_lapw): nn, symmetry, atomic configurations,
                                     lstart, the inputs of the cycle with the choices of the precision,
@@ -690,6 +703,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["lapw0", case, ref options @ ..] => programs::lapw0(case, options),
         ["lapw1", case, ref options @ ..] => programs::lapw1(case, options),
         ["kmesh", case, ref options @ ..] => init::kmesh_preview(case, options),
+        ["spheres", case, ref options @ ..] => spheres::spheres(case, options),
         ["optimize", case, ref options @ ..] => volume::optimize(case, options),
         ["eosfit", case, ref options @ ..] => volume::eosfit(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),

@@ -1588,6 +1588,132 @@ describe("calculations", () => {
     expect("kpoints" in sent.settings).toBe(false);
   }, 20000);
 
+  it("takes sphere radii by hand, has them checked by nn and starts only with radii that were accepted", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "radii" } });
+
+    // the section stands before the choice of the symmetry
+    const section = dialog.getByText("RMT / X nn Parameters");
+    expect(section.compareDocumentPosition(dialog.getByLabelText("Symmetry")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // without it nothing about spheres is asked or sent
+    expect(backend.requests("POST", "/jobs/spheres")).toHaveLength(0);
+
+    // the atoms and their automatic radii are the engine's
+    fireEvent.click(dialog.getByLabelText("Enable manual RMT configuration"));
+    const radii = within(await dialog.findByRole("table", { name: "Sphere radii" }));
+    expect(backend.requests("POST", "/jobs/spheres")[0]?.body).toMatchObject({ project_id: PROJECT.id, settings: {} });
+    expect(radii.getAllByRole("row")).toHaveLength(3);
+    expect(radii.getByText("11")).toBeTruthy();
+    expect(radii.getAllByText("bohr (a.u.)")).toHaveLength(2);
+    const sodium = dialog.getByLabelText<HTMLInputElement>("RMT of atom 1 (Na)");
+    const chlorine = dialog.getByLabelText<HTMLInputElement>("RMT of atom 2 (Cl)");
+    expect([sodium.value, chlorine.value]).toEqual(["2.5", "2.5"]);
+    expect(radii.getAllByText("Not checked")).toHaveLength(2);
+
+    // what is typed is checked as it is typed; a wrong number cannot be sent to nn
+    fireEvent.change(sodium, { target: { value: "abc" } });
+    expect(radii.getByText("Invalid")).toBeTruthy();
+    expect(radii.getByText("Not a number.")).toBeTruthy();
+    const run = dialog.getByRole("button", { name: "Run X nn" });
+    expect(run.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(sodium, { target: { value: "7" } });
+    expect(radii.getByText("Must be between 0.3 and 5 bohr.")).toBeTruthy();
+    fireEvent.change(sodium, { target: { value: "1.5" } });
+    expect(radii.getByText("Warning")).toBeTruthy();
+    expect(radii.getByText(/Much smaller than the 2\.50 bohr that setrmt would choose/)).toBeTruthy();
+
+    // a start without the check is refused, and says why
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("Run X nn for these radii first: the spheres are checked before the calculation starts.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+
+    // overlapping spheres: nn names the pair, nothing is changed, nothing can be accepted
+    fireEvent.change(sodium, { target: { value: "2.9" } });
+    fireEvent.click(run);
+    expect(await dialog.findByText(/The spheres of atom 1 \(Na\) and atom 2 \(Cl\) overlap by 0\.0710 bohr/)).toBeTruthy();
+    expect(backend.requests("POST", "/jobs/spheres")[1]?.body).toMatchObject({
+      settings: { radii: [{ atom: 1, element: "Na", radius: "2.9" }, { atom: 2, element: "Cl", radius: "2.5" }] },
+    });
+    expect(sodium.value).toBe("2.9");
+    expect(radii.getAllByText("Invalid")).toHaveLength(2);
+    const accept = dialog.getByRole("button", { name: "Accept RMT settings and continue" });
+    expect(accept.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("Spheres overlap: change the radii and run X nn again.")).toBeTruthy();
+
+    // one radius for all sites of an element, unless that is switched off; the automatic values come back on request
+    fireEvent.click(dialog.getByRole("button", { name: "Restore automatic values" }));
+    expect([sodium.value, chlorine.value]).toEqual(["2.5", "2.5"]);
+    fireEvent.change(sodium, { target: { value: "2.6" } });
+    fireEvent.change(chlorine, { target: { value: "2.7" } });
+    // a check belongs to the radii it was made for
+    expect(dialog.getByText("The radii, the factor or the structure changed since nn was run.")).toBeTruthy();
+    expect(dialog.queryByRole("table", { name: "Nearest neighbours" })).toBeNull();
+
+    // nn with a factor of the user's: neighbours, distances, coordination, and its output
+    fireEvent.click(dialog.getByLabelText("Enable X nn"));
+    const factor = dialog.getByLabelText("Nearest-neighbour distance factor (f)");
+    fireEvent.change(factor, { target: { value: "20" } });
+    expect(dialog.getByText("The factor must be a number from 1 to 10.")).toBeTruthy();
+    expect(run.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(factor, { target: { value: "3" } });
+    fireEvent.click(run);
+    const neighbours = within(await dialog.findByRole("table", { name: "Nearest neighbours" }));
+    expect(dialog.getByText("No spheres overlap (x nn (factor 3)).")).toBeTruthy();
+    expect(neighbours.getAllByText("5.3290")).toHaveLength(2);
+    expect(neighbours.getAllByText("5.3000")).toHaveLength(2);
+    expect(neighbours.getAllByText("0.0290")).toHaveLength(2);
+    expect(neighbours.getByText("6 × Cl at 5.329")).toBeTruthy();
+    expect(radii.getAllByText("Valid")).toHaveLength(2);
+    expect(dialog.queryByLabelText("Output of X nn")).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "View X nn output" }));
+    expect(dialog.getByLabelText("Output of X nn").textContent).toContain("RMT(  1)=2.60000 AND RMT(  2)=2.70000");
+
+    // valid radii still have to be accepted
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("Accept the radii that X nn found valid to go on.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.click(dialog.getByRole("button", { name: "Accept RMT settings and continue" }));
+    expect(dialog.getByText(/^Accepted: the calculation starts with these radii/)).toBeTruthy();
+
+    // another symmetry choice gives other atoms: radii typed for the old ones are not carried over in silence
+    fireEvent.change(dialog.getByLabelText("Symmetry"), { target: { value: "find4" } });
+    expect(dialog.queryByRole("table", { name: "Sphere radii" })).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Read the atoms of the structure" }));
+    expect(await dialog.findByText(/The atoms of the structure are other ones than those the radii were typed for/)).toBeTruthy();
+    expect(dialog.getByLabelText<HTMLInputElement>("RMT of atom 3 (Cl 2)").value).toBe("2.5");
+    // back to the first structure: its atoms are read again, and the radii are typed for them
+    fireEvent.change(dialog.getByLabelText("Symmetry"), { target: { value: "find" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Read the atoms of the structure" }));
+    await dialog.findByRole("table", { name: "Sphere radii" });
+    await waitFor(() => expect(dialog.queryByLabelText("RMT of atom 3 (Cl 2)")).toBeNull());
+    fireEvent.change(dialog.getByLabelText("RMT of atom 1 (Na)"), { target: { value: "2.6" } });
+    fireEvent.click(dialog.getByLabelText("Same radius for all sites of an element"));
+    fireEvent.change(dialog.getByLabelText("RMT of atom 2 (Cl)"), { target: { value: "2.7" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Run X nn" }));
+    await dialog.findByRole("table", { name: "Nearest neighbours" });
+    fireEvent.click(dialog.getByRole("button", { name: "Accept RMT settings and continue" }));
+
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings).toMatchObject({
+      radii: [{ atom: 1, element: "Na", radius: "2.6" }, { atom: 2, element: "Cl", radius: "2.7" }],
+      nn_factor: "3",
+    });
+    // the radii stay with the calculation and are shown with it
+    expect(await screen.findByText("atom 1 (Na) 2.6 bohr, atom 2 (Cl) 2.7 bohr")).toBeTruthy();
+    expect(screen.getByText("spheres checked before the symmetry was set up, neighbours up to 3 × the nearest distance")).toBeTruthy();
+  }, 30000);
+
   it("selects several atoms and layers, deletes them after a confirmation, and adds vacuum", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);

@@ -623,6 +623,9 @@ fn stages(
             programs::replace(&given, &wienx_core::files::read(&structure)?)?;
         }
         prepare(case, (find_symmetry, exact, set_radii), for_init)?;
+        if let Some(found) = crate::spheres::asked(case, for_init)? {
+            record.add(found);
+        }
         if let Some(operation) = between {
             // the rules of the antiferromagnet, for the struct file as the initialisation left it
             let _ = std::fs::remove_file(format!("{case}.inclmcopy"));

@@ -5,7 +5,9 @@ import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { formatBytes } from "../../lib/format";
 import { NO_OPTICS, PARTS, bandPathError, decimalError, hubbardError, integerError, opticsErrors, opticsSettings, spinOperationError, tripleError, type HubbardRow } from "../../lib/jobs";
+import { NO_SPHERES, spheresError, spheresSettings } from "../../lib/spheres";
 import { OpticsFields } from "./OpticsFields";
+import { SpheresSection } from "./SpheresSection";
 import { ApiError, api } from "../../services/api";
 import { useApp } from "../../state/contexts";
 import type { CalculationSettings, JobSummary, KMeshPreview, NewCalculation, PhonopyAvailability, Project } from "../../types/api";
@@ -216,6 +218,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [refinements, setRefinements] = useState("1");
   const [volumeTolerance, setVolumeTolerance] = useState("0.1");
   const [reduction, setReduction] = useState("");
+  const [spheres, setSpheres] = useState(NO_SPHERES);
   const [supercell, setSupercell] = useState<[string, string, string]>(["2", "2", "2"]);
   const [displacement, setDisplacement] = useState("0.01");
   const [qMesh, setQMesh] = useState<[string, string, string]>(["16", "16", "16"]);
@@ -402,6 +405,16 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     if (tolerance !== undefined) chosen.symmetry_tolerance = tolerance;
     return chosen;
   };
+  // what the atoms and their automatic radii depend on: radii typed and a check by nn belong to exactly these
+  const structureKey = JSON.stringify([project, source, file?.name, file?.size, symmetry, source === "file" ? radii : "set"]);
+  const spheresBlocked = spheresError(spheres, structureKey, Number(precision), reduction);
+  const spheresRequest = (chosen: Pick<CalculationSettings, "radii" | "nn_factor">): NewCalculation | null => {
+    if (project === "" || errors.file !== null || errors.structure !== null) return null;
+    const body: NewCalculation = { project_id: project, name: "spheres", settings: { ...symmetrySettings(), ...chosen } };
+    if (source === "file" && radii === "set") body.settings = { ...body.settings, set_radii: true };
+    if (source === "file" && file !== null) body.struct_file = file.text;
+    return body;
+  };
   // what the count of k-points depends on: a count shown belongs to exactly these choices
   const meshKey = JSON.stringify([project, source, file?.name, file?.size, symmetry, kpoints, divisions, kshift]);
   const meshNamed = kpoints.trim() !== "" || divisions.every((text) => text.trim() !== "");
@@ -425,7 +438,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (invalid || project === "") return;
+    if (invalid || spheresBlocked !== null || project === "") return;
     const settings: CalculationSettings = { precision: Number(precision) as 0 | 1 | 2 | 3, functional };
     Object.assign(settings, meshSettings());
     if (rkmax.trim() !== "") settings.rkmax = rkmax.trim();
@@ -458,6 +471,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     Object.assign(settings, opticsSettings(optics));
     if (source === "file" && radii === "set") settings.set_radii = true;
     if (reduction.trim() !== "") settings.radius_reduction = reduction.trim();
+    Object.assign(settings, spheresSettings(spheres));
     if (series) {
       settings.volume_optimization = {
         range_percent: Number(volumeRange),
@@ -950,6 +964,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             </p>
           </fieldset>
         )}
+        <SpheresSection choice={spheres} onChange={setSpheres} structureKey={structureKey} request={spheresRequest} precision={Number(precision)} error={touched ? spheresBlocked : null} />
         <div className="grid grid--2">
           <SelectField
             label="Symmetry"

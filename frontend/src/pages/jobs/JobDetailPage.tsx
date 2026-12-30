@@ -1,3 +1,4 @@
+import { describeRadii, optionOf } from "../../lib/spheres";
 import { ArrowLeft, Ban, ChartLine, Check, CircleStop, Minus, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "../../components/ui/Button";
@@ -430,6 +431,8 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               ...(job.hubbard_options == null ? [] : [{ label: "Hubbard U", value: describeHubbard(job.hubbard_options) ?? <code>{job.hubbard_options.join(" ")}</code> }]),
               ...(job.phonon_options == null ? [] : [{ label: "Phonons", value: <code>{job.phonon_options.join(" ")}</code> }]),
               { label: "Sphere radii", value: job.set_radii ? "set from the neighbour distances (setrmt)" : "as in the struct file" },
+              ...(describeRadii(job.init_options) === null ? [] : [{ label: "Radii by hand", value: describeRadii(job.init_options) }]),
+              ...(optionOf(job.init_options, "-nn") === null ? [] : [{ label: "X nn", value: `spheres checked before the symmetry was set up, neighbours up to ${optionOf(job.init_options, "-nn")} × the nearest distance` }]),
               { label: "Threads", value: job.threads === null ? "chosen by the engine (all cores)" : String(job.threads) },
               {
                 label: "Processor time",

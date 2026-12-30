@@ -533,6 +533,23 @@ impl App {
                     .map_err(|_| Failure::new(500, "engine", format!("the engine answered '{answer}'")))?;
                 Ok((200, value))
             }
+            ("POST", ["jobs", "spheres"]) => {
+                let new: jobs::NewCalculation = parse(body, "calculation request")?;
+                self.store.get(&new.project_id)?;
+                if !self.jobs.has_engine() {
+                    return Err(Failure::new(
+                        503,
+                        "unavailable",
+                        "this installation has no engine to run calculations",
+                    ));
+                }
+                let (struct_file, from_structure) = self.struct_file_of(&new)?;
+                let options = jobs::spheres_options(&new, from_structure).map_err(Failure::bad)?;
+                let answer = self.jobs.spheres(&struct_file, &options)?;
+                let value: Value = serde_json::from_str(&answer)
+                    .map_err(|_| Failure::new(500, "engine", format!("the engine answered '{answer}'")))?;
+                Ok((200, value))
+            }
             ("GET", ["jobs", id]) => {
                 let (job, progress) = (self.jobs.get(id)?, self.jobs.progress(id)?);
                 let mut answer = jobs::summary(&job, &progress);

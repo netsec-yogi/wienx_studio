@@ -1167,3 +1167,35 @@ fieldset.stack > legend {
   border: 1.5px solid var(--bg-raised, var(--bg));
   pointer-events: none;
 }
+
+/* Sphere radii and nn in a new calculation */
+.spheres {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.spheres__body {
+  padding: var(--space-3) var(--space-4);
+}
+
+.spheres__radius {
+  width: 7.5em;
+}
+
+.spheres__message {
+  display: block;
+  max-width: 34em;
+  white-space: normal;
+}
+
+.spheres__output {
+  max-height: 22em;
+  overflow: auto;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}

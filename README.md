@@ -65,6 +65,7 @@ Each command reads and writes the files of a case, like the program it replaces.
 
 ```
 wienx nn CASE                    # x nn
+wienx spheres CASE [-setrmt] [-rmt 1:Si:2.10,2:O:1.60] [-nn F]   # radii by hand, checked by nn; one line of JSON
 wienx sgroup CASE                # x sgroup
 wienx sgroup CASE -tol 0.0002 -exact   # not in WIEN2k: positions rounded to 4 decimals made exact for their symmetry
 wienx symmetry CASE              # x symmetry
@@ -133,6 +134,7 @@ The exit code is 0 if all is well, 1 if the result needs attention (atoms regrou
 | `validation/compare_relax.py WORKDIR [cycle\|difference\|methods]` | `wienx scf -fc` against `run_lapw -fc`; the force against the energy difference of displaced cells; `wienx calculate -positions` with the three methods on a cell with six free coordinates (about 8 minutes) |
 | `validation/compare_orb.py WORKDIR [prepare\|orb\|lapw1\|lapw2\|mixer\|cycle] [-cases a,b]` | Hubbard U: `wienx orb`, `lapw1 -orb`, `lapw2 -orb`, `mixer -orb` on the files of four iterations of `runsp_lapw -orb` of the original, and `wienx scf -orb` as a whole, on six cases (`prepare` runs the original; `JOBS` bounds the cases at a time) |
 | `validation/compare_phonons.py WORKDIR [si] [mg] [gete]` | Phonons (needs Phonopy, `WIENX_PHONOPY_PYTHON`): `wienx calculate -phonons` on silicon, its displaced cell in the original (`init_lapw`, `run_lapw -fc`), the forces file against the one of Phonopy's own WIEN2k interface; the forces in Phonopy's axes against a cycle without symmetry for a hexagonal lattice, and the sum of the forces carried to equivalent atoms for a rhombohedral one |
+| `validation/compare_spheres.py WORKDIR` | Sphere radii given by hand (`wienx spheres -rmt`) and nn with the factors 1.5, 2 and 3 against `nn` of WIEN2k on struct files with the same radii written independently: output file and every number of the answer. |
 | `validation/compare_phonopy_versions.py WORKDIR PYTHON [PYTHON ...]` | The Phonopy helper with several versions of Phonopy and spglib (one interpreter each; `tools/phonopy-requirements.txt` names the validated environment and the others tested): the same answers from the same requests of finished calculations. |
 | `validation/compare_raman.py WORKDIR [si] [flow] [zno]` | Raman activities: the element of the dielectric tensor that a displacement makes against `optic`, `joint`, `kram` of WIEN2k; its convergence; the workflow on silicon and ZnO (needs Phonopy). |
 | `validation/compare_afminput.sh WORKDIR [-golden]` | `wienx afminput` against the original (unchanged, and with its defect D-33 mended) on its three test cases and on Cr, FeF2 in two cells and MnTe; the rules of both are also tested on the densities of `dstart` (`afminput_density.py`) |

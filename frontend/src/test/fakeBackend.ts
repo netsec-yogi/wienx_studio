@@ -241,6 +241,54 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       const shifted = request.settings?.kmesh_shift !== false;
       return json(200, { divisions: mesh, points: mesh[0] * mesh[1] * mesh[2], irreducible: 29, shifted, shift_allowed: true, lattice: "F", atoms: 2 });
     }
+    if (key === "POST /jobs/spheres") {
+      // rock salt with the atoms 5.329 bohr apart; with an exact symmetry search the engine of this double finds a third atom
+      const request = body as NewCalculation;
+      const sites = [
+        { atom: 1, name: "Na", element: "Na", atomic_number: 11, estimate: 2.5 },
+        { atom: 2, name: "Cl", element: "Cl", atomic_number: 17, estimate: 2.5 },
+        ...(request.settings?.symmetry_tolerance === undefined ? [] : [{ atom: 3, name: "Cl 2", element: "Cl", atomic_number: 17, estimate: 2.5 }]),
+      ];
+      const given = request.settings?.radii ?? [];
+      const wrong = given.find((radius) => sites[radius.atom - 1]?.element !== radius.element);
+      if (wrong !== undefined) {
+        return json(400, { error: { code: "bad_request", message: `-rmt gives atom ${wrong.atom} as ${wrong.element}: the radii were given for another structure`, details: null } });
+      }
+      const distance = 5.329;
+      const radius = (atom: number) => Number(given.find((entry) => entry.atom === atom)?.radius ?? 2.5);
+      const factor = Number(request.settings?.nn_factor ?? "2");
+      const atoms = sites.map((site) => {
+        const other = site.atom === 1 ? 2 : 1;
+        const sum = radius(site.atom) + radius(other);
+        return {
+          ...site,
+          multiplicity: 4,
+          rmt: radius(site.atom),
+          by_hand: given.some((entry) => entry.atom === site.atom),
+          nearest: { atom: other, name: sites[other - 1]?.name ?? "", distance, sum_of_radii: sum, gap: distance - sum },
+          coordination: 6,
+          neighbours: [{ atom: other, name: sites[other - 1]?.name ?? "", distance, count: 6 }],
+          status: sum > distance ? "invalid" : "valid",
+          messages: sum > distance ? [`overlaps the sphere of atom ${other}`] : [],
+        };
+      });
+      const sum = radius(1) + radius(2);
+      const overlaps = sum > distance ? [{ atoms: [1, 2], names: ["Na", "Cl"], distance, sum_of_radii: sum, by: sum - distance }] : [];
+      return json(200, {
+        factor,
+        atoms,
+        overlaps,
+        warnings: [],
+        valid: overlaps.length === 0,
+        lattice: "F",
+        units: "bohr",
+        regrouped: false,
+        radii_from: request.struct_file === undefined || request.settings?.set_radii === true ? "setrmt" : "file",
+        symmetry_searched: request.settings?.find_symmetry ?? request.struct_file === undefined,
+        command: `x nn (factor ${factor})`,
+        output: ` ATOM:  1  EQUIV.  1  Na         AT   0.00000   0.00000   0.00000\n RMT(  1)=${radius(1).toFixed(5)} AND RMT(  2)=${radius(2).toFixed(5)}\n`,
+      });
+    }
     if (key === "POST /jobs") {
       const request = body as NewCalculation;
       const created: JobDetail = {
@@ -266,6 +314,11 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
           hubbard_options: request.settings?.hubbard === undefined ? null : ["-hubbard", "Ni:d:8:0.95", "-dc", "fll"],
           phonon_options: request.settings?.phonons === undefined ? null : ["-phonons", request.settings.phonons.supercell.join(",")],
           set_radii: request.struct_file === undefined || request.settings?.set_radii === true,
+          init_options: [
+            ...JOB.job.init_options,
+            ...(request.settings?.radii === undefined ? [] : ["-rmt", request.settings.radii.map((entry) => `${entry.atom}:${entry.element}:${entry.radius}`).join(",")]),
+            ...(request.settings?.nn_factor === undefined ? [] : ["-nn", request.settings.nn_factor]),
+          ],
         },
         elapsed_seconds: 1,
         can_continue: false,

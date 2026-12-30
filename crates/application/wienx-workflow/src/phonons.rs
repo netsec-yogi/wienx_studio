@@ -696,13 +696,15 @@ impl Unit {
 /// The options of the initialisation for a supercell of `cells` unit cells, from those of the unit cell: a
 /// number of k-points is divided by the number of primitive cells in the supercell (`centring` of them in
 /// one unit cell) and divisions by the cells along their axis (rounded up), so that the mesh is as dense in
-/// reciprocal space; the spheres are those of the unit cell (`-red` is left out: it was applied there).
+/// reciprocal space; the spheres are those of the unit cell (`-red` and `-rmt` are left out: they were applied
+/// there).
 pub(crate) fn supercell_options(for_init: &[&str], cells: [usize; 3], centring: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut words = for_init.iter();
     while let Some(word) = words.next() {
         match *word {
-            "-red" => {
+            // the radii are in the struct file of the supercell; the numbers of -rmt are those of the unit cell
+            "-red" | "-rmt" => {
                 words.next();
             }
             "-numk" => {

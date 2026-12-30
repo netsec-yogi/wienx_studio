@@ -161,6 +161,7 @@ and queued jobs become `interrupted`.
 | GET | `/jobs` | – | `[JobSummary]`, newest first |
 | GET | `/projects/{id}/jobs` | – | `[JobSummary]` of one project; 404 if the project does not exist |
 | POST | `/jobs` | `NewCalculation` | `JobSummary` (201); 404 unknown project; 422 `invalid_structure` if the text is not a struct file or the structure of the project cannot be written as one; 422 `no_structure` if no struct file is given and the project has no structure; 400 for settings out of range; 503 `unavailable` if the installation has no engine |
+| POST | `/jobs/spheres` | `NewCalculation` (the name is not used; `settings.find_symmetry`, `symmetry_tolerance`, `set_radii`, `radii` and `nn_factor` are read) | `SpheresPreview`: the spheres this calculation would start with and what nn says about them. The engine runs `sgroup` if the symmetry is looked for, `nn` (which may group the atoms anew, as in the initialisation), `setrmt` (always, for the estimates; its radii are taken for the structure of a project or with `set_radii`), writes the radii given by hand and runs `nn` with the factor, in a directory of its own, which is removed; no job is made. `{ factor, atoms: [{ atom (number in the struct file, from 1), name, element, atomic_number, multiplicity, rmt, estimate (the radius setrmt would choose), by_hand, nearest: { atom, name, distance, sum_of_radii, gap }, coordination (neighbours within 5 % of the nearest distance), neighbours: [{ atom, name, distance, count }] (those nearer than factor × nearest, as nn lists them), status: "valid" \| "warning" \| "invalid", messages }], overlaps: [{ atoms: [i, j], names, distance, sum_of_radii, by }], warnings, valid (no overlap), lattice, regrouped, radii_from: "file" \| "setrmt", symmetry_searched, command, output (the text of case.outputnn), units: "bohr" }`. Overlapping spheres are an answer (200, `valid: false`), not an error. 400 with the engine's message for radii whose elements are not those of the atoms numbered, a number beyond the atoms of the file, or a setting out of range; otherwise the errors of `POST /jobs` |
 | POST | `/jobs/kmesh` | `NewCalculation` (the name is not used; `settings.kmesh` or `settings.kpoints` is required) | `KMeshPreview`: the k-mesh this calculation would get. The engine runs the steps of the initialisation that fix it (`sgroup` if the symmetry is looked for, `nn`, `symmetry`, `kgen`) in a directory of its own, which is removed; no job is made. 400 with the engine's message when the mesh cannot be made (divisions the lattice does not allow, symmetry not found), or when no mesh is named; otherwise the errors of `POST /jobs` |
 | GET | `/jobs/{id}` | – | `JobDetail` |
 | POST | `/jobs/{id}/cancel` | – | `JobSummary`; a queued job leaves the queue, the process of a running one is ended, its files stay; 400 if the job has ended |
@@ -288,6 +289,19 @@ CalculationSettings   all optional; unknown entries are refused
   band_points: int 10..2000        only with band_structure: about how many k-points the path has (default 100)
   set_radii: bool                  set the sphere radii from the neighbour distances first, as setrmt_lapw
                                    (default false: the radii of the struct file)
+  radii: [{ atom: int, element: string, radius: string }]
+                                   sphere radii given by hand: the number of the inequivalent atom in the struct
+                                   file the initialisation works on (as POST /jobs/spheres lists the atoms), its
+                                   element (the engine refuses radii whose elements are not those of the atoms
+                                   numbered), the radius in bohr, 0.3 to 5. Written after the symmetry search and
+                                   after set_radii; atoms not named keep their radius. Not with
+                                   radius_reduction. Overlapping spheres, and at precision 2 or 3 a sphere above
+                                   2.35 bohr, end the calculation in its initialisation: no radius is changed.
+                                   The engine receives them as -rmt 1:Si:2.10,2:O:1.60 in init_options
+  nn_factor: string                decimal number from 1 to 10 (default 2): nn lists neighbours up to this many
+                                   times the nearest distance, as x nn asks; the spheres are checked before the
+                                   symmetry is set up and the calculation records an event "spheres" (the atoms
+                                   as in SpheresPreview). The engine receives it as -nn F in init_options
   find_symmetry: bool              find space group, conventional cell and equivalent atoms first, as x sgroup, and
                                    continue with its struct file (default: true for the structure of a project,
                                    false for a struct file). false for a structure of a project: the cell as it is,

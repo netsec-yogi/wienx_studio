@@ -72,11 +72,12 @@ fn mesh_wish(options: &mut Vec<&str>) -> Result<Mesh> {
 }
 
 /// `nn` with the bond factor 2; atoms that are grouped wrongly are regrouped and `nn` runs again.
-fn regroup(case: &str) -> Result<()> {
+pub(crate) fn regroup(case: &str, factor: f64, overlaps_end: bool) -> Result<()> {
     let mut rounds = 0;
+    let factor = factor.to_string();
     loop {
         println!("init: nn");
-        programs::nn(case, &["-factor", "2"])?;
+        programs::nn(case, &["-factor", &factor])?;
         let report = read(case, "outputnn")?;
         if report.contains("UNPHYSICAL RMT of") {
             return Err(Error::Invalid(format!(
@@ -96,10 +97,62 @@ fn regroup(case: &str) -> Result<()> {
             println!("init: atoms regrouped by nn, the struct file before is kept as {case}.struct_init");
             continue;
         }
-        if report.contains("ERROR") {
+        if overlaps_end && report.contains("ERROR") {
             return Err(Error::Invalid(format!("nn reports an error, see {case}.outputnn")));
         }
         break;
+    }
+    Ok(())
+}
+
+/// Writes the radii given by hand into the struct file and checks the spheres against their neighbours.
+///
+/// # Errors
+/// Radii for other atoms than those of the file, a radius that the precision would set back, spheres that
+/// overlap.
+fn spheres_by_hand(
+    case: &str,
+    by_hand: Option<&[crate::spheres::Given]>,
+    hand: &[usize],
+    factor: f64,
+    level: u8,
+) -> Result<()> {
+    if let Some(given) = by_hand {
+        println!("init: sphere radii given by hand for {} of the atoms", given.len());
+        crate::spheres::apply(case, given)?;
+        if level >= 2 {
+            // these precisions set every sphere above 2.35 bohr back to 2.35, all atoms of an element at once:
+            // with radii by hand nothing is set back, so every sphere has to be small enough as it is
+            let largest = crate::spheres::LARGEST_AT_HIGH_PRECISION;
+            let now = crate::load(&format!("{case}.struct"))?;
+            if let Some((i, site)) = now.sites.iter().enumerate().find(|(_, s)| s.rmt > largest + 1e-9) {
+                return Err(Error::Invalid(format!(
+                    "the precisions 2 and 3 take no sphere above {largest} bohr and would set that of atom {} ({}), \
+                     now {}, back; with radii given by hand nothing is set back for you: give this atom at most \
+                     {largest} or take the precision 0 or 1",
+                    i + 1,
+                    site.name.trim(),
+                    site.rmt
+                )));
+            }
+        }
+    }
+    {
+        // the spheres against their neighbours, before anything is built on them: overlapping ones end here
+        let found = crate::spheres::checked(case, factor, hand)?;
+        for atom in found["atoms"].as_array().into_iter().flatten() {
+            let nearest = &atom["nearest"];
+            println!(
+                "init: atom {} {:<3} RMT {:.4}{}  nearest {} at {:.5} bohr, {:.4} between the spheres",
+                atom["atom"],
+                atom["element"].as_str().unwrap_or(""),
+                atom["rmt"].as_f64().unwrap_or(0.0),
+                if atom["by_hand"] == true { " (by hand)" } else { "" },
+                nearest["name"].as_str().unwrap_or("none"),
+                nearest["distance"].as_f64().unwrap_or(0.0),
+                nearest["gap"].as_f64().unwrap_or(0.0)
+            );
+        }
     }
     Ok(())
 }
@@ -166,7 +219,7 @@ pub fn kmesh_preview(case: &str, options: &[&str]) -> Result<bool> {
     if find_symmetry {
         crate::calculate::symmetrise(case, exact.as_deref())?;
     }
-    regroup(case)?;
+    regroup(case, crate::spheres::FACTOR, true)?;
     symmetry_checked(case)?;
     if Path::new(&format!("{case}.struct_st")).exists() {
         copy(case, "struct_st", "struct")?;
@@ -287,6 +340,22 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
         .transpose()?;
     // -red X: the spheres of setrmt, X per cent below touching ones, or with X = Si:2.0,O:1.6 the radii named
     let reduction: Option<String> = flags.value("-red")?;
+    // not options of init_lapw: the radii of single atoms given by hand (ATOM:ELEMENT:RADIUS,...), and the factor
+    // that x nn is asked for (init_lapw answers 2)
+    let by_hand = flags
+        .value::<String>("-rmt")?
+        .map(|list| crate::spheres::parse(&list))
+        .transpose()?;
+    let nn_factor = flags
+        .value::<String>("-nn")?
+        .map(|f| crate::spheres::factor_of(&f))
+        .transpose()?;
+    if by_hand.is_some() && reduction.is_some() {
+        return Err(Error::Invalid(
+            "-rmt and -red do not go together: -red sets all radii anew, which would undo the ones given by hand"
+                .into(),
+        ));
+    }
     for missing in ["-nodstart", "-s", "-e", "-m", "-bw", "-f"] {
         if flags.switch(missing) {
             return Err(Error::Invalid(format!("init {missing} is not available")));
@@ -304,7 +373,24 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
         copy(case, "struct_setrmt", "struct")?;
     }
 
-    regroup(case)?;
+    // nn first: it may group the atoms anew, and the radii given by hand go by the numbers of the atoms after that
+    let factor = nn_factor.unwrap_or(crate::spheres::FACTOR);
+    if by_hand.is_some() {
+        // overlapping spheres of the file do not end it here: the radii by hand may be what mends them
+        regroup(case, factor, false)?;
+    }
+    let hand: Vec<usize> = by_hand.iter().flatten().map(|g| g.atom).collect();
+    if by_hand.is_some() || nn_factor.is_some() {
+        // radii that are refused leave the struct file as it was
+        let name = format!("{case}.struct");
+        let before = wienx_core::files::read(&name)?;
+        if let Err(refused) = spheres_by_hand(case, by_hand.as_deref(), &hand, factor, level) {
+            programs::replace(&name, &before)?;
+            return Err(refused);
+        }
+    }
+
+    regroup(case, factor, true)?;
 
     let mut limit = core_limit.to_string();
     // how often lstart was repeated for leaking core charge, and spheres were set back
@@ -349,6 +435,12 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
             let structure = read(case, "struct")?;
             if level >= 2 {
                 if let Some(name) = choices::first_large(&structure)? {
+                    if by_hand.is_some() {
+                        // the reset goes by the name of the element and would also change radii given by hand
+                        return Err(Error::Invalid(format!(
+                            "the precisions 2 and 3 take no sphere above 2.35 bohr, and that of {name} is larger;                              with radii given by hand nothing is set back for you: give this atom at most 2.35 as well,                              or take the precision 0 or 1"
+                        )));
+                    }
                     resets += 1;
                     if resets > configurations::symbols(&structure).len() {
                         return Err(Error::Invalid(format!(

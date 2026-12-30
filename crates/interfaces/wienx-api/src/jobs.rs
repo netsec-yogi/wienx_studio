@@ -11,6 +11,20 @@ use wienx_jobs::{Job, Manager, Post, Progress, Request};
 pub const TEXT_LIMIT: u64 = 256 << 10;
 
 /// The choices of a calculation that the interface offers. Everything else is as WIEN2k chooses it.
+/// The radius of the sphere of one inequivalent atom, given by hand.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SphereRadius {
+    /// The number of the inequivalent atom in the struct file the initialisation works on (after the symmetry
+    /// search, if there is one), from 1: as `POST /jobs/spheres` lists the atoms.
+    pub atom: u32,
+    /// The element of that atom. The engine refuses radii whose elements are not those of the atoms numbered:
+    /// they were given for another structure.
+    pub element: String,
+    /// The radius in bohr, as a decimal number, 0.3 to 5.
+    pub radius: String,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CalculationSettings {
@@ -75,6 +89,16 @@ pub struct CalculationSettings {
     /// `setrmt_lapw` does (default: the radii of the struct file are used).
     #[serde(default)]
     pub set_radii: bool,
+    /// Sphere radii given by hand for single inequivalent atoms, written into the struct file after the
+    /// symmetry search and after `set_radii`; the other atoms keep theirs. Not with `radius_reduction`.
+    /// Spheres that overlap end the calculation in its initialisation: no radius is changed for the user.
+    #[serde(default)]
+    pub radii: Option<Vec<SphereRadius>>,
+    /// The factor that nn is run with (as `x nn` of WIEN2k asks for it): neighbours are listed up to this many
+    /// times the nearest distance, 1 to 10 (default 2). Giving it also has the spheres checked against their
+    /// neighbours before the symmetry is set up, and the result recorded with the calculation.
+    #[serde(default)]
+    pub nn_factor: Option<String>,
     /// Find the space group, the conventional cell and the equivalent atoms first, as `x sgroup` does and
     /// with its struct file (default: yes for the structure of the project, no for a struct file).
     #[serde(default)]
@@ -844,6 +868,9 @@ pub fn options(settings: Option<&CalculationSettings>) -> Result<(Vec<String>, V
         }
         add(&mut init, "-red", value);
     }
+    for (name, value) in sphere_options(s)?.chunks(2).map(|pair| (&pair[0], &pair[1])) {
+        add(&mut init, name, value.clone());
+    }
     if let Some(b) = &s.broadening {
         let value = decimal(b, "the broadening")?;
         if !value.parse::<f64>().is_ok_and(|v| v > 0.0 && v <= 0.02) {
@@ -976,17 +1003,61 @@ pub fn spectra_options(asked: &VibrationalSpectra) -> Result<Vec<String>, String
     Ok(out)
 }
 
-/// The options of `wienx kmesh` for a calculation: how the symmetry is found and which mesh is asked for.
-///
-/// # Errors
-/// If no mesh is named (neither `kmesh` nor `kpoints`), or a setting is out of range.
-pub fn kmesh_options(new: &NewCalculation) -> Result<Vec<String>, String> {
-    let Some(s) = new.settings.as_ref() else {
-        return Err("give the divisions of the k-mesh or a number of k-points".into());
-    };
+/// `-rmt ATOM:ELEMENT:RADIUS,...` and `-nn F` for the settings `radii` and `nn_factor`: name and value in turn.
+fn sphere_options(s: &CalculationSettings) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    if let Some(radii) = s.radii.as_deref().filter(|r| !r.is_empty()) {
+        if s.radius_reduction.is_some() {
+            return Err(
+                "sphere radii given by hand and a reduction of the radii do not go together: the reduction sets                  all radii anew"
+                    .into(),
+            );
+        }
+        if radii.len() > 500 {
+            return Err(format!("radii for {} atoms; the limit is 500", radii.len()));
+        }
+        let mut items = Vec::new();
+        for (i, r) in radii.iter().enumerate() {
+            if r.atom == 0 || radii[..i].iter().any(|before| before.atom == r.atom) {
+                return Err(format!(
+                    "the radii must name each atom once, by its number from 1; got atom {} {}",
+                    r.atom,
+                    if r.atom == 0 { "" } else { "twice" }
+                ));
+            }
+            let element = r.element.trim();
+            if element.is_empty() || element.len() > 2 || !element.chars().all(|c| c.is_ascii_alphabetic()) {
+                return Err(format!(
+                    "the element of atom {} must be its symbol, such as Si, got '{}'",
+                    r.atom, r.element
+                ));
+            }
+            let value = decimal(&r.radius, &format!("the sphere radius of atom {}", r.atom))?;
+            if !value.parse::<f64>().is_ok_and(|v| (0.3..=5.0).contains(&v)) {
+                return Err(format!(
+                    "the sphere radius of atom {} must be between 0.3 and 5 bohr, got {value}",
+                    r.atom
+                ));
+            }
+            items.push(format!("{}:{element}:{value}", r.atom));
+        }
+        out.extend(["-rmt".to_string(), items.join(",")]);
+    }
+    if let Some(f) = &s.nn_factor {
+        let value = decimal(f, "the factor of nn")?;
+        if !value.parse::<f64>().is_ok_and(|v| (1.0..=10.0).contains(&v)) {
+            return Err(format!("the factor of nn must be between 1 and 10, got {value}"));
+        }
+        out.extend(["-nn".to_string(), value]);
+    }
+    Ok(out)
+}
+
+/// `-sgroup` or `-exact T`, if the calculation finds the symmetry first.
+fn symmetry_options(new: &NewCalculation) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     if finds_symmetry(new) {
-        match s.symmetry_tolerance.as_deref() {
+        match new.settings.as_ref().and_then(|s| s.symmetry_tolerance.as_deref()) {
             Some(text) => {
                 let value = decimal(text, "the symmetry tolerance")?;
                 if !value.parse::<f64>().is_ok_and(|v| (0.00001..=0.01).contains(&v)) {
@@ -999,6 +1070,35 @@ pub fn kmesh_options(new: &NewCalculation) -> Result<Vec<String>, String> {
             None => out.push("-sgroup".to_string()),
         }
     }
+    Ok(out)
+}
+
+/// The options of `wienx spheres` for a calculation: how the symmetry is found, whether the radii are set from
+/// the distances first (always for the structure of a project, `from_structure`), the radii given by hand
+/// and the factor of nn.
+///
+/// # Errors
+/// If a setting is out of range.
+pub fn spheres_options(new: &NewCalculation, from_structure: bool) -> Result<Vec<String>, String> {
+    let mut out = symmetry_options(new)?;
+    if from_structure || new.settings.as_ref().is_some_and(|s| s.set_radii) {
+        out.push("-setrmt".to_string());
+    }
+    if let Some(s) = new.settings.as_ref() {
+        out.extend(sphere_options(s)?);
+    }
+    Ok(out)
+}
+
+/// The options of `wienx kmesh` for a calculation: how the symmetry is found and which mesh is asked for.
+///
+/// # Errors
+/// If no mesh is named (neither `kmesh` nor `kpoints`), or a setting is out of range.
+pub fn kmesh_options(new: &NewCalculation) -> Result<Vec<String>, String> {
+    let Some(s) = new.settings.as_ref() else {
+        return Err("give the divisions of the k-mesh or a number of k-points".into());
+    };
+    let mut out = symmetry_options(new)?;
     match (s.kmesh, s.kpoints) {
         (None, None) => return Err("give the divisions of the k-mesh or a number of k-points".into()),
         (None, Some(k @ 1..=1_000_000)) => out.extend(["-numk".to_string(), k.to_string()]),
@@ -1367,6 +1467,56 @@ mod tests {
         );
         assert!(kmesh_options(&new(json!({ "project_id": "p", "name": "n" }))).is_err());
         assert!(kmesh_options(&new(json!({ "project_id": "p", "name": "n", "settings": {} }))).is_err());
+    }
+
+    #[test]
+    fn radii_by_hand_and_the_factor_of_nn_become_options_of_the_initialisation() {
+        let radii =
+            json!([{ "atom": 1, "element": "Ti", "radius": "1.95" }, { "atom": 2, "element": "O", "radius": "1.70" }]);
+        let (init, _) = options(Some(&settings(json!({ "radii": radii, "nn_factor": "2.5" })))).unwrap();
+        assert_eq!(init, ["-rmt", "1:Ti:1.95,2:O:1.70", "-nn", "2.5"]);
+        let (init, _) = options(Some(&settings(json!({ "radii": [] })))).unwrap();
+        assert!(init.is_empty());
+        for (bad, told) in [
+            (json!({ "radii": radii, "radius_reduction": "3" }), "do not go together"),
+            (
+                json!({ "radii": [{ "atom": 0, "element": "Ti", "radius": "2" }] }),
+                "each atom once",
+            ),
+            (
+                json!({ "radii": [{ "atom": 1, "element": "Ti", "radius": "2" }, { "atom": 1, "element": "Ti", "radius": "2" }] }),
+                "twice",
+            ),
+            (
+                json!({ "radii": [{ "atom": 1, "element": "Ti,2:O", "radius": "2" }] }),
+                "its symbol",
+            ),
+            (
+                json!({ "radii": [{ "atom": 1, "element": "Ti", "radius": "0.1" }] }),
+                "between 0.3 and 5 bohr",
+            ),
+            (
+                json!({ "radii": [{ "atom": 1, "element": "Ti", "radius": "2:3" }] }),
+                "positive decimal number",
+            ),
+            (json!({ "nn_factor": "0.5" }), "between 1 and 10"),
+            (json!({ "nn_factor": "two" }), "positive decimal number"),
+        ] {
+            let message = options(Some(&settings(bad.clone()))).unwrap_err();
+            assert!(message.contains(told), "{bad}: {message}");
+        }
+        // the preview: symmetry and radii as the calculation would have them
+        let new = |body: Value| serde_json::from_value::<NewCalculation>(body).unwrap();
+        let of_project = new(json!({ "project_id": "p", "name": "n", "settings": { "radii": radii } }));
+        assert_eq!(
+            spheres_options(&of_project, true).unwrap(),
+            ["-sgroup", "-setrmt", "-rmt", "1:Ti:1.95,2:O:1.70"]
+        );
+        let of_file =
+            new(json!({ "project_id": "p", "name": "n", "struct_file": "x", "settings": { "nn_factor": "3" } }));
+        assert_eq!(spheres_options(&of_file, false).unwrap(), ["-nn", "3"]);
+        let bare = new(json!({ "project_id": "p", "name": "n", "struct_file": "x" }));
+        assert!(spheres_options(&bare, false).unwrap().is_empty());
     }
 
     #[test]

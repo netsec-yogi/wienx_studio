@@ -290,6 +290,80 @@ try {
     await page.getByRole("row", { name: /si/ }).getByText("Converged after 7 iterations").waitFor();
   });
 
+  await step("sphere radii by hand: the real engine lists the atoms, nn refuses overlapping spheres, and the calculation runs with the radius that was accepted", async () => {
+    const project = (await api("POST", "/projects", { name: "Silicon radii" })).body;
+    const structFile = readFileSync(join(here, "../../validation/reference/si/si.struct"), "utf8");
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Silicon radii" });
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/reference/si/si.struct"));
+    await dialog.getByText(/si\.struct \(/).waitFor();
+    await dialog.getByLabel("Name").fill("si radii");
+    // the section stands before the choice of the symmetry
+    const before = await dialog.getByText("RMT / X nn Parameters").evaluate((node) => {
+      const symmetry = [...document.querySelectorAll("label")].find((label) => label.textContent.trim() === "Symmetry");
+      return symmetry !== undefined && (node.compareDocumentPosition(symmetry) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    });
+    assert.equal(before, true);
+    await dialog.getByText("RMT / X nn Parameters").click();
+    await dialog.getByLabel("Enable manual RMT configuration").check();
+    const radii = dialog.getByRole("table", { name: "Sphere radii" });
+    await radii.waitFor();
+    // one inequivalent atom, with the radius of the file and the one setrmt would choose
+    assert.equal(await radii.getByRole("row").count(), 2);
+    const radius = dialog.getByLabel(/^RMT of atom 1 /);
+    const listed = (await api("POST", "/jobs/spheres", { project_id: project.id, name: "s", struct_file: structFile })).body;
+    assert.deepEqual([listed.atoms.length, listed.atoms[0].element, listed.atoms[0].atomic_number, listed.atoms[0].multiplicity, listed.radii_from], [1, "Si", 14, 2, "file"]);
+    assert.equal(Number(await radius.inputValue()), listed.atoms[0].rmt);
+    await radii.getByText(listed.atoms[0].estimate.toFixed(2)).first().waitFor();
+    // the atoms are 4.4438 bohr apart: spheres of 2.3 overlap, and nothing is changed or accepted
+    await radius.fill("2.3");
+    await dialog.getByRole("button", { name: "Run X nn" }).click();
+    await dialog.getByText(/The spheres of atom 1 \(Si\) and atom 1 \(Si\) overlap by 0\.156\d bohr: their distance is 4\.443\d bohr, their radii together 4\.6000\./).waitFor();
+    assert.equal(await radius.inputValue(), "2.3");
+    assert.equal(await dialog.getByRole("button", { name: "Accept RMT settings and continue" }).isDisabled(), true);
+    await radii.getByText("Invalid").waitFor();
+    // a radius of 2.0 with neighbours up to three times the nearest distance
+    await radius.fill("2.0");
+    await dialog.getByLabel("Enable X nn").check();
+    await dialog.getByLabel("Nearest-neighbour distance factor (f)").fill("3");
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
+    await dialog.getByLabel("Energy convergence (Ry)").fill("0.001");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await dialog.getByText("Run X nn for these radii first: the spheres are checked before the calculation starts.").waitFor();
+    await dialog.getByRole("button", { name: "Run X nn" }).click();
+    await dialog.getByText("No spheres overlap (x nn (factor 3)).").waitFor();
+    const neighbours = dialog.getByRole("table", { name: "Nearest neighbours" });
+    await neighbours.getByText(/^4 × Si at 4\.444, 12 × Si at 7\.257, 12 × Si at 8\.509, 6 × Si at 10\.26\d/).waitFor();
+    await radii.getByText("Valid", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: "View X nn output" }).click();
+    await dialog.getByLabel("Output of X nn").getByText(/SUMS TO 4\.00000  LT\.  NN-DIST= 4\.44379/).waitFor();
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await dialog.getByText("Accept the radii that X nn found valid to go on.").waitFor();
+    await dialog.getByRole("button", { name: "Accept RMT settings and continue" }).click();
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "si radii" }).waitFor();
+    await page.getByText(/Converged after \d+ iterations/).waitFor({ timeout: 180000 });
+    await page.getByText("atom 1 (Si) 2.0 bohr").waitFor();
+    await page.getByText("spheres checked before the symmetry was set up, neighbours up to 3 × the nearest distance").waitFor();
+    const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
+    assert.deepEqual(job.job.init_options, ["-prec", "1", "-numk", "10", "-vxc", "PBE", "-rmt", "1:Si:2.0", "-nn", "3"]);
+    assert.deepEqual([job.job.state, job.result], ["completed", "converged"]);
+    // the struct file the cycle ran with has the radius given, and nn was run with the factor asked for
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "case.struct", exact: true }).click();
+    await page.getByLabel("Content of case.struct").getByText(/RMT=\s*2\.0000/).first().waitFor();
+    // the same through the API: radii for other atoms, and radii with a reduction, are refused
+    const wrong = await api("POST", "/jobs/spheres", { project_id: project.id, name: "s", struct_file: structFile, settings: { radii: [{ atom: 1, element: "Ge", radius: "2.0" }] } });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.body.error.message, /in the struct file it is Si/);
+    const both = await api("POST", "/jobs", { project_id: project.id, name: "no", struct_file: structFile, settings: { radii: [{ atom: 1, element: "Si", radius: "2.0" }], radius_reduction: "3" } });
+    assert.equal(both.status, 400);
+    assert.match(both.body.error.message, /do not go together/);
+  });
+
   await step("a calculation from the structure of a project: the engine finds symmetry and sphere radii", async () => {
     // silicon as 8 atoms in its cubic cell, stored in a project as the structure editor would store it
     const project = (await api("POST", "/projects", { name: "Silicon cell" })).body;

@@ -821,6 +821,10 @@ export interface CalculationSettings {
   kmesh_shift?: boolean;
   /** Sphere radii this many per cent below touching spheres (a decimal number as text). */
   radius_reduction?: string;
+  /** Sphere radii given by hand: number of the inequivalent atom (as `POST /jobs/spheres` lists them), its element, the radius in bohr. */
+  radii?: { atom: number; element: string; radius: string }[];
+  /** Factor of nn, 1 to 10: neighbours up to this many times the nearest distance; the spheres are then checked before the symmetry is set up. */
+  nn_factor?: string;
   /** With it the calculation is a series of volumes with the fit of the equation of state. */
   volume_optimization?: VolumeOptimization;
   /** With it the atomic positions are optimized; with a series of volumes, at every volume. */
@@ -1055,6 +1059,48 @@ export interface JobFile {
 export interface JobFileText extends JobFile {
   truncated: boolean;
   text: string;
+}
+
+/** One inequivalent atom of the struct file a calculation would start with, with its sphere and its neighbours as nn finds them. */
+export interface SphereAtom {
+  /** Number in the struct file, from 1: the number the radii given by hand go by. */
+  atom: number;
+  /** Name in the struct file, such as "O 1". */
+  name: string;
+  element: string;
+  atomic_number: number;
+  /** Equivalent atoms of this site in the cell. */
+  multiplicity: number;
+  /** Sphere radius in bohr the calculation would use. */
+  rmt: number;
+  /** The radius setrmt would choose, in bohr. */
+  estimate: number | null;
+  by_hand: boolean;
+  nearest: { atom: number; name: string; distance: number; sum_of_radii: number; gap: number } | null;
+  /** Neighbours no farther than 5 % beyond the nearest. */
+  coordination: number;
+  /** Neighbours up to the factor times the nearest distance, those at one distance together. */
+  neighbours: { atom: number; name: string; distance: number; count: number }[];
+  status: "valid" | "warning" | "invalid";
+  messages: string[];
+}
+
+/** The spheres a calculation would start with and what nn says about them (`POST /jobs/spheres`). Lengths in bohr. */
+export interface SpheresPreview {
+  factor: number;
+  atoms: SphereAtom[];
+  overlaps: { atoms: [number, number]; names: [string, string]; distance: number; sum_of_radii: number; by: number }[];
+  warnings: string[];
+  /** No spheres overlap. */
+  valid: boolean;
+  lattice: string;
+  /** Whether nn grouped the atoms anew (the numbers are those after that). */
+  regrouped: boolean;
+  radii_from: "file" | "setrmt";
+  symmetry_searched: boolean;
+  command: string;
+  /** The output file of nn, as WIEN2k writes case.outputnn. */
+  output: string;
 }
 
 /** The k-mesh a calculation would get, as the engine finds it. */

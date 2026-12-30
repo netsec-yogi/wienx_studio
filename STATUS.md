@@ -1243,6 +1243,28 @@ without symmetry, 7 in which the original fails.
     end-to-end step on silicon (which asks for the activities through the dialog and reads the table).
     Gates (2026-12-29): 500 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed (the end-to-end
     steps in a run of their own after two corrections of their script; the sources were those of the gate).
+  - *Sphere radii by hand and X nn in a new calculation* (2026-12-30; D-076). The dialog has a section
+    "RMT / X nn Parameters" before the choice of the symmetry: the inequivalent atoms as the engine lists them
+    for the structure and symmetry chosen (atom/site, atomic number, radius, unit, the radius of setrmt,
+    status), a radius by hand for each, one radius for all sites of an element or each site on its own,
+    "Restore automatic values"; nn with a factor of the user's ("Run X nn"), the neighbours, distances,
+    coordination and overlapping pairs it finds, and its output file ("View X nn output"); "Accept RMT
+    settings and continue". nn sets no radius and nothing typed is changed: overlapping spheres are refused
+    by the dialog and by the engine. Engine: `wienx spheres` (the preview), `-rmt ATOM:ELEMENT:RADIUS,...`
+    and `-nn F` in `wienx init` and `wienx calculate`; API: `settings.radii`, `settings.nn_factor`,
+    `POST /jobs/spheres`. The radii are written once, before the symmetry is set up, and stay in the struct
+    file through the cycle, every volume, every geometry and the displaced cells of phonons.
+    Evidence: `validation/compare_spheres.py` against nn of WIEN2k 24.1 (581 of 581 checks on 11 structures:
+    radii written to the atoms named, `case.outputnn` line by line, neighbours, distances, overlaps); tests of
+    the engine (`apps/wienx-cli/tests/spheres.rs`: the preview on SiGe, refusals, a series of four volumes of
+    silicon in which every struct file keeps the radius given), of the options (API) and of the dialog
+    (`App.test.tsx`, `lib/spheres.test.ts`), and an end-to-end step in which the real engine lists the atoms
+    of silicon, nn refuses spheres of 2.3 bohr, and a calculation with 2.0 bohr converges and shows its
+    radius. Limits: no saved sets of settings to load into the dialog (the radii are kept with the
+    calculation and shown on its page); a series of volumes needs radii that fit its smallest volume; the
+    coordination number counts neighbours within 5 % of the nearest distance, which is a convention of the
+    page; a calculation whose atoms nn groups anew gets the numbers after that, and the dialog says so.
+    Gates (2026-12-30): 511 Rust tests, 105 frontend tests, 26 end-to-end steps, all passed.
   - *Phonopy of any recent version* (2026-12-30; D-075). A phonon calculation failed on a user's machine with
     `'dict' object has no attribute 'equivalent_atoms'`: the helper read the symmetry dataset of spglib as an
     object, which older spglib (before 2.5) returns as a dictionary. Repaired by reading datasets, operations

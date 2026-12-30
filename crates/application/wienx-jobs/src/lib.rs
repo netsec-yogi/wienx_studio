@@ -1159,6 +1159,22 @@ impl Manager {
     /// `Invalid` with the engine's message if it refuses (no engine, symmetry not found, a mesh the lattice
     /// does not allow); `Io` if the directory or the process cannot be made.
     pub fn kmesh(&self, struct_file: &str, options: &[String]) -> Result<String> {
+        self.preview("kmesh", struct_file, options)
+    }
+
+    /// The spheres a calculation would start with, as the engine finds them for a struct file with the options
+    /// of `wienx spheres`: its answer, one JSON object with the inequivalent atoms, their radii, their
+    /// neighbours as nn lists them, the spheres that overlap and the output of nn. Runs in a directory of its
+    /// own that is removed afterwards, not as a job.
+    ///
+    /// # Errors
+    /// `Invalid` with the message of the engine if it refuses, or if no engine is configured.
+    pub fn spheres(&self, struct_file: &str, options: &[String]) -> Result<String> {
+        self.preview("spheres", struct_file, options)
+    }
+
+    /// Runs a command of the engine that answers with one line of JSON on a copy of a struct file.
+    fn preview(&self, command: &str, struct_file: &str, options: &[String]) -> Result<String> {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let engine = self
             .inner
@@ -1166,24 +1182,24 @@ impl Manager {
             .as_ref()
             .ok_or_else(|| Error::Invalid("no engine is configured".into()))?;
         let dir = std::env::temp_dir().join(format!(
-            "wienx-kmesh-{}-{}",
+            "wienx-{command}-{}-{}",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(io("creating a directory for the k-mesh"))?;
+        std::fs::create_dir_all(&dir).map_err(io("creating a directory for a preview"))?;
         let run = std::fs::write(dir.join(format!("{CASE}.struct")), struct_file)
             .and_then(|()| {
                 Command::new(&engine.program)
                     .args(&engine.arguments)
-                    .args(["kmesh", CASE])
+                    .args([command, CASE])
                     .args(options)
                     .current_dir(&dir)
                     .stdin(Stdio::null())
                     .env("OMP_NUM_THREADS", "1")
                     .output()
             })
-            .map_err(io("running the engine for the k-mesh"));
+            .map_err(io("running the engine for a preview"));
         let _ = std::fs::remove_dir_all(&dir);
         let run = run?;
         let last = |bytes: &[u8]| {
