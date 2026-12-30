@@ -986,12 +986,18 @@ describe("calculations", () => {
     expect(dialog.queryByText(/With phonons the shells of Hubbard U/)).toBeNull();
     fireEvent.change(dialog.getByLabelText("Qz"), { target: { value: "8" } });
     fireEvent.change(dialog.getByLabelText("Highest temperature (K)"), { target: { value: "600" } });
+    // several displaced cells at the same time: a whole number from 1 to 16, sent only if it is more than one
+    fireEvent.change(dialog.getByLabelText("Displaced cells at the same time"), { target: { value: "40" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText(/The number of cells at the same time must be/)).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Displaced cells at the same time"), { target: { value: "1" } });
     fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
     await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
     const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
     expect(sent.settings.hubbard).toEqual({ double_counting: "fll", shells: [{ element: "Ni", shell: "d", u_ev: 6, j_ev: 0 }] });
     expect(sent.settings.phonons).toEqual({ supercell: [3, 2, 1], displacement_angstrom: 0.01, q_mesh: [16, 16, 8], max_temperature: 600 });
-  });
+  }, 20000);
 
   it("does not start a phonon calculation where Phonopy is not found, and says how to get it", async () => {
     const backend = installFakeBackend({ phonopy: { available: false, message: "Phonopy was not found (tried: python3). It is not part of WienX: install it." } });
@@ -1682,6 +1688,7 @@ describe("calculations", () => {
         displacement_angstrom: 0.02,
         q_mesh: [8, 8, 8],
         max_temperature: 500,
+        cells_at_once: 3,
         born_charges: { k_mesh: [4, 4, 4], dielectric: [11.7] },
         raman: { k_points: 512, above_fermi_ry: 3, finer: 5 },
       },

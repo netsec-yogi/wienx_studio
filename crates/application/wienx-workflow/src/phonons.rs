@@ -44,6 +44,9 @@ pub(crate) struct Phonons {
     pub born: Option<Born>,
     /// Raman activities, if they are asked for.
     pub raman: Option<Raman>,
+    /// How many displaced supercells are calculated at the same time (`-at-once N`), each in a directory of its
+    /// own and with its part of the threads; 1: one after the other in the directory of the case.
+    pub at_once: usize,
 }
 
 /// The settings of the Raman activities: how the dielectric tensor of the electrons of every displaced unit cell
@@ -198,6 +201,7 @@ impl Phonons {
             )?,
             born: None,
             raman: None,
+            at_once: 1,
         })
     }
 }

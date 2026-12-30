@@ -148,13 +148,7 @@ fn norm(v: [f64; 3]) -> f64 {
 /// computed independently, so the number of threads does not change them. As for the original,
 /// `OMP_NUM_THREADS` sets the number of threads; without it all cores are used.
 pub fn in_parallel<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let wanted = std::env::var("OMP_NUM_THREADS")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|&t| t > 0);
-    let threads = wanted
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from))
-        .min(n.max(1));
+    let threads = wienx_core::threads::available().min(n.max(1));
     let chunk = n.div_ceil(threads).max(1);
     let f = &f;
     std::thread::scope(|scope| {

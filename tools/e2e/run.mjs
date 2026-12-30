@@ -1135,6 +1135,8 @@ try {
     await dialog.getByText(new RegExp(`Phonopy ${found.version.replaceAll(".", "\\.")} found`)).waitFor();
     // the cubic cell of 8 atoms itself: the smallest calculation that has the modes at the zone centre
     await dialog.getByRole("button", { name: "1 × 1 × 1" }).click();
+    // two displaced cells at the same time are allowed; this supercell has one, so it runs as before
+    await dialog.getByLabel("Displaced cells at the same time").fill("2");
     await dialog.getByLabel("Reduction of the sphere radii").fill("3");
     await dialog.getByLabel("k-points in the whole Brillouin zone").fill("200");
     await dialog.getByLabel("Energy convergence").fill("0.00001");
@@ -1151,7 +1153,7 @@ try {
     await page.getByRole("heading", { level: 1, name: "silicon phonons" }).waitFor();
     await page.getByText("Phonons from 3 displaced cells").waitFor({ timeout: 900000 });
     const job = (await api("GET", "/jobs")).body.find((j) => j.job.name === "silicon phonons");
-    assert.deepEqual(job.job.phonon_options, ["-phonons", "1,1,1", "-displacement", "0.01", "-qmesh", "16,16,16", "-tmax", "1000", "-raman", "30", "-raman-de", "2"]);
+    assert.deepEqual(job.job.phonon_options, ["-phonons", "1,1,1", "-displacement", "0.01", "-qmesh", "16,16,16", "-tmax", "1000", "-at-once", "2", "-raman", "30", "-raman-de", "2"]);
     assert.equal(job.can_post_process, false);
     const detail = (await api("GET", `/jobs/${job.job.id}`)).body;
     assert.equal(detail.phonopy.displacements, 3);

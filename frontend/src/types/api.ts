@@ -783,6 +783,8 @@ export interface PhononSettings {
   q_mesh?: [number, number, number];
   /** Highest temperature of the thermal properties, 10 to 5000 K (default 1000). */
   max_temperature?: number;
+  /** Displaced supercells calculated at the same time, 1 to 16 (default 1): each with its part of the threads; the results do not depend on it. */
+  cells_at_once?: number;
   /** Born effective charges as well: the k-mesh of the Berry phases (each 1 to 24) and the dielectric tensor of the
    * electrons, either given (one number, three, or nine) or calculated (k-points in the whole zone, 10 to 1000000, and
    * the states up to so many Ry above the Fermi energy, 0.5 to 50), not both. */

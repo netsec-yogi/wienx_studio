@@ -207,6 +207,12 @@ pub struct Phonons {
     /// The highest temperature of the thermal properties in K: 10 to 5000 (default 1000).
     #[serde(default)]
     pub max_temperature: Option<f64>,
+    /// How many displaced supercells are calculated at the same time, 1 to 16 (default 1): each in a directory
+    /// of its own, with its part of the threads of the job; the memory is that of so many cycles. The results
+    /// do not depend on it. The displaced unit cells of Born charges and Raman activities still run one after
+    /// the other.
+    #[serde(default)]
+    pub cells_at_once: Option<u32>,
     /// With it the Born effective charges are calculated as well (`-born`).
     #[serde(default)]
     pub born_charges: Option<BornCharges>,
@@ -331,6 +337,15 @@ pub fn phonon_options(settings: Option<&CalculationSettings>) -> Result<Option<V
         Some(t) => {
             return Err(format!(
                 "the highest temperature must be between 10 and 5000 K, got {t}"
+            ))
+        }
+    }
+    match p.cells_at_once {
+        None | Some(1) => {}
+        Some(n @ 2..=16) => out.extend(["-at-once".to_string(), n.to_string()]),
+        Some(n) => {
+            return Err(format!(
+                "the displaced cells calculated at the same time must be 1 to 16, got {n}"
             ))
         }
     }
@@ -1623,6 +1638,24 @@ mod tests {
                 .unwrap()
                 .unwrap(),
             ["-phonons", "2,2,2", "-born", "4,4,6"]
+        );
+        // several displaced cells at the same time; one is what the engine does anyway
+        assert_eq!(
+            of(json!({ "phonons": { "supercell": [2, 2, 2], "cells_at_once": 4 } }))
+                .unwrap()
+                .unwrap(),
+            ["-phonons", "2,2,2", "-at-once", "4"]
+        );
+        assert_eq!(
+            of(json!({ "phonons": { "supercell": [2, 2, 2], "cells_at_once": 1 } }))
+                .unwrap()
+                .unwrap(),
+            ["-phonons", "2,2,2"]
+        );
+        assert!(
+            of(json!({ "phonons": { "supercell": [2, 2, 2], "cells_at_once": 17 } }))
+                .unwrap_err()
+                .contains("1 to 16")
         );
         assert_eq!(
             of(json!({ "phonons": { "supercell": [2, 2, 2],

@@ -57,14 +57,11 @@ pub struct Estimate {
 }
 
 /// The threads of the engine: `OMP_NUM_THREADS` if it is a number above zero (a job of the application gets
-/// its share that way), else the logical cores of the machine.
+/// its share that way), else the logical cores of the machine; divided among the calculations that run in
+/// this process at the same time.
 #[must_use]
 pub fn threads() -> usize {
-    std::env::var("OMP_NUM_THREADS")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|&t| t > 0)
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from))
+    wienx_core::threads::available()
 }
 
 /// How many k-points `lapw1` works on at the same time: one for each thread, as long as their matrices fit

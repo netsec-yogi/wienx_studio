@@ -1265,6 +1265,19 @@ without symmetry, 7 in which the original fails.
     coordination number counts neighbours within 5 % of the nearest distance, which is a convention of the
     page; a calculation whose atoms nn groups anew gets the numbers after that, and the dialog says so.
     Gates (2026-12-30): 511 Rust tests, 105 frontend tests, 26 end-to-end steps, all passed.
+  - *Displaced cells of phonons several at the same time* (2026-12-30; D-078). The dialog has "Displaced cells
+    at the same time" (1 to 16; `phonons.cells_at_once`, `-at-once N`): so many displaced supercells run at
+    once inside the one engine process, each in a directory of its own with its part of the threads; the
+    memory estimate is that of so many cycles; stop and continue work as for cells one after the other.
+    Evidence: GaAs in its cubic cell (two displaced cells), both ways: energies, forces (to the last bit)
+    and frequencies identical, 1:32 instead of 2:19 on 8 threads; a test of the engine that runs both ways,
+    stops the two cells after their first iterations with `.stop`, continues and compares
+    (`apps/wienx-cli/tests/phonons.rs`); tests of the options and the dialog; the end-to-end step passes the
+    setting through (its supercell has one displaced cell).
+    Limits: the displaced unit cells of Born charges and Raman activities still run one after the other; it
+    pays only where a supercell has fewer k-points than threads; the output of the engine has the lines of
+    the cells mixed; not run end to end through the application with more than one supercell cell.
+    Gates (2026-12-30): 512 Rust tests, 110 frontend tests, 26 end-to-end steps, all passed.
   - *The check of the spheres on the page of the calculation; the drawn spectra end to end* (2026-12-30).
     A calculation with radii given by hand or a factor for nn shows, on its page, what nn found for the
     spheres it ran with (radius, nearest neighbour, distance, sum of the radii, distance between the
@@ -1358,7 +1371,7 @@ without symmetry, 7 in which the original fails.
     no drawn spectra. Harmonic approximation at one volume: no thermal expansion. Not with an
     operation between the spins, a fixed spin moment or starting moments atom by atom; ferromagnetic
     spin-polarized calculations run but were not compared. Supercells are multiples of the cell of the struct
-    file along its three vectors, at most 6 each, and equal ones for a rhombohedral lattice; displaced cells run one after the other, each from superposed
+    file along its three vectors, at most 6 each, and equal ones for a rhombohedral lattice; displaced cells run one after the other or several at the same time (D-078), each from superposed
     atomic densities. The frequencies depend on the size of the supercell, the k-mesh and the convergence of the
     forces; nothing of that is tested automatically. Compared with measured frequencies on silicon only. The forces
     carried to equivalent atoms are compared with a calculation without symmetry only through the cubic

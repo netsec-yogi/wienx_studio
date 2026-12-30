@@ -25,7 +25,12 @@ export function activity(summary: JobSummary): string {
     case "running":
       if (stage === "phonons") return "Phonons from the forces (Phonopy)";
       if (job.phonon_options != null && summary.displacements_of != null) {
-        const cell = `Displaced cell ${Math.min((summary.displacements ?? 0) + 1, summary.displacements_of)} of ${summary.displacements_of}`;
+        // several cells at the same time: which one an iteration belongs to changes from line to line
+        const together = job.phonon_options.includes("-at-once");
+        const cell = together
+          ? `Displaced cells, several at the same time: ${summary.displacements ?? 0} of ${summary.displacements_of} finished`
+          : `Displaced cell ${Math.min((summary.displacements ?? 0) + 1, summary.displacements_of)} of ${summary.displacements_of}`;
+        if (together && (summary.displacements ?? 0) < (summary.displacements_of ?? 0)) return `${cell}${job.stop_requested ? "; they stop after the iteration they are in" : ""}`;
         if (stage === "scf") return `${cell}: SCF iteration ${cycle ?? iterations + 1}${program === null ? "" : `, ${program}`}${job.stop_requested ? "; stops when it is finished" : ""}`;
         return `${cell}: initialisation`;
       }

@@ -4,6 +4,7 @@
 pub mod files;
 pub mod fortran;
 pub mod radial_file;
+pub mod threads;
 
 use std::fmt;
 

@@ -228,6 +228,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [displacement, setDisplacement] = useState(start.displacement);
   const [qMesh, setQMesh] = useState<[string, string, string]>(start.qMesh);
   const [highestTemperature, setHighestTemperature] = useState(start.highestTemperature);
+  const [cellsAtOnce, setCellsAtOnce] = useState(start.cellsAtOnce);
   const [born, setBorn] = useState<"no" | "yes">(start.born);
   const [bornMesh, setBornMesh] = useState<[string, string, string]>(start.bornMesh);
   const [dielectric, setDielectric] = useState(start.dielectric);
@@ -328,6 +329,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
           decimalError(dielectricAbove, "The upper limit of the states") ??
           within(dielectricAbove, 0.5, 50, "The upper limit of the states must be between 0.5 and 50 Ry."))
         : null,
+    cellsAtOnce: vibrating ? (required(cellsAtOnce, "The number of cells at the same time") ?? integerError(cellsAtOnce, "The number of cells at the same time", 1, 16)) : null,
     highestTemperature: vibrating
       ? (required(highestTemperature, "The highest temperature") ??
         decimalError(highestTemperature, "The highest temperature") ??
@@ -492,6 +494,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         displacement_angstrom: Number(displacement),
         q_mesh: [Number(qMesh[0]), Number(qMesh[1]), Number(qMesh[2])],
         max_temperature: Number(highestTemperature),
+        ...(Number(cellsAtOnce) > 1 ? { cells_at_once: Number(cellsAtOnce) } : {}),
       };
       if (born === "yes") {
         settings.phonons.born_charges = { k_mesh: [Number(bornMesh[0]), Number(bornMesh[1]), Number(bornMesh[2])] };
@@ -684,6 +687,15 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                 error={shown(errors.highestTemperature)}
                 unit="K"
                 hint="Free energy, entropy and heat capacity are given from 0 K to this temperature in steps of 10 K, in the harmonic approximation."
+                numeric
+                required
+              />
+              <TextField
+                label="Displaced cells at the same time"
+                value={cellsAtOnce}
+                onChange={setCellsAtOnce}
+                error={shown(errors.cellsAtOnce)}
+                hint="1: one displaced supercell after the other. More: so many at the same time, each in a directory of its own with its part of the threads of the calculation, and the memory of so many cycles. The forces and frequencies do not depend on it. It pays when a supercell has fewer k-points than the calculation has threads; the displaced unit cells of Born charges and Raman activities still run one after the other."
                 numeric
                 required
               />

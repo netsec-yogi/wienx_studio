@@ -65,6 +65,7 @@ export interface Fields {
   displacement: string;
   qMesh: Triple;
   highestTemperature: string;
+  cellsAtOnce: string;
   born: "no" | "yes";
   bornMesh: Triple;
   dielectric: string;
@@ -124,6 +125,7 @@ export const BLANK: Fields = {
   displacement: "0.01",
   qMesh: ["16", "16", "16"],
   highestTemperature: "1000",
+  cellsAtOnce: "1",
   born: "no",
   bornMesh: ["", "", ""],
   dielectric: "",
@@ -228,6 +230,7 @@ export function fieldsOf(settings: CalculationSettings): Fields {
           displacement: text(phonons.displacement_angstrom, BLANK.displacement),
           qMesh: triple(phonons.q_mesh, BLANK.qMesh),
           highestTemperature: text(phonons.max_temperature, BLANK.highestTemperature),
+          cellsAtOnce: text(phonons.cells_at_once, BLANK.cellsAtOnce),
           born: born === undefined ? ("no" as const) : ("yes" as const),
           bornMesh: triple(born?.k_mesh, BLANK.bornMesh),
           dielectric: (born?.dielectric ?? []).join(","),

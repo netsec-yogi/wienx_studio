@@ -8,6 +8,8 @@ use crate::volume::{self, Point, Series};
 use crate::{init, polarization, programs};
 use serde_json::{json, Value};
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use wienx_core::{Error, Result};
 use wienx_scf::cycle::{End, Event, Spin};
@@ -36,12 +38,26 @@ impl Record {
             .duration_since(UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64());
         event["time"] = json!((time * 1000.0).round() / 1000.0);
-        if let Err(e) = writeln!(file, "{event}").and_then(|()| file.flush()) {
+        // one write for the whole line: several threads may add to the same file
+        if let Err(e) = file
+            .write_all(format!("{event}\n").as_bytes())
+            .and_then(|()| file.flush())
+        {
             eprintln!("the record of events cannot be written: {e}");
             self.0 = None;
         }
     }
 }
+
+impl Record {
+    /// The same record for another thread: lines added through either end up in the one file.
+    fn share(&self) -> Self {
+        Self(self.0.as_ref().and_then(|file| file.try_clone().ok()))
+    }
+}
+
+/// The most displaced cells that are calculated at the same time.
+const MOST_AT_ONCE: usize = 16;
 
 /// The last word of the last line of `case.scf` that contains `label`.
 fn last(case: &str, label: &str) -> Option<String> {
@@ -125,6 +141,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let (mut born_mesh, mut dielectric) = (None, None);
     let (mut dielectric_points, mut dielectric_above) = (None, None);
     let (mut raman_points, mut raman_above, mut raman_finer) = (None, None, None);
+    let mut at_once = None;
     let mut target = 0;
     let mut words = options.iter();
     while let Some(word) = words.next() {
@@ -187,7 +204,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             }
             (
                 "-phonons" | "-displacement" | "-qmesh" | "-tmax" | "-born" | "-epsilon" | "-epsilon-k" | "-epsilon-de"
-                | "-raman" | "-raman-de" | "-raman-finer",
+                | "-raman" | "-raman-de" | "-raman-finer" | "-at-once",
                 0,
             ) => {
                 let value = words
@@ -204,6 +221,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     "-raman" => raman_points = Some(*value),
                     "-raman-de" => raman_above = Some(*value),
                     "-raman-finer" => raman_finer = Some(*value),
+                    "-at-once" => at_once = Some(*value),
                     _ => highest_temperature = Some(*value),
                 }
             }
@@ -322,6 +340,18 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let phonons = match cells {
         Some(cells) => {
             let mut settings = Phonons::new(cells, displacement, q_mesh, highest_temperature)?;
+            if let Some(text) = at_once {
+                settings.at_once = text
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| (1..=MOST_AT_ONCE).contains(n))
+                    .ok_or_else(|| {
+                        Error::Invalid(format!(
+                            "-at-once needs the number of displaced cells calculated at the same time, 1 to \
+                             {MOST_AT_ONCE}, got '{text}'"
+                        ))
+                    })?;
+            }
             settings.born = match (born_mesh, dielectric) {
                 (Some(mesh), dielectric) => Some(phonons::Born::new(
                     mesh,
@@ -736,6 +766,18 @@ fn labelled(
     of: (Option<usize>, Option<usize>, Option<usize>),
     record: &mut Record,
 ) -> Result<(End, u32)> {
+    counted(case, for_scf, (before, None), of, record)
+}
+
+/// As [`labelled`]; with a counter the iterations are numbered by it and not from `before`, for cycles that
+/// run at the same time and whose iterations follow each other in the record as they end.
+fn counted(
+    case: &str,
+    for_scf: &[&str],
+    (before, counter): (u32, Option<&AtomicU32>),
+    of: (Option<usize>, Option<usize>, Option<usize>),
+    record: &mut Record,
+) -> Result<(End, u32)> {
     // As run_lapw: the charge and the forces are tested only if -cc and -fc are given, the energy unless only
     // they are given.
     let charge_tested = for_scf.contains(&"-cc");
@@ -744,7 +786,8 @@ fn labelled(
     let mut ran = 0;
     let mut report = |event: &Event| match event {
         Event::Cycle { number, left } => {
-            record.add(json!({ "event": "cycle", "number": before + number, "left": left }));
+            let number = counter.map_or(before + number, |c| c.load(Ordering::SeqCst) + 1);
+            record.add(json!({ "event": "cycle", "number": number, "left": left }));
         }
         Event::Started(step, spin) => {
             record.add(of_spin(
@@ -758,8 +801,9 @@ fn labelled(
         )),
         Event::Iteration(i) => {
             ran = i.number;
+            let number = counter.map_or(before + i.number, |c| c.fetch_add(1, Ordering::SeqCst) + 1);
             let mut event = json!({
-                "event": "iteration", "number": before + i.number, "energy": i.energy, "distance": i.distance,
+                "event": "iteration", "number": number, "energy": i.energy, "distance": i.distance,
                 "fermi_energy": last(case, ":FER"), "moment": moment(case),
                 "energy_converged": energy_tested.then_some(i.energy_test.converged), "energy_change": i.energy_test.difference,
                 "charge_converged": charge_tested.then_some(i.charge_test.converged),
@@ -1529,6 +1573,226 @@ fn raman_derivatives(unit: &Unit, wanted: &BornCells, raman: &phonons::Raman, fo
     }))
 }
 
+/// The forces on all atoms of a supercell, eV/Å, in the order of Phonopy.
+type Forces = Vec<[f64; 3]>;
+
+/// What every displaced supercell of a phonon calculation is calculated with.
+struct CellJob<'a> {
+    unit: &'a Unit,
+    settings: &'a Phonons,
+    /// The atom of the unit cell that every atom of the supercell is an image of.
+    unit_atom: &'a [usize],
+    /// All displaced cells of the calculation, with those of the Born charges and the dielectric tensor.
+    all_cells: usize,
+    /// The options of the initialisation of a supercell.
+    options: &'a [&'a str],
+    hubbard: Option<&'a Hubbard>,
+    for_scf: &'a [&'a str],
+}
+
+impl CellJob<'_> {
+    /// One displaced supercell: its struct file, its initialisation and its cycle, in the files of `case`
+    /// (the case itself, or the same name in a directory of its own); what is kept of it (its struct file,
+    /// its scf file) stands beside `home`, the case of the calculation. Returns how the cycle ended, its
+    /// iterations and, if it converged, the forces on all atoms of the supercell in eV/Å and the order of
+    /// Phonopy. `estimate`: record what the cycles will hold, times this many cells at the same time.
+    fn run(
+        &self,
+        home: &str,
+        case: &str,
+        (number, cell): (usize, &Value),
+        numbering: (u32, Option<&AtomicU32>),
+        estimate: Option<usize>,
+        record: &mut Record,
+    ) -> Result<(End, u32, Option<Forces>)> {
+        let garbled = || Error::Invalid("the answer of Phonopy to the displacements cannot be read".into());
+        let (unit, settings) = (self.unit, self.settings);
+        let atoms = self.unit_atom.len();
+        let positions: Vec<[f64; 3]> = serde_json::from_value(cell["positions"].clone()).map_err(|_| garbled())?;
+        let equivalent: Vec<usize> = serde_json::from_value(cell["equivalent"].clone()).map_err(|_| garbled())?;
+        let displaced = unit.displaced(settings.supercell, self.unit_atom, &positions, &equivalent, number)?;
+        let name = format!("{home}_displacement_{number:03}");
+        let started = json!({ "event": "displacement", "state": "started", "number": number, "of": self.all_cells,
+            "atom": cell["atom"].as_u64().map(|a| a + 1), "vector_angstrom": cell["vector"],
+            "inequivalent_atoms": displaced.sites.len(), "atoms": atoms,
+            "space_group": cell["space_group"], "operations": cell["operations"] });
+        start_cell(
+            case,
+            &name,
+            &displaced,
+            started,
+            self.options,
+            self.hubbard,
+            settings.distance,
+            record,
+        )?;
+        if let Some(together) = estimate {
+            // what the cycles will hold, for the memory check of the job manager
+            if let Ok(e) = crate::estimate::memory(case) {
+                record.add(json!({ "event": "estimate", "memory_bytes": e.bytes * together as u64, "largest": e.programs.iter().max_by_key(|p| p.1).map(|p| p.0),
+                    "mesh": e.mesh, "matrix_size": e.matrix, "complex": e.complex, "k_points": e.k_points, "eigenvalues_assumed": e.eigenvalues,
+                    "k_points_at_once": e.together, "spin_polarized": e.spin_polarized, "cells_at_once": together }));
+            }
+        }
+        let (end, ran) = counted(case, self.for_scf, numbering, (None, None, Some(number)), record)?;
+        if end != End::Converged {
+            return Ok((end, ran, None));
+        }
+        let structure = format!("{case}.struct");
+        let calculated: wienx_crystal::Structure = wienx_core::files::read_to_string(&structure)?
+            .parse()
+            .map_err(|e| Error::Invalid(format!("{structure}: {e}")))?;
+        let printed =
+            wienx_scf::convergence::printed_forces(&wienx_core::files::read_to_string(format!("{case}.scfm"))?);
+        let local: Vec<[f64; 3]> = (1..=calculated.sites.len())
+            .filter_map(|atom| printed.iter().find(|f| f.atom == atom && f.total))
+            .map(|f| [f.local[1], f.local[2], f.local[3]])
+            .collect();
+        if local.len() != calculated.sites.len() {
+            return Err(Error::Invalid(format!(
+                "displacement {number}: the cycle ended without a total force for every atom (see {case}.scfm)"
+            )));
+        }
+        let forces = unit.forces(settings.supercell, &calculated, &local, &positions)?;
+        let size = |f: &[f64; 3]| (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
+        let mean: [f64; 3] = std::array::from_fn(|d| forces.iter().map(|f| f[d]).sum::<f64>() / atoms as f64);
+        wienx_core::files::copy(format!("{case}.scf"), format!("{name}.scf"))?;
+        record.add(
+            json!({ "event": "displacement", "state": "finished", "number": number, "of": self.all_cells,
+            "energy": last(case, ":ENE"), "forces": forces,
+            "largest_force_ev_angstrom": forces.iter().map(size).fold(0.0f64, f64::max),
+            "drift_ev_angstrom": size(&mean) }),
+        );
+        Ok((End::Converged, ran, Some(forces)))
+    }
+}
+
+/// Counts a worker until it ends, however it ends.
+struct Alive<'a>(&'a AtomicUsize);
+
+impl Drop for Alive<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The displaced supercells `pending`, `workers` of them at the same time: each in a directory
+/// `displacement_NNN` next to the case, with the name of the case, so that no file is shared; the threads of
+/// the process are divided among them. The directory of a cell that converged is removed (its struct and scf
+/// file are kept beside the case, as for cells calculated one after the other); that of a cell that failed
+/// stays. A cell that does not converge or fails lets the cells that run finish and no new one start. The
+/// file `.stop` next to the case ends every running cell after its iteration. Returns how it ended and the
+/// forces of the cells that converged.
+fn cells_at_once(
+    job: &CellJob<'_>,
+    case: &str,
+    pending: Vec<(usize, &Value)>,
+    workers: usize,
+    iterations: &mut u32,
+    record: &mut Record,
+) -> Result<(End, Vec<(usize, Forces)>)> {
+    let name = std::path::Path::new(case)
+        .file_name()
+        .map_or_else(|| case.to_string(), |n| n.to_string_lossy().into_owned());
+    record.add(
+        json!({ "event": "cells_at_once", "cells": workers, "pending": pending.len(),
+        "threads_each": wienx_core::threads::of_the_process() / workers.max(1) }),
+    );
+    let _shared = wienx_core::threads::share(workers);
+    let counter = AtomicU32::new(*iterations);
+    let queue = Mutex::new(pending.into_iter());
+    let halted = AtomicBool::new(false);
+    let estimated = AtomicBool::new(false);
+    let alive = AtomicUsize::new(workers);
+    let running: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+    let found: Mutex<Vec<(usize, Forces)>> = Mutex::new(Vec::new());
+    // the first cell that did not converge, or the first error (which counts more)
+    let ended: Mutex<Option<Result<End>>> = Mutex::new(None);
+    let locked = || Error::Invalid("a displaced cell ended abnormally".into());
+    let stop = programs::beside(case, ".stop");
+    let mut stopped = false;
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let mut record = record.share();
+            let (queue, halted, estimated, alive) = (&queue, &halted, &estimated, &alive);
+            let (running, found, ended, counter, name) = (&running, &found, &ended, &counter, &name);
+            scope.spawn(move || {
+                let _alive = Alive(alive);
+                loop {
+                    if halted.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let Some((number, cell)) = queue.lock().ok().and_then(|mut q| q.next()) else {
+                        break;
+                    };
+                    let directory = programs::beside(case, &format!("displacement_{number:03}"));
+                    let mut one = || -> Result<(End, Option<Forces>)> {
+                        let _ = std::fs::remove_dir_all(&directory);
+                        std::fs::create_dir_all(&directory)
+                            .map_err(|e| Error::Invalid(format!("the directory {}: {e}", directory.display())))?;
+                        let inside = directory.join(name).to_string_lossy().into_owned();
+                        let estimate = (!estimated.swap(true, Ordering::SeqCst)).then_some(workers);
+                        let (end, _, forces) =
+                            job.run(case, &inside, (number, cell), (0, Some(counter)), estimate, &mut record)?;
+                        Ok((end, forces))
+                    };
+                    if let Ok(mut list) = running.lock() {
+                        list.push(directory.clone());
+                    }
+                    let done = one();
+                    if let Ok(mut list) = running.lock() {
+                        list.retain(|d| d != &directory);
+                    }
+                    match done {
+                        Ok((End::Converged, Some(forces))) => {
+                            if let Ok(mut all) = found.lock() {
+                                all.push((number, forces));
+                            }
+                            let _ = std::fs::remove_dir_all(&directory);
+                        }
+                        Ok((end, _)) => {
+                            halted.store(true, Ordering::SeqCst);
+                            if let Ok(mut first) = ended.lock() {
+                                first.get_or_insert(Ok(end));
+                            }
+                        }
+                        Err(e) => {
+                            halted.store(true, Ordering::SeqCst);
+                            if let Ok(mut first) = ended.lock() {
+                                if !matches!(*first, Some(Err(_))) {
+                                    *first = Some(Err(e));
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        // on this thread: the file .stop of the calculation is passed on to every cell that runs
+        while alive.load(Ordering::SeqCst) > 0 {
+            if stop.exists() {
+                stopped = true;
+                halted.store(true, Ordering::SeqCst);
+                for directory in running.lock().map(|list| list.clone()).unwrap_or_default() {
+                    let _ = std::fs::write(directory.join(".stop"), "");
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    });
+    *iterations = counter.load(Ordering::SeqCst);
+    let found = found.into_inner().map_err(|_| locked())?;
+    if stopped {
+        let _ = std::fs::remove_file(&stop);
+    }
+    match ended.into_inner().map_err(|_| locked())? {
+        Some(Err(e)) => Err(e),
+        Some(Ok(end)) => Ok((end, found)),
+        None if stopped => Ok((End::Stopped, found)),
+        None => Ok((End::Converged, found)),
+    }
+}
+
 /// The volumes that the record of events names as finished, in the order of their calculation.
 /// A phonon calculation (`-phonons`): Phonopy names the displaced supercells of the unit cell
 /// (`case_unit.struct`, as the initialisation left it); each becomes `case.struct` with the atoms grouped that
@@ -1591,71 +1855,41 @@ fn displaced_cells(
         }
         for_scf.extend(["-fc", "0.1"]);
     }
-    let structure = format!("{case}.struct");
     let mut iterations = before;
-    let mut estimated = false;
-    for (index, cell) in cells.iter().enumerate() {
-        let number = index + 1;
-        if finished.iter().any(|f| f.0 == number) {
-            continue;
-        }
-        let positions: Vec<[f64; 3]> = serde_json::from_value(cell["positions"].clone()).map_err(|_| garbled())?;
-        let equivalent: Vec<usize> = serde_json::from_value(cell["equivalent"].clone()).map_err(|_| garbled())?;
-        let displaced = unit.displaced(settings.supercell, &unit_atom, &positions, &equivalent, number)?;
-        let name = format!("{case}_displacement_{number:03}");
-        let started = json!({ "event": "displacement", "state": "started", "number": number, "of": all_cells,
-            "atom": cell["atom"].as_u64().map(|a| a + 1), "vector_angstrom": cell["vector"],
-            "inequivalent_atoms": displaced.sites.len(), "atoms": atoms,
-            "space_group": cell["space_group"], "operations": cell["operations"] });
-        start_cell(
-            case,
-            &name,
-            &displaced,
-            started,
-            &options,
-            hubbard,
-            settings.distance,
-            record,
-        )?;
-        if !estimated {
-            // what the cycles will hold, for the memory check of the job manager
-            if let Ok(e) = crate::estimate::memory(case) {
-                record.add(json!({ "event": "estimate", "memory_bytes": e.bytes, "largest": e.programs.iter().max_by_key(|p| p.1).map(|p| p.0),
-                    "mesh": e.mesh, "matrix_size": e.matrix, "complex": e.complex, "k_points": e.k_points, "eigenvalues_assumed": e.eigenvalues,
-                    "k_points_at_once": e.together, "spin_polarized": e.spin_polarized }));
-            }
-            estimated = true;
-        }
-        let (end, ran) = labelled(case, &for_scf, iterations, (None, None, Some(number)), record)?;
-        iterations += ran;
+    let job = CellJob {
+        unit: &unit,
+        settings,
+        unit_atom: &unit_atom,
+        all_cells,
+        options: &options,
+        hubbard,
+        for_scf: &for_scf,
+    };
+    let pending: Vec<(usize, &Value)> = cells
+        .iter()
+        .enumerate()
+        .map(|(index, cell)| (index + 1, cell))
+        .filter(|(number, _)| !finished.iter().any(|f| f.0 == *number))
+        .collect();
+    let workers = settings.at_once.min(pending.len());
+    if workers > 1 {
+        let (end, found) = cells_at_once(&job, case, pending, workers, &mut iterations, record)?;
+        finished.extend(found);
         if end != End::Converged {
             return Ok(end);
         }
-        let calculated: wienx_crystal::Structure = wienx_core::files::read_to_string(&structure)?
-            .parse()
-            .map_err(|e| Error::Invalid(format!("{structure}: {e}")))?;
-        let printed =
-            wienx_scf::convergence::printed_forces(&wienx_core::files::read_to_string(format!("{case}.scfm"))?);
-        let local: Vec<[f64; 3]> = (1..=calculated.sites.len())
-            .filter_map(|atom| printed.iter().find(|f| f.atom == atom && f.total))
-            .map(|f| [f.local[1], f.local[2], f.local[3]])
-            .collect();
-        if local.len() != calculated.sites.len() {
-            return Err(Error::Invalid(format!(
-                "displacement {number}: the cycle ended without a total force for every atom (see {case}.scfm)"
-            )));
+    } else {
+        let mut estimated = false;
+        for (number, cell) in pending {
+            let estimate = (!estimated).then_some(1);
+            estimated = true;
+            let (end, ran, forces) = job.run(case, case, (number, cell), (iterations, None), estimate, record)?;
+            iterations += ran;
+            match forces {
+                Some(forces) if end == End::Converged => finished.push((number, forces)),
+                _ => return Ok(end),
+            }
         }
-        let forces = unit.forces(settings.supercell, &calculated, &local, &positions)?;
-        let size = |f: &[f64; 3]| (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
-        let mean: [f64; 3] = std::array::from_fn(|d| forces.iter().map(|f| f[d]).sum::<f64>() / atoms as f64);
-        wienx_core::files::copy(format!("{case}.scf"), format!("{name}.scf"))?;
-        record.add(
-            json!({ "event": "displacement", "state": "finished", "number": number, "of": all_cells,
-            "energy": last(case, ":ENE"), "forces": forces,
-            "largest_force_ev_angstrom": forces.iter().map(size).fold(0.0f64, f64::max),
-            "drift_ev_angstrom": size(&mean) }),
-        );
-        finished.push((number, forces));
     }
     // the Born effective charges: Berry phases of the unit cell with an atom moved forth and back
     let (charges, raman) = match &born {

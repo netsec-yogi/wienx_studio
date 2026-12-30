@@ -515,3 +515,140 @@ fn silicon_gives_the_forces_of_the_original_and_its_optical_mode() {
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("0.001 to 30"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The forces of the displaced cells that the record names as finished, by the number of the cell.
+fn forces_of(all: &[Value]) -> std::collections::BTreeMap<u64, (String, Vec<Vec<f64>>)> {
+    all.iter()
+        .filter(|e| e["event"] == "displacement" && e["state"] == "finished")
+        .map(|e| {
+            (
+                e["number"].as_u64().unwrap(),
+                (
+                    e["energy"].as_str().unwrap().to_string(),
+                    serde_json::from_value(e["forces"].clone()).unwrap(),
+                ),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn displaced_cells_at_the_same_time_give_what_they_give_one_after_the_other() {
+    if phonopy()["available"] != true {
+        eprintln!("NOT TESTED: Phonopy is not installed, no phonon calculation ran");
+        return;
+    }
+    // GaAs in its cubic cell of 8 atoms: two displaced cells, one for each element
+    let structure = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../validation/reference/gaas/gaas.struct");
+    let options = |more: &[&'static str]| -> Vec<&'static str> {
+        let mut all = vec!["calculate", "case", "-events", "../events.jsonl", "-phonons", "1,1,1"];
+        all.extend(more);
+        all.extend(["-init", "-numk", "10", "-red", "3", "-scf", "-ec", "0.0001"]);
+        all
+    };
+    let one = work("gaas-one");
+    std::fs::copy(&structure, one.join("case/case.struct")).unwrap();
+    let run = wienx(&one, &options(&[]));
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let after_each_other = forces_of(&events(&one));
+    assert_eq!(after_each_other.len(), 2);
+
+    // both at once, and asked to stop after the first iteration that is recorded
+    let two = work("gaas-two");
+    std::fs::copy(&structure, two.join("case/case.struct")).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_wienx"))
+        .args(options(&["-at-once", "2"]))
+        .current_dir(two.join("case"))
+        .env("OMP_NUM_THREADS", "4")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let recorded = |kind: &str| {
+        std::fs::read_to_string(two.join("events.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|e| e["event"] == kind)
+            .collect::<Vec<Value>>()
+    };
+    let begun = std::time::Instant::now();
+    while recorded("iteration").is_empty() {
+        assert!(begun.elapsed().as_secs() < 600, "no iteration within ten minutes");
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "the calculation ended before an iteration"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    // each cell in a directory of its own, with the files of a case of the same name
+    for number in ["001", "002"] {
+        assert!(two.join(format!("case/displacement_{number}/case.struct")).exists());
+    }
+    std::fs::write(two.join("case/.stop"), "").unwrap();
+    child.wait().unwrap();
+    let all = events(&two);
+    let at_once = all.iter().find(|e| e["event"] == "cells_at_once").unwrap();
+    assert_eq!(
+        (&at_once["cells"], &at_once["threads_each"]),
+        (&serde_json::json!(2), &serde_json::json!(2))
+    );
+    assert_eq!(all.last().unwrap()["result"], "stopped", "{}", all.last().unwrap());
+    assert!(!two.join("case/.stop").exists());
+    assert!(forces_of(&all).is_empty());
+    // both cells had begun, and both ended after the iteration they were in
+    let begun: Vec<u64> = all
+        .iter()
+        .filter(|e| e["event"] == "displacement" && e["state"] == "started")
+        .map(|e| e["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(begun.len(), 2);
+    let iterations_before = recorded("iteration").len();
+    assert!(
+        (2..=4).contains(&iterations_before),
+        "{iterations_before} iterations before the stop"
+    );
+    // the memory told to the job manager is that of both cells
+    let estimate = all.iter().find(|e| e["event"] == "estimate" && e["cells_at_once"] == 2);
+    assert!(estimate.is_some());
+
+    // continued: both cells again, from their start, and the result of the calculation one after the other
+    let mut again = options(&["-at-once", "2"]);
+    again.insert(2, "-continue");
+    let run = wienx(&two, &again);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let all = events(&two);
+    let together = forces_of(&all);
+    assert_eq!(together.len(), 2);
+    for (number, (energy, forces)) in &after_each_other {
+        let (same_energy, same_forces) = &together[number];
+        assert_eq!(energy, same_energy, "cell {number}");
+        for (a, b) in forces.iter().flatten().zip(same_forces.iter().flatten()) {
+            assert!((a - b).abs() < 1e-9, "cell {number}: {a} and {b}");
+        }
+    }
+    // the iterations are numbered through, whichever cell they belong to
+    let numbers: Vec<u64> = recorded("iteration")[iterations_before..]
+        .iter()
+        .map(|e| e["number"].as_u64().unwrap())
+        .collect();
+    let first = numbers[0];
+    assert!(
+        numbers.iter().enumerate().all(|(i, n)| *n == first + i as u64),
+        "{numbers:?}"
+    );
+    // the same phonons, and what is kept of every cell stands beside the case; the directories are gone
+    let read = |dir: &Path| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join("case/case.phonons.json")).unwrap()).unwrap()
+    };
+    assert_eq!(read(&one)["gamma"]["frequencies"], read(&two)["gamma"]["frequencies"]);
+    for number in ["001", "002"] {
+        assert!(two.join(format!("case/case_displacement_{number}.scf")).exists());
+        assert!(two.join(format!("case/case_displacement_{number}.struct")).exists());
+        assert!(!two.join(format!("case/displacement_{number}")).exists());
+    }
+    let refused = wienx(&two, &options(&["-at-once", "0"]));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("-at-once needs the number of displaced cells"));
+    let _ = std::fs::remove_dir_all(&one);
+    let _ = std::fs::remove_dir_all(&two);
+}

@@ -72,6 +72,16 @@ pub(crate) fn write(case: &str, extension: &str, text: &str) -> Result<()> {
     replace(&format!("{case}.{extension}"), text.as_bytes())
 }
 
+/// A file that stands next to a case and belongs to it without carrying its name (`.lcore`, `.stop`, the
+/// switches of the original): in the directory of the case, which is the working directory for a case named
+/// without one.
+pub(crate) fn beside(case: &str, name: &str) -> std::path::PathBuf {
+    match Path::new(case).parent() {
+        Some(directory) if !directory.as_os_str().is_empty() => directory.join(name),
+        _ => std::path::PathBuf::from(name),
+    }
+}
+
 /// As [`write`], for any path.
 pub(crate) fn replace(path: &str, bytes: &[u8]) -> Result<()> {
     let beside = format!("{path}.writing");
@@ -434,7 +444,7 @@ pub fn lstart(case: &str, options: &[&str]) -> Result<bool> {
 pub fn coulomb(case: &str, options: &[&str]) -> Result<bool> {
     Flags(options.to_vec()).finish()?;
     // The original reads experimental switches from this file; some change the integration.
-    if Path::new("LDMTest").exists() {
+    if beside(case, "LDMTest").exists() {
         return Err(Error::Invalid(
             "the file LDMTest selects test modes of lapw0 that are not available; remove it".into(),
         ));
@@ -486,7 +496,7 @@ pub fn lapw0(case: &str, options: &[&str]) -> Result<bool> {
         (".rho_min", "changes the limits of the low-density average"),
         (".xcpot1q", "selects another integration in the spheres"),
     ] {
-        if Path::new(file).exists() {
+        if beside(case, file).exists() {
             return Err(Error::Invalid(format!(
                 "the file {file} {what}, which is not available; remove it"
             )));
@@ -1924,15 +1934,15 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
         ".Pseudo",
         ".NoPseudo",
     ] {
-        if multisecant && Path::new(name).exists() {
+        if multisecant && beside(case, name).exists() {
             return Err(Error::Invalid(format!(
                 "the control file {name} of the original mixer is present in this directory; such files are not acted on by this program: remove it"
             )));
         }
     }
-    let restart_mark = multisecant && Path::new(".Restart").exists();
+    let restart_mark = multisecant && beside(case, ".Restart").exists();
     let step_limit = if multisecant {
-        std::fs::read_to_string(".BLim").ok()
+        std::fs::read_to_string(beside(case, ".BLim")).ok()
     } else {
         None
     };
@@ -1952,7 +1962,7 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
         valence: &valence,
         core: core.as_deref(),
         semicore: semicore.as_deref(),
-        superposed_core: Path::new(".lcore").exists(),
+        superposed_core: beside(case, ".lcore").exists(),
         old: old.as_deref(),
         history: history.as_deref(),
         in1: in1.as_deref(),
@@ -1992,13 +2002,13 @@ pub fn mixer(case: &str, options: &[&str]) -> Result<bool> {
             let _ = std::fs::remove_file(format!("{case}.broyd2{number:03}"));
         }
         if restart_mark {
-            wienx_core::files::remove(".Restart")?;
+            wienx_core::files::remove(beside(case, ".Restart"))?;
         }
         if state.used_step_limit && step_limit.is_some() {
-            wienx_core::files::remove(".BLim")?;
+            wienx_core::files::remove(beside(case, ".BLim"))?;
         }
         for (name, text) in &state.marks {
-            wienx_core::files::write(name, text)?;
+            wienx_core::files::write(beside(case, name), text)?;
         }
         if let Some((complex, text)) = &state.in1 {
             write(case, if *complex { "in1c" } else { "in1" }, text)?;

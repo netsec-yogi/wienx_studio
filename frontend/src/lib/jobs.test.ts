@@ -129,6 +129,10 @@ describe("phonons", () => {
     const base = { job: { state: "running", message: "", stop_requested: false, phonon_options: ["-phonons", "2,2,2"] }, stage: "scf", program: "lapw1", cycle: 4, iterations: 3, result: null, post_processing: false, displacements: 1, displacements_of: 3 } as unknown as JobSummary;
     expect(activity(base)).toBe("Displaced cell 2 of 3: SCF iteration 4, lapw1");
     expect(activity({ ...base, stage: "init" })).toBe("Displaced cell 2 of 3: initialisation");
+    // several at the same time: no single cell, iteration or program to name
+    const together = { ...base, job: { ...base.job, phonon_options: ["-phonons", "2,2,2", "-at-once", "2"] } };
+    expect(activity(together)).toBe("Displaced cells, several at the same time: 1 of 3 finished");
+    expect(activity({ ...together, job: { ...together.job, stop_requested: true } })).toBe("Displaced cells, several at the same time: 1 of 3 finished; they stop after the iteration they are in");
     expect(activity({ ...base, stage: "phonons" })).toBe("Phonons from the forces (Phonopy)");
     expect(activity({ ...base, job: { ...base.job, state: "completed" }, result: "converged", displacements: 3 })).toBe("Phonons from 3 displaced cells");
   });

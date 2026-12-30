@@ -501,7 +501,7 @@ const USAGE: &str = "usage:
                   [-phonons N1,N2,N3 [-displacement ANGSTROM] [-qmesh M1,M2,M3] [-tmax KELVIN]
                    [-born K1,K2,K3 [-epsilon E | EX,EY,EZ | nine numbers | calculated
                    [-epsilon-k N] [-epsilon-de E]]]
-                   [-raman N [-raman-de E] [-raman-finer M]]]
+                   [-raman N [-raman-de E] [-raman-finer M]] [-at-once N]]
                   [-init OPTIONS...] [-scf OPTIONS...] [-bands OPTIONS...] [-dos OPTIONS...]
                   [-optics OPTIONS...]
   wienx calculate CASE [-events FILE] -post [-hubbard ...] [-bands OPTIONS...] [-dos OPTIONS...]
@@ -623,6 +623,14 @@ const USAGE: &str = "usage:
                                     fields; transverse eigenvectors, so the part of the electric field
                                     of a longitudinal mode is missing. Not for a metal, not with
                                     spin-orbit coupling
+                                    -at-once N (1 to 16): N displaced supercells at the same time, each in
+                                    a directory displacement_NNN next to the case, which is removed when
+                                    the cell has converged (its struct and scf file stay beside the case);
+                                    the threads (OMP_NUM_THREADS, else the cores) are divided among them
+                                    and the memory is that of N cycles. Forces and frequencies are those
+                                    of the cells one after the other. The file .stop ends every running
+                                    cell after its iteration; -continue begins the unfinished ones again.
+                                    The displaced unit cells of -born and -raman run one after the other
                                     Not with -volumes, -positions, -afm, -fsm, -moments, -bands, -dos
                                     or -post; with -hubbard only for shells named by element
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the

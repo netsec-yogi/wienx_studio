@@ -462,6 +462,13 @@ Phonons {
   displacement_angstrom: number    0.001 to 0.2 (default 0.01)
   q_mesh: [m1, m2, m3]             mesh of density of states and thermal properties: each 1 to 60 (default 16)
   max_temperature: number          10 to 5000 K (default 1000); thermal properties from 0 K in steps of 10 K
+  cells_at_once: int 1..16         displaced supercells calculated at the same time (default 1), each in a
+                                   directory of its own with its part of the threads of the job; the memory
+                                   estimate of the job is that of so many cycles. The results do not depend on
+                                   it. The engine receives it as -at-once N (not for 1). The record then has
+                                   an event "cells_at_once" { cells, pending, threads_each }, and the
+                                   iterations of the cells follow each other as they end, each with its
+                                   "displacement" and numbered through
 }
 ```
 

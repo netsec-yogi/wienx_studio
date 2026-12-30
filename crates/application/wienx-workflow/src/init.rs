@@ -412,7 +412,7 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
             }
             // As the script, the run goes on if an atom did not become self-consistent; lstart has said so.
             programs::lstart(case, &lstart)?;
-            let _ = std::fs::remove_file(".lcore");
+            let _ = std::fs::remove_file(programs::beside(case, ".lcore"));
             let warnings = read(case, "outputst")?
                 .lines()
                 .filter(|l| l.contains("WARNING") && !l.contains("R0"))
@@ -420,7 +420,7 @@ pub fn init(case: &str, options: &[&str]) -> Result<bool> {
                 .count();
             let leaking = warnings > 2;
             if leaking {
-                wienx_core::files::write(".lcore", "")?;
+                wienx_core::files::write(programs::beside(case, ".lcore"), "")?;
                 println!("init: core charge leaks out of a sphere: file .lcore created");
             }
             write(
