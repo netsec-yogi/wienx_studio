@@ -605,3 +605,23 @@ Limits
 No saved presets: the app has no "save/reload configuration" feature for any dialog field. Manual radii are stored with the calculation, shown on its job page, and kept when it is continued, but cannot be loaded into a new dialog.
 Volume series: the radii must fit the smallest volume, otherwise the series is refused at that volume.
 Coordination number: it counts neighbours within 5 % of the nearest distance; this is a convention of the page, not an nn quantity.
+
+################
+
+What changed
+New setting: the phonon part of New Calculation has a field "Displaced cells at the same time" (1 to 16, default 1). In the engine it is -at-once N, in the API phonons.cells_at_once.
+How it runs: each displaced supercell gets a directory of its own and its share of the calculation's threads, all inside the one engine process, so cancelling, usage measurement and the memory limit work as before. The memory estimate reported to the job manager is multiplied by the number of cells.
+Stop and continue: a stop request ends every running cell after its current iteration; Continue keeps finished cells and restarts the unfinished ones from the beginning, as it already did.
+Files: the directory of a converged cell is removed and its struct and scf files are kept beside the case under the same names as before. The directory of a failed cell stays for inspection.
+Check
+On GaAs in its cubic cell (two displaced cells, 8 threads), running both at once gives the same energies in every digit, forces equal to the last bit, and identical frequencies. Wall time was 1:32 instead of 2:19.
+
+A new engine test runs both ways, stops the two cells after their first iterations, continues, and compares the results.
+
+Limits
+It only pays when a supercell has fewer k-points than the calculation has threads, because the main programs are parallel over k-points only.
+The displaced unit cells for Born charges and Raman activities still run one after the other.
+The engine's text output has the lines of the cells mixed together.
+Through the application it was only run on a supercell with a single displaced cell; the multi-cell case is covered by the engine test, not end to end in the browser.
+Side effect on existing code
+Marker files such as .lcore were looked up in the working directory by some programs and next to the case by others; they are now next to the case everywhere. For the application these are the same place, so existing calculations behave as before.

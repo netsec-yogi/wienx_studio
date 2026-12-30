@@ -695,7 +695,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                 value={cellsAtOnce}
                 onChange={setCellsAtOnce}
                 error={shown(errors.cellsAtOnce)}
-                hint="1: one displaced supercell after the other. More: so many at the same time, each in a directory of its own with its part of the threads of the calculation, and the memory of so many cycles. The forces and frequencies do not depend on it. It pays when a supercell has fewer k-points than the calculation has threads; the displaced unit cells of Born charges and Raman activities still run one after the other."
+                hint="1: one displaced cell after the other. More: so many at the same time, each in a directory of its own with its part of the threads of the calculation, and the memory of so many cycles. The forces and frequencies do not depend on it. It pays when a cell has fewer k-points than the calculation has threads. It holds for the supercells and for the displaced unit cells of Born charges and Raman activities."
                 numeric
                 required
               />

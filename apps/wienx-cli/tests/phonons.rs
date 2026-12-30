@@ -513,6 +513,60 @@ fn silicon_gives_the_forces_of_the_original_and_its_optical_mode() {
     assert!((area - 1.0).abs() < 0.03, "{area}");
     let out = wienx(&dir, &["spectra", "case", "-width", "0"]);
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("0.001 to 30"));
+
+    // Born charges asked for as well, with the two displaced unit cells at the same time: they are calculated
+    // again (their Berry phases are missing), each in a directory of its own, and their dielectric tensors are
+    // those of the cells calculated one after the other above
+    let before: Vec<Value> = record
+        .iter()
+        .filter(|e| e["event"] == "displacement" && e["state"] == "finished" && e["kind"] == "raman")
+        .cloned()
+        .collect();
+    let mut together = with_raman.clone();
+    for (at, word) in ["-born", "2,2,2", "-at-once", "2"].into_iter().enumerate() {
+        together.insert(7 + at, word);
+    }
+    let run = wienx(&dir, &together);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let record = events(&dir);
+    let at_once = record
+        .iter()
+        .rfind(|e| e["event"] == "cells_at_once")
+        .expect("cells at once");
+    assert_eq!(
+        (&at_once["cells"], &at_once["pending"]),
+        (&serde_json::json!(2), &serde_json::json!(2))
+    );
+    // the memory the job manager checks is that of the two cells
+    let estimate = record.iter().rfind(|e| e["event"] == "estimate").expect("an estimate");
+    assert_eq!(estimate["cells_at_once"], 2);
+    let after: Vec<&Value> = record
+        .iter()
+        .filter(|e| e["event"] == "displacement" && e["state"] == "finished" && e["kind"] == "born")
+        .collect();
+    assert_eq!(after.len(), 2);
+    for cell in &before {
+        let again = after
+            .iter()
+            .find(|e| e["number"] == cell["number"])
+            .expect("the same cell");
+        assert_eq!(again["energy"], cell["energy"]);
+        assert_eq!(again["dielectric"]["tensor"], cell["dielectric"]["tensor"]);
+        assert!(again["phases"].is_object());
+    }
+    let result: Value =
+        serde_json::from_str(&std::fs::read_to_string(case.join("case.phonons.json")).unwrap()).unwrap();
+    assert_eq!(
+        result["intensities"],
+        serde_json::json!({ "infrared": true, "raman": true })
+    );
+    // silicon: the charges vanish (acoustic sum rule imposed, and every atom has the same), the activity stays
+    let sets = result["gamma"]["sets"].as_array().unwrap();
+    assert!((sets[1]["raman_activity"].as_f64().unwrap() - activity).abs() < 1e-9 * activity);
+    for number in ["002", "003"] {
+        assert!(!case.join(format!("displacement_{number}")).exists());
+        assert!(case.join(format!("case_displacement_{number}.scf")).exists());
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

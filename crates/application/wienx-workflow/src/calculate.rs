@@ -1178,18 +1178,27 @@ fn born_cells(
         for_cycle.extend(["-cc", "0.0001"]);
     }
     let kind = if born.is_some() { "born" } else { "raman" };
-    let mut phases = Vec::new();
-    for (index, cell) in wanted.cells().iter().enumerate() {
-        let number = first + index + 1;
-        // finished before, with everything that is asked for now
-        let complete = |found: &Value| {
-            (born.is_none() || found["phases"].is_object())
-                && (raman.is_none() || found["dielectric"]["tensor"].is_array())
-        };
-        if let Some(done) = finished.iter().rfind(|f| f.0 == number && complete(&f.1)) {
-            phases.push(done.1.clone());
-            continue;
-        }
+    // finished before, with everything that is asked for now
+    let complete = |found: &Value| {
+        (born.is_none() || found["phases"].is_object()) && (raman.is_none() || found["dielectric"]["tensor"].is_array())
+    };
+    let mut phases: Vec<Option<Value>> = (0..wanted.cells().len())
+        .map(|index| {
+            finished
+                .iter()
+                .rfind(|f| f.0 == first + index + 1 && complete(&f.1))
+                .map(|done| done.1.clone())
+        })
+        .collect();
+    // one cell: its cycle and what is made from it, on the files of `inside` (the case, or the same name in a
+    // directory of its own)
+    let one = |number: usize,
+               inside: &str,
+               numbering: Numbering<'_>,
+               estimate: Option<usize>,
+               record: &mut Record|
+     -> Result<(End, u32, Option<Value>)> {
+        let cell = &wanted.cells()[number - first - 1];
         let positions: Vec<[f64; 3]> = serde_json::from_value(cell["positions"].clone()).map_err(|_| garbled())?;
         let equivalent: Vec<usize> = serde_json::from_value(cell["equivalent"].clone()).map_err(|_| garbled())?;
         if positions.len() != atoms {
@@ -1202,7 +1211,7 @@ fn born_cells(
             "inequivalent_atoms": displaced.sites.len(), "atoms": atoms,
             "space_group": cell["space_group"], "operations": cell["operations"] });
         start_cell(
-            case,
+            inside,
             &name,
             &displaced,
             started,
@@ -1211,19 +1220,21 @@ fn born_cells(
             settings.distance,
             record,
         )?;
-        let (end, ran) = labelled(case, &for_cycle, *iterations, (None, None, Some(number)), record)?;
-        *iterations += ran;
-        if end != End::Converged {
-            return Ok((end, phases));
+        if let Some(together) = estimate {
+            estimate_of_cells(inside, together, record);
         }
-        wienx_core::files::copy(format!("{case}.scf"), format!("{name}.scf"))?;
-        let energy = last(case, ":ENE");
+        let (end, ran) = counted(inside, &for_cycle, numbering, (None, None, Some(number)), record)?;
+        if end != End::Converged {
+            return Ok((end, ran, None));
+        }
+        wienx_core::files::copy(format!("{inside}.scf"), format!("{name}.scf"))?;
+        let energy = last(inside, ":ENE");
         // the dielectric tensor of the electrons of this cell, in the axes of the vectors given to Phonopy
         let dielectric = match raman {
             Some(raman) => {
                 record.add(json!({ "event": "stage", "stage": "dielectric", "displacement": number }));
                 crate::optics::static_dielectric(
-                    case,
+                    inside,
                     &raman.asked,
                     raman.finer,
                     hubbard.is_some(),
@@ -1244,9 +1255,9 @@ fn born_cells(
                 let divisions = born.mesh.map(|n| n.to_string());
                 let mut for_mesh = vec!["-fbz", "-div"];
                 for_mesh.extend(divisions.iter().map(String::as_str));
-                programs::kgen(case, &for_mesh)?;
+                programs::kgen(inside, &for_mesh)?;
                 let filled =
-                    |extension: &str| std::fs::metadata(format!("{case}.{extension}")).is_ok_and(|m| m.len() > 0);
+                    |extension: &str| std::fs::metadata(format!("{inside}.{extension}")).is_ok_and(|m| m.len() > 0);
                 let complex = filled("in1c");
                 let spins: &[&str] = if filled("clmup") && filled("clmdn") {
                     &["up", "dn"]
@@ -1264,10 +1275,11 @@ fn born_cells(
                     if hubbard.is_some() {
                         for_states.push("-orb".into());
                     }
-                    programs::lapw1(case, &for_states.iter().map(String::as_str).collect::<Vec<_>>())?;
+                    programs::lapw1(inside, &for_states.iter().map(String::as_str).collect::<Vec<_>>())?;
                 }
-                let found = polarization::compute(case, complex, spins, born.mesh, polarization::Expansion::default())
-                    .map_err(|e| Error::Invalid(format!("displacement {number}: {e}")))?;
+                let found =
+                    polarization::compute(inside, complex, spins, born.mesh, polarization::Expansion::default())
+                        .map_err(|e| Error::Invalid(format!("displacement {number}: {e}")))?;
                 // the phases are along the reciprocal vectors of the cell of the cycle: it has to be the cell of Phonopy
                 let products = unit.products();
                 let same = (0..3).all(|i| {
@@ -1295,8 +1307,42 @@ fn born_cells(
             "largest_spread": kept["spread"], "phases": kept, "dielectric": dielectric }),
         );
         let kept = json!({ "phases": kept, "dielectric": dielectric });
-        phases.push(kept);
+        Ok((End::Converged, ran, Some(kept)))
+    };
+    let pending: Vec<usize> = (0..phases.len())
+        .filter(|index| phases[*index].is_none())
+        .map(|index| first + index + 1)
+        .collect();
+    let workers = settings.at_once.min(pending.len());
+    if workers > 1 {
+        let (end, found) = cells_at_once(
+            case,
+            pending,
+            workers,
+            iterations,
+            record,
+            |number, inside, numbering, estimate, record| {
+                let (end, _, kept) = one(number, inside, numbering, estimate, record)?;
+                Ok((end, kept))
+            },
+        )?;
+        for (number, kept) in found {
+            phases[number - first - 1] = Some(kept);
+        }
+        if end != End::Converged {
+            return Ok((end, phases.into_iter().flatten().collect()));
+        }
+    } else {
+        for number in pending {
+            let (end, ran, kept) = one(number, case, (*iterations, None), None, record)?;
+            *iterations += ran;
+            match kept {
+                Some(kept) if end == End::Converged => phases[number - first - 1] = Some(kept),
+                _ => return Ok((end, phases.into_iter().flatten().collect())),
+            }
+        }
     }
+    let phases: Vec<Value> = phases.into_iter().flatten().collect();
     Ok((End::Converged, phases))
 }
 
@@ -1573,6 +1619,10 @@ fn raman_derivatives(unit: &Unit, wanted: &BornCells, raman: &phonons::Raman, fo
     }))
 }
 
+/// How the iterations of a cycle are numbered: from a number before them, or by a counter that cycles running
+/// at the same time share.
+type Numbering<'a> = (u32, Option<&'a AtomicU32>);
+
 /// The forces on all atoms of a supercell, eV/Å, in the order of Phonopy.
 type Forces = Vec<[f64; 3]>;
 
@@ -1601,7 +1651,7 @@ impl CellJob<'_> {
         home: &str,
         case: &str,
         (number, cell): (usize, &Value),
-        numbering: (u32, Option<&AtomicU32>),
+        numbering: Numbering<'_>,
         estimate: Option<usize>,
         record: &mut Record,
     ) -> Result<(End, u32, Option<Forces>)> {
@@ -1627,12 +1677,7 @@ impl CellJob<'_> {
             record,
         )?;
         if let Some(together) = estimate {
-            // what the cycles will hold, for the memory check of the job manager
-            if let Ok(e) = crate::estimate::memory(case) {
-                record.add(json!({ "event": "estimate", "memory_bytes": e.bytes * together as u64, "largest": e.programs.iter().max_by_key(|p| p.1).map(|p| p.0),
-                    "mesh": e.mesh, "matrix_size": e.matrix, "complex": e.complex, "k_points": e.k_points, "eigenvalues_assumed": e.eigenvalues,
-                    "k_points_at_once": e.together, "spin_polarized": e.spin_polarized, "cells_at_once": together }));
-            }
+            estimate_of_cells(case, together, record);
         }
         let (end, ran) = counted(case, self.for_scf, numbering, (None, None, Some(number)), record)?;
         if end != End::Converged {
@@ -1676,21 +1721,32 @@ impl Drop for Alive<'_> {
     }
 }
 
-/// The displaced supercells `pending`, `workers` of them at the same time: each in a directory
+/// Records what the cycles of `together` cells like the one of `case` hold at the same time, for the memory
+/// check of the job manager.
+fn estimate_of_cells(case: &str, together: usize, record: &mut Record) {
+    if let Ok(e) = crate::estimate::memory(case) {
+        record.add(json!({ "event": "estimate", "memory_bytes": e.bytes * together as u64, "largest": e.programs.iter().max_by_key(|p| p.1).map(|p| p.0),
+            "mesh": e.mesh, "matrix_size": e.matrix, "complex": e.complex, "k_points": e.k_points, "eigenvalues_assumed": e.eigenvalues,
+            "k_points_at_once": e.together, "spin_polarized": e.spin_polarized, "cells_at_once": together }));
+    }
+}
+
+/// The displaced cells with the numbers `pending`, each calculated by `run` (number, case to work on,
+/// numbering of its iterations, whether to record the memory estimate, record), `workers` of them at the same time: each in a directory
 /// `displacement_NNN` next to the case, with the name of the case, so that no file is shared; the threads of
 /// the process are divided among them. The directory of a cell that converged is removed (its struct and scf
 /// file are kept beside the case, as for cells calculated one after the other); that of a cell that failed
 /// stays. A cell that does not converge or fails lets the cells that run finish and no new one start. The
 /// file `.stop` next to the case ends every running cell after its iteration. Returns how it ended and the
 /// forces of the cells that converged.
-fn cells_at_once(
-    job: &CellJob<'_>,
+fn cells_at_once<T: Send>(
     case: &str,
-    pending: Vec<(usize, &Value)>,
+    pending: Vec<usize>,
     workers: usize,
     iterations: &mut u32,
     record: &mut Record,
-) -> Result<(End, Vec<(usize, Forces)>)> {
+    run: impl Fn(usize, &str, Numbering<'_>, Option<usize>, &mut Record) -> Result<(End, Option<T>)> + Sync,
+) -> Result<(End, Vec<(usize, T)>)> {
     let name = std::path::Path::new(case)
         .file_name()
         .map_or_else(|| case.to_string(), |n| n.to_string_lossy().into_owned());
@@ -1705,7 +1761,7 @@ fn cells_at_once(
     let estimated = AtomicBool::new(false);
     let alive = AtomicUsize::new(workers);
     let running: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
-    let found: Mutex<Vec<(usize, Forces)>> = Mutex::new(Vec::new());
+    let found: Mutex<Vec<(usize, T)>> = Mutex::new(Vec::new());
     // the first cell that did not converge, or the first error (which counts more)
     let ended: Mutex<Option<Result<End>>> = Mutex::new(None);
     let locked = || Error::Invalid("a displaced cell ended abnormally".into());
@@ -1715,26 +1771,24 @@ fn cells_at_once(
         for _ in 0..workers {
             let mut record = record.share();
             let (queue, halted, estimated, alive) = (&queue, &halted, &estimated, &alive);
-            let (running, found, ended, counter, name) = (&running, &found, &ended, &counter, &name);
+            let (running, found, ended, counter, name, run) = (&running, &found, &ended, &counter, &name, &run);
             scope.spawn(move || {
                 let _alive = Alive(alive);
                 loop {
                     if halted.load(Ordering::SeqCst) {
                         break;
                     }
-                    let Some((number, cell)) = queue.lock().ok().and_then(|mut q| q.next()) else {
+                    let Some(number) = queue.lock().ok().and_then(|mut q| q.next()) else {
                         break;
                     };
                     let directory = programs::beside(case, &format!("displacement_{number:03}"));
-                    let mut one = || -> Result<(End, Option<Forces>)> {
+                    let mut one = || -> Result<(End, Option<T>)> {
                         let _ = std::fs::remove_dir_all(&directory);
                         std::fs::create_dir_all(&directory)
                             .map_err(|e| Error::Invalid(format!("the directory {}: {e}", directory.display())))?;
                         let inside = directory.join(name).to_string_lossy().into_owned();
                         let estimate = (!estimated.swap(true, Ordering::SeqCst)).then_some(workers);
-                        let (end, _, forces) =
-                            job.run(case, &inside, (number, cell), (0, Some(counter)), estimate, &mut record)?;
-                        Ok((end, forces))
+                        run(number, &inside, (0, Some(counter)), estimate, &mut record)
                     };
                     if let Ok(mut list) = running.lock() {
                         list.push(directory.clone());
@@ -1744,9 +1798,9 @@ fn cells_at_once(
                         list.retain(|d| d != &directory);
                     }
                     match done {
-                        Ok((End::Converged, Some(forces))) => {
+                        Ok((End::Converged, Some(result))) => {
                             if let Ok(mut all) = found.lock() {
-                                all.push((number, forces));
+                                all.push((number, result));
                             }
                             let _ = std::fs::remove_dir_all(&directory);
                         }
@@ -1865,25 +1919,40 @@ fn displaced_cells(
         hubbard,
         for_scf: &for_scf,
     };
-    let pending: Vec<(usize, &Value)> = cells
-        .iter()
-        .enumerate()
-        .map(|(index, cell)| (index + 1, cell))
-        .filter(|(number, _)| !finished.iter().any(|f| f.0 == *number))
+    let pending: Vec<usize> = (1..=cells.len())
+        .filter(|number| !finished.iter().any(|f| f.0 == *number))
         .collect();
     let workers = settings.at_once.min(pending.len());
     if workers > 1 {
-        let (end, found) = cells_at_once(&job, case, pending, workers, &mut iterations, record)?;
+        let (end, found) = cells_at_once(
+            case,
+            pending,
+            workers,
+            &mut iterations,
+            record,
+            |number, inside, numbering, estimate, record| {
+                let (end, _, forces) =
+                    job.run(case, inside, (number, &cells[number - 1]), numbering, estimate, record)?;
+                Ok((end, forces))
+            },
+        )?;
         finished.extend(found);
         if end != End::Converged {
             return Ok(end);
         }
     } else {
         let mut estimated = false;
-        for (number, cell) in pending {
+        for number in pending {
             let estimate = (!estimated).then_some(1);
             estimated = true;
-            let (end, ran, forces) = job.run(case, case, (number, cell), (iterations, None), estimate, record)?;
+            let (end, ran, forces) = job.run(
+                case,
+                case,
+                (number, &cells[number - 1]),
+                (iterations, None),
+                estimate,
+                record,
+            )?;
             iterations += ran;
             match forces {
                 Some(forces) if end == End::Converged => finished.push((number, forces)),

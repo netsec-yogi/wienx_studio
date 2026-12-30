@@ -623,14 +623,16 @@ const USAGE: &str = "usage:
                                     fields; transverse eigenvectors, so the part of the electric field
                                     of a longitudinal mode is missing. Not for a metal, not with
                                     spin-orbit coupling
-                                    -at-once N (1 to 16): N displaced supercells at the same time, each in
+                                    -at-once N (1 to 16): N displaced cells at the same time, each in
                                     a directory displacement_NNN next to the case, which is removed when
                                     the cell has converged (its struct and scf file stay beside the case);
                                     the threads (OMP_NUM_THREADS, else the cores) are divided among them
                                     and the memory is that of N cycles. Forces and frequencies are those
                                     of the cells one after the other. The file .stop ends every running
                                     cell after its iteration; -continue begins the unfinished ones again.
-                                    The displaced unit cells of -born and -raman run one after the other
+                                    The displaced unit cells of -born and -raman run so too, each with
+                                    its Berry phases and dielectric tensor; the cell without displacement
+                                    of -epsilon calculated runs alone
                                     Not with -volumes, -positions, -afm, -fsm, -moments, -bands, -dos
                                     or -post; with -hubbard only for shells named by element
   wienx estimate CASE               how much memory the cycle will hold at most, from the files of the

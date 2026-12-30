@@ -1274,10 +1274,17 @@ without symmetry, 7 in which the original fails.
     stops the two cells after their first iterations with `.stop`, continues and compares
     (`apps/wienx-cli/tests/phonons.rs`); tests of the options and the dialog; the end-to-end step passes the
     setting through (its supercell has one displaced cell).
-    Limits: the displaced unit cells of Born charges and Raman activities still run one after the other; it
+    *The displaced unit cells of Born charges and Raman activities as well* (same day): each with its cycle,
+    Berry phases and dielectric tensor in its directory; the recorded memory estimate is that of so many
+    cycles. Evidence: silicon, Born 2×2×2 with Raman (30 k-points), two cells: forces, Berry phases,
+    dielectric tensors and the whole `case.phonons.json` identical to the run one after the other (largest
+    difference 0.0), 2:40 instead of 3:15 on 8 threads; the silicon test of the engine repeats its two Raman
+    cells at once with Born charges and compares energies and dielectric tensors.
+    Limits: the cell without displacement of `-epsilon calculated` runs alone; the dielectric step of a Raman
+    cell is not in the memory estimate; it
     pays only where a supercell has fewer k-points than threads; the output of the engine has the lines of
     the cells mixed; not run end to end through the application with more than one supercell cell.
-    Gates (2026-12-30): 512 Rust tests, 110 frontend tests, 26 end-to-end steps, all passed.
+    Gates (2026-12-30): 512 Rust tests, 110 frontend tests, 26 end-to-end steps, all passed. The same counts after the extension to the unit cells (run again).
   - *The check of the spheres on the page of the calculation; the drawn spectra end to end* (2026-12-30).
     A calculation with radii given by hand or a factor for nn shows, on its page, what nn found for the
     spheres it ran with (radius, nearest neighbour, distance, sum of the radii, distance between the

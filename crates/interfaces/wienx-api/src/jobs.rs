@@ -207,10 +207,10 @@ pub struct Phonons {
     /// The highest temperature of the thermal properties in K: 10 to 5000 (default 1000).
     #[serde(default)]
     pub max_temperature: Option<f64>,
-    /// How many displaced supercells are calculated at the same time, 1 to 16 (default 1): each in a directory
+    /// How many displaced cells are calculated at the same time, 1 to 16 (default 1): each in a directory
     /// of its own, with its part of the threads of the job; the memory is that of so many cycles. The results
-    /// do not depend on it. The displaced unit cells of Born charges and Raman activities still run one after
-    /// the other.
+    /// do not depend on it. It holds for the displaced supercells and for the displaced unit cells of Born
+    /// charges and Raman activities.
     #[serde(default)]
     pub cells_at_once: Option<u32>,
     /// With it the Born effective charges are calculated as well (`-born`).
