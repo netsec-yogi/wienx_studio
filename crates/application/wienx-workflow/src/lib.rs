@@ -724,7 +724,8 @@ pub fn run(args: &[String]) -> ExitCode {
             match phonons::find() {
                 Ok(found) => println!(
                     "{}",
-                    serde_json::json!({ "available": true, "version": found.version, "python": found.python })
+                    serde_json::json!({ "available": true, "version": found.version, "python": found.python,
+                        "versions": phonons::environment(&found) })
                 ),
                 Err(message) => println!("{}", serde_json::json!({ "available": false, "message": message })),
             }

@@ -610,6 +610,8 @@ export interface PhonopyAvailability {
   available: boolean;
   version?: string;
   python?: string;
+  /** What that Python has: its own version and those of the packages Phonopy works with (null: not installed). */
+  versions?: { python?: string; executable?: string; phonopy?: string | null; spglib?: string | null; numpy?: string | null; scipy?: string | null } | null;
   message?: string;
 }
 
@@ -759,6 +761,8 @@ export interface BornCharges {
 /** The zone centre with the field of the longitudinal modes, approached from several directions. THz. */
 export interface LoToSplitting {
   sum_rule_removed: number[][];
+  /** How the Phonopy that ran treats the dipole-dipole part away from the zone centre; absent in older files. */
+  dipole_dipole?: "full" | "reciprocal_only" | "unknown";
   limits: { towards: string; direction: number[]; frequencies: number[] }[];
 }
 

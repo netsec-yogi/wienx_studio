@@ -1,0 +1,21 @@
+# The Python packages that phonon calculations of WienX were validated with (2026-12-30, Python 3.12).
+# Phonopy is an external program and not part of WienX. One way to get this environment:
+#
+#   python3 -m venv ~/.local/phonopy-venv
+#   ~/.local/phonopy-venv/bin/pip install -r phonopy-requirements.txt
+#
+# WienX looks there by itself (after WIENX_PHONOPY_PYTHON, the command phonopy and python3; `wienx phonopy`
+# says which Python it found and what that Python has).
+#
+# Other combinations that the helper is tested with (validation/compare_phonopy_versions.py: the same answers
+# from the same forces; apps/wienx-cli/tests/phonons_helper.py):
+#   phonopy 2.34.1, spglib 2.4.0, numpy 1.26.4   (spglib returns its symmetry dataset as a dictionary)
+#   phonopy 2.43.6, spglib 2.5.0, numpy 2.6.0
+# With a dielectric tensor (LO-TO splitting) these two interpolate the dipole-dipole part differently from
+# Phonopy 4 away from the zone centre; the result says so (lo_to.dipole_dipole).
+phonopy==4.16.0
+spglib==2.8.0
+numpy==2.5.5
+scipy==1.18.1
+h5py==3.16.0
+PyYAML==6.0.5

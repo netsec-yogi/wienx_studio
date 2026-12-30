@@ -1243,6 +1243,26 @@ without symmetry, 7 in which the original fails.
     end-to-end step on silicon (which asks for the activities through the dialog and reads the table).
     Gates (2026-12-29): 500 Rust tests, 99 frontend tests, 25 end-to-end steps, all passed (the end-to-end
     steps in a run of their own after two corrections of their script; the sources were those of the gate).
+  - *Phonopy of any recent version* (2026-12-30; D-075). A phonon calculation failed on a user's machine with
+    `'dict' object has no attribute 'equivalent_atoms'`: the helper read the symmetry dataset of spglib as an
+    object, which older spglib (before 2.5) returns as a dictionary. Repaired by reading datasets, operations
+    and units by their kind; the whole helper was then run with Phonopy 2.34.1 / spglib 2.4.0 / numpy 1.26.4
+    and Phonopy 2.43.6 / spglib 2.5.0 / numpy 2.6.0 beside 4.16.0 / 2.8.0 / 2.5.5, which found two more
+    places that failed (thermal properties, units) and three that changed numbers without failing (zero modes
+    in the thermal properties, stale `FORCE_SETS`/`BORN` read from the directory, the dipole-dipole
+    interpolation of Phonopy 2); the first two are repaired, the third is recorded in the result and warned
+    of on the page. Failures now name task, exception, place and versions and leave a traceback in
+    `phonons_TASK_error.log` and in the output. `wienx phonopy` and the dialog show the versions.
+    Evidence: `validation/compare_phonopy_versions.py` (60 of 60 checks: the three environments give the same
+    displacements, symmetry, frequencies, density of states, thermal properties to 1e-8, representations,
+    infrared and Raman lines for silicon and ZnO; 8 notes on the dipole-dipole difference);
+    `phonons_helper.py` (13 tests of the helper, in the gate with the Phonopy found, here also with the two
+    older environments); a test that a failure is reported with its traceback; the silicon test of the engine
+    and the end-to-end step, both also run with Phonopy 2.34.1. Limits: Phonopy before 2.34 and spglib before
+    2.4 untested; with Phonopy 2 and a dielectric tensor the dispersion away from the zone centre is that of
+    its interpolation; displaced cells share the directory of the case.
+    Gates (2026-12-30, with D-074 and D-075): 507 Rust tests, 99 frontend tests, 25 end-to-end steps, all
+    passed; the end-to-end steps once more with Phonopy 2.34.1 (25 passed).
   - *Drawn infrared and Raman spectra* (2026-12-30; D-074). `wienx spectra case [-width THz] [-laser NM
     [-temperature K]]` turns the lines of a phonon calculation with infrared intensities or Raman activities
     into curves: every line a Lorentzian of its area and of one width, which is chosen and not calculated;

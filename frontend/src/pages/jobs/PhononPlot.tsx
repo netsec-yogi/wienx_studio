@@ -599,6 +599,13 @@ function Result({ result, name, jobId }: { result: PhononResult; name: string; j
       {split !== null && (
         <div className="stack">
           <h3>Zone centre with the field of the longitudinal modes</h3>
+          {split.dipole_dipole === "reciprocal_only" && (
+            <p className="notice notice--warning" role="alert">
+              The Phonopy that ran ({result.phonopy}) leaves the real-space part of the dipole-dipole interaction out when it interpolates between the points of the supercell; newer
+              versions add it. The frequencies at the zone centre below do not depend on that. The dispersion away from the zone centre, the density of states and the thermal
+              properties do, the more the smaller the supercell: with a newer Phonopy they come out differently.
+            </p>
+          )}
           <div className="table-wrap">
             <table className="table table--dense">
               <caption className="sr-only">Frequencies at the zone centre by direction</caption>

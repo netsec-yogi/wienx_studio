@@ -573,7 +573,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               {phonopy === null
                 ? "Looking for Phonopy…"
                 : phonopy.available
-                  ? `Phonopy ${phonopy.version ?? ""} found (${phonopy.python ?? "python"}). It is a program of its own, not part of WienX: it chooses the displacements and makes the phonons from the forces that WienX calculates.`
+                  ? `Phonopy ${phonopy.version ?? ""} found (${phonopy.python ?? "python"}${phonopy.versions ? `; spglib ${phonopy.versions.spglib ?? "not found"}, numpy ${phonopy.versions.numpy ?? "not found"}, Python ${phonopy.versions.python ?? "?"}` : ""}). It is a program of its own, not part of WienX: it chooses the displacements and makes the phonons from the forces that WienX calculates.`
                   : (phonopy.message ?? "Phonopy was not found.")}
             </p>
             <div className="grid grid--2">

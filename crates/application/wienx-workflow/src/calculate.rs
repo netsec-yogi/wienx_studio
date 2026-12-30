@@ -1566,6 +1566,7 @@ fn displaced_cells(
     let all_cells = cells.len() + born_count + usize::from(optics.is_some());
     record.add(
         json!({ "event": "phonopy", "version": found.version, "python": found.python,
+        "versions": asked["versions"],
         "space_group": asked["space_group"], "supercell": settings.supercell, "atoms": atoms,
         "primitive_atoms": asked["primitive_atoms"], "displacements": all_cells,
         "for_forces": cells.len(), "for_born_charges": born_count,
@@ -1761,7 +1762,8 @@ fn displaced_cells(
         .fold(f64::INFINITY, f64::min);
     let imaginary = lowest < phonons::IMAGINARY_BELOW;
     let all = json!({
-        "phonopy": found.version, "supercell": settings.supercell, "atoms": atoms, "displacements": cells.len(),
+        "phonopy": found.version, "versions": answer["versions"], "thermal_cutoff_thz": answer["thermal_cutoff"],
+        "supercell": settings.supercell, "atoms": atoms, "displacements": cells.len(),
         "distance_angstrom": settings.distance, "primitive_atoms": answer["primitive_atoms"],
         "units": { "frequency": "THz", "cm_per_thz": phonons::CM_PER_THZ, "free_energy": "kJ/mol", "entropy": "J/(K mol)",
             "heat_capacity": "J/(K mol)", "per": "primitive cell" },

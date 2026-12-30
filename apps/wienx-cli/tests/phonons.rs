@@ -203,6 +203,108 @@ fn phonons_are_refused_with_what_they_do_not_go_with() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The helper that asks Phonopy, tested by itself with the Phonopy found here and with every further Python
+/// named in `WIENX_TEST_PHONOPY_PYTHONS` (separated by colons): symmetry datasets of either kind, supercell,
+/// displacements, force constants, dispersion, density of states (`phonons_helper.py`).
+#[test]
+fn the_helper_works_with_the_phonopy_that_is_here() {
+    let found = phonopy();
+    if found["available"] != true {
+        eprintln!("NOT TESTED: Phonopy is not installed here, so its helper was not run");
+        return;
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut pythons = vec![found["python"].as_str().expect("a python").to_string()];
+    if let Ok(more) = std::env::var("WIENX_TEST_PHONOPY_PYTHONS") {
+        pythons.extend(more.split(':').filter(|p| !p.is_empty()).map(str::to_string));
+    }
+    for (n, python) in pythons.iter().enumerate() {
+        let dir = work(&format!("helper{n}"));
+        let out = Command::new(python)
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/phonons_helper.py"))
+            .arg(root.join("crates/application/wienx-workflow/src/phonons.py"))
+            .arg(root.join("validation/golden/phonopy_requests"))
+            .arg(dir.join("run"))
+            .output()
+            .expect("python starts");
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && said.lines().last() == Some("passed 13"),
+            "{python}:\n{said}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// What the user had: a Phonopy whose answers the helper cannot use must end the calculation with the task,
+/// the exception, the place and the versions in one line, and leave the traceback in a file next to the case.
+#[test]
+fn a_failure_of_phonopy_is_reported_with_its_traceback() {
+    let found = phonopy();
+    if found["available"] != true {
+        eprintln!("NOT TESTED: Phonopy is not installed here");
+        return;
+    }
+    // a Python whose spglib gives the helper a symmetry dataset of a kind it does not know (Phonopy itself
+    // still gets the real one): the Python found, with that one function wrapped
+    let dir = work("failing");
+    let site = dir.join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    std::fs::write(
+        site.join("sitecustomize.py"),
+        "import sys\nimport spglib\n_real = spglib.get_symmetry_dataset\ndef _other(*a, **k):\n    \
+         return {'number': 1} if sys._getframe(1).f_code.co_name == 'symmetry_of' else _real(*a, **k)\n\
+         spglib.get_symmetry_dataset = _other\n",
+    )
+    .unwrap();
+    let dir = dir.join("case");
+    let out = Command::new(env!("CARGO_BIN_EXE_wienx"))
+        .args([
+            "calculate",
+            "case",
+            "-phonons",
+            "1,1,1",
+            "-init",
+            "-numk",
+            "200",
+            "-red",
+            "3",
+        ])
+        .current_dir(&dir)
+        .env("PYTHONPATH", &site)
+        .env("WIENX_PHONOPY_PYTHON", found["python"].as_str().unwrap())
+        .output()
+        .expect("wienx runs");
+    let message = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(!out.status.success(), "{message}");
+    let last = message.lines().last().unwrap_or("");
+    for word in [
+        "Phonopy (displacements): RuntimeError: the symmetry dataset has no entry 'equivalent_atoms' (it has: number)",
+        "[in field, line ",
+        "[Phonopy ",
+        "spglib ",
+        "the traceback is in phonons_displacements_error.log",
+    ] {
+        assert!(last.contains(word), "'{word}' is not in: {last}");
+    }
+    // the whole of it in the output and in the file, and the request kept
+    assert!(message.contains("Traceback (most recent call last)"), "{message}");
+    let log = std::fs::read_to_string(dir.join("phonons_displacements_error.log")).expect("the log");
+    assert!(
+        log.contains("Traceback") && log.contains("spglib: ") && log.contains("Python that ran: "),
+        "{log}"
+    );
+    assert!(dir.join("phonons_displacements.json").exists());
+    // the struct file is still that of the unit cell (the initialisation set its sphere radii, nothing more)
+    let lines = |path: PathBuf| -> Vec<String> {
+        let text = std::fs::read_to_string(path).unwrap();
+        text.lines().take(4).map(str::to_string).collect()
+    };
+    assert!(lines(dir.join("case.struct")) == lines(golden().join("si.struct")));
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
 #[test]
 fn silicon_gives_the_forces_of_the_original_and_its_optical_mode() {
     if phonopy()["available"] != true {

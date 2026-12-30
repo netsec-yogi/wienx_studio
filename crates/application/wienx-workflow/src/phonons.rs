@@ -302,18 +302,116 @@ pub(crate) fn ask(found: &Found, task: &str, request: &Value) -> Result<Value> {
         .and_then(|text| serde_json::from_str(&text).ok());
     match answer {
         Some(answer) if answer.get("error").is_none() && out.status.success() => Ok(answer),
-        Some(answer) => Err(Error::Invalid(format!(
-            "Phonopy ({task}): {}",
-            answer["error"].as_str().unwrap_or("it ended with an error")
-        ))),
-        None => Err(Error::Invalid(format!(
-            "Phonopy ({task}) gave no answer: {}",
-            String::from_utf8_lossy(&out.stderr)
-                .lines()
-                .last()
-                .unwrap_or("no message")
-        ))),
+        Some(answer) => {
+            // the whole of it for the record of the calculation: a file next to the case and the output
+            let log = format!("phonons_{task}_error.log");
+            let report = failure_report(found, task, &asked, &answer);
+            let kept = wienx_core::files::write(&log, &report).is_ok();
+            eprintln!("{report}");
+            Err(Error::Invalid(failure_message(
+                task,
+                &answer,
+                kept.then_some(log.as_str()),
+            )))
+        }
+        None => {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let log = format!("phonons_{task}_error.log");
+            let report = format!(
+                "Phonopy ({task}) gave no answer.\nPython: {}\nRequest: {asked}\nWhat Python wrote:\n{stderr}\n",
+                found.python
+            );
+            let kept = wienx_core::files::write(&log, &report).is_ok();
+            eprintln!("{report}");
+            Err(Error::Invalid(format!(
+                "Phonopy ({task}) gave no answer: {}{}",
+                stderr.lines().last().unwrap_or("no message"),
+                if kept {
+                    format!(" (what Python wrote is in {log})")
+                } else {
+                    String::new()
+                }
+            )))
+        }
     }
+}
+
+/// The versions that the helper reports, in one line: "Phonopy 2.34.1, spglib 2.4.0, numpy 1.26.4, Python 3.12.3".
+pub(crate) fn versions_line(versions: &Value) -> String {
+    let of = |name: &str| versions[name].as_str().unwrap_or("not found").to_string();
+    format!(
+        "Phonopy {}, spglib {}, numpy {}, Python {}",
+        of("phonopy"),
+        of("spglib"),
+        of("numpy"),
+        of("python")
+    )
+}
+
+/// One line for the user when a task of the helper failed: the task, what happened, where, and with which
+/// versions.
+pub(crate) fn failure_message(task: &str, answer: &Value, log: Option<&str>) -> String {
+    let mut message = format!(
+        "Phonopy ({task}): {}",
+        answer["error"].as_str().unwrap_or("it ended with an error")
+    );
+    if let Some(place) = answer["where"].as_str() {
+        message.push_str(&format!(" [in {place}]"));
+    }
+    if answer["versions"].is_object() {
+        message.push_str(&format!(" [{}]", versions_line(&answer["versions"])));
+    }
+    if let Some(log) = log {
+        message.push_str(&format!("; the traceback is in {log}"));
+    }
+    message
+}
+
+/// Everything that is known about a failed task, for a file and the output of the calculation.
+fn failure_report(found: &Found, task: &str, request_file: &str, answer: &Value) -> String {
+    let versions = &answer["versions"];
+    let mut lines = vec![
+        format!("Phonopy task '{task}' failed."),
+        format!("Error: {}", answer["error"].as_str().unwrap_or("unknown")),
+        format!("Exception: {}", answer["exception"].as_str().unwrap_or("unknown")),
+        format!("In: {}", answer["where"].as_str().unwrap_or("unknown")),
+        format!("Python asked: {}", found.python),
+        format!(
+            "Python that ran: {} ({})",
+            versions["executable"].as_str().unwrap_or("unknown"),
+            versions["python"].as_str().unwrap_or("unknown")
+        ),
+    ];
+    for package in ["phonopy", "spglib", "numpy", "scipy", "h5py", "pyyaml"] {
+        lines.push(format!(
+            "{package}: {}",
+            versions[package].as_str().unwrap_or("not installed")
+        ));
+    }
+    lines.push(format!("Request: {request_file} (kept next to the case)"));
+    lines.push(String::new());
+    lines.push(
+        answer["traceback"]
+            .as_str()
+            .unwrap_or("no traceback")
+            .trim_end()
+            .to_string(),
+    );
+    lines.join("\n") + "\n"
+}
+
+/// The versions of Python and of the packages that Phonopy needs, as the Python found reports them: one JSON
+/// object (`python`, `executable`, `phonopy`, `spglib`, `numpy`, `scipy`, ...), or nothing if it cannot say.
+pub fn environment(found: &Found) -> Option<Value> {
+    const ASK: &str = "import json, sys\nfrom importlib import metadata\nout = {'python': sys.version.split()[0], \
+                       'executable': sys.executable}\nfor p in ('phonopy', 'spglib', 'numpy', 'scipy', 'h5py', \
+                       'PyYAML'):\n    try:\n        out[p.lower()] = metadata.version(p)\n    except Exception:\n        \
+                       out[p.lower()] = None\nprint(json.dumps(out))";
+    let out = Command::new(&found.python).args(["-c", ASK]).output().ok()?;
+    out.status
+        .success()
+        .then(|| serde_json::from_slice(&out.stdout).ok())
+        .flatten()
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -782,6 +880,30 @@ mod tests {
         assert_eq!(dielectric_finished_in(record).expect("found")["kpoints"], 800);
         assert!(
             dielectric_finished_in(&record.replace("\"finished\",\"number\":4", "\"failed\",\"number\":4")).is_none()
+        );
+    }
+
+    #[test]
+    fn a_failure_of_phonopy_is_told_in_one_line() {
+        let answer = json!({
+            "error": "AttributeError: 'dict' object has no attribute 'equivalent_atoms'",
+            "where": "displacements, line 50 of phonons.py",
+            "versions": { "phonopy": "2.34.1", "spglib": "2.4.0", "numpy": "1.26.4", "python": "3.12.3" },
+        });
+        assert_eq!(
+            failure_message("displacements", &answer, Some("phonons_displacements_error.log")),
+            "Phonopy (displacements): AttributeError: 'dict' object has no attribute 'equivalent_atoms' [in \
+             displacements, line 50 of phonons.py] [Phonopy 2.34.1, spglib 2.4.0, numpy 1.26.4, Python 3.12.3]; the \
+             traceback is in phonons_displacements_error.log"
+        );
+        // an answer of a helper that says less
+        assert_eq!(
+            failure_message("results", &json!({ "error": "no forces" }), None),
+            "Phonopy (results): no forces"
+        );
+        assert_eq!(
+            versions_line(&json!({ "phonopy": "4.16.0", "spglib": null })),
+            "Phonopy 4.16.0, spglib not found, numpy not found, Python not found"
         );
     }
 

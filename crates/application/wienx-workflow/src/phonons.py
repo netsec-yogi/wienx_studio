@@ -15,9 +15,75 @@ task "results": force constants from the forces on all atoms of every displaced 
 
 import json
 import sys
+import traceback
 import warnings
+from collections.abc import Mapping
 
 import numpy as np
+
+
+def field(data, name, what="the symmetry dataset"):
+    """One entry of a symmetry dataset of spglib or Phonopy, whichever way this version gives it: spglib up to
+    2.4 returns a dictionary (data["equivalent_atoms"]), from 2.5 an object with attributes
+    (data.equivalent_atoms) whose dictionary access is deprecated; Phonopy passes on what spglib gave it. The
+    kind is looked at, not the version."""
+    if data is None:
+        raise RuntimeError(f"{what} was not found: no symmetry within the tolerance")
+    if isinstance(data, Mapping):
+        if name in data:
+            return data[name]
+        raise RuntimeError(f"{what} has no entry '{name}' (it has: {', '.join(sorted(str(k) for k in data))})")
+    if hasattr(data, name):
+        return getattr(data, name)
+    try:  # an object that is read like a dictionary only
+        return data[name]
+    except Exception:
+        entries = sorted(k for k in dir(data) if not k.startswith("_"))
+        raise RuntimeError(f"{what} ({type(data).__name__}) has no entry '{name}' (it has: {', '.join(entries)})") from None
+
+
+def first(thing, *names):
+    """The first of the names that this version of Phonopy has on an object, called if it is a method."""
+    for name in names:
+        if hasattr(thing, name):
+            value = getattr(thing, name)
+            return value() if callable(value) else value
+    raise RuntimeError(f"this version of Phonopy has none of {', '.join(names)} on its {type(thing).__name__}")
+
+
+def dataset_of(symmetry):
+    """The symmetry dataset that Phonopy keeps for a cell: a property in the versions of today, a method before."""
+    data = symmetry.dataset if hasattr(symmetry, "dataset") else symmetry.get_dataset()
+    if data is None:
+        raise RuntimeError("Phonopy found no symmetry dataset for the cell")
+    return data
+
+
+def symmetry_of(displaced, tolerance, what):
+    """The atoms that the symmetry of a displaced cell makes equivalent, its space group and the number of its
+    operations, from spglib."""
+    import spglib
+
+    data = spglib.get_symmetry_dataset((displaced.cell, displaced.scaled_positions, displaced.numbers), symprec=tolerance)
+    if data is None:
+        raise RuntimeError(f"the symmetry of {what} was not found")
+    equivalent = [int(i) for i in field(data, "equivalent_atoms")]
+    if len(equivalent) != len(displaced.numbers):
+        raise RuntimeError(f"the symmetry of {what} names {len(equivalent)} atoms, the cell has {len(displaced.numbers)}")
+    return {"equivalent": equivalent, "space_group": str(field(data, "international")), "operations": len(field(data, "rotations"))}
+
+
+def versions():
+    """What runs here, for the record of a calculation and for the message when something fails."""
+    from importlib import metadata
+
+    found = {"python": sys.version.split()[0], "executable": sys.executable}
+    for package in ("phonopy", "spglib", "numpy", "scipy", "h5py", "PyYAML"):
+        try:
+            found[package.lower()] = metadata.version(package)
+        except Exception:
+            found[package.lower()] = None
+    return found
 
 
 def cell_of(request):
@@ -29,7 +95,6 @@ def cell_of(request):
 
 def displacements(request):
     import phonopy
-    import spglib
     from phonopy import Phonopy
 
     tolerance = request.get("symmetry_tolerance", 1e-5)
@@ -40,20 +105,15 @@ def displacements(request):
     supercell = phonon.supercell
     cells = []
     for row, displaced in zip(phonon.displacements, phonon.supercells_with_displacements):
-        data = spglib.get_symmetry_dataset((displaced.cell, displaced.scaled_positions, displaced.numbers), symprec=tolerance)
-        if data is None:
-            raise RuntimeError("the symmetry of a displaced supercell was not found")
         cells.append({
             "atom": int(row[0]),
             "vector": [float(x) for x in row[1:4]],
             "positions": displaced.scaled_positions.tolist(),
-            "equivalent": [int(i) for i in data.equivalent_atoms],
-            "space_group": data.international,
-            "operations": len(data.rotations),
+            **symmetry_of(displaced, tolerance, f"displaced supercell {len(cells) + 1}"),
         })
     return {
         "phonopy": phonopy.__version__,
-        "space_group": phonon.symmetry.dataset.international,
+        "space_group": str(field(dataset_of(phonon.symmetry), "international")),
         "primitive_atoms": len(phonon.primitive),
         "supercell": {
             "lattice": np.array(supercell.cell).tolist(),
@@ -73,7 +133,6 @@ def born_displacements(request):
     (Cartesian) of the operations that leave its site in place, and for every atom of the unit cell the
     independent atom it is an image of with the rotation that takes one to the other. Writes no file."""
     import phonopy
-    import spglib
     from phonopy import Phonopy
 
     tolerance = request.get("symmetry_tolerance", 1e-5)
@@ -87,8 +146,9 @@ def born_displacements(request):
     # rows of the lattice are its vectors: a rotation r of fractional coordinates is L^T r L^-T for Cartesian ones
     cartesian = lambda r: lattice.T @ np.array(r, dtype=float) @ np.linalg.inv(lattice.T)
     symmetry = phonon.symmetry
-    rotations = symmetry.symmetry_operations["rotations"]
-    translations = symmetry.symmetry_operations["translations"]
+    operations = first(symmetry, "symmetry_operations", "get_symmetry_operations")
+    rotations = field(operations, "rotations", "the symmetry operations of Phonopy")
+    translations = field(operations, "translations", "the symmetry operations of Phonopy")
     positions = cell.scaled_positions
     independent = [int(i) for i in symmetry.get_map_atoms()]
     images = []
@@ -102,35 +162,33 @@ def born_displacements(request):
             raise RuntimeError("no operation takes an independent atom to its image")
     cells = []
     for row, displaced in zip(phonon.displacements, phonon.supercells_with_displacements):
-        data = spglib.get_symmetry_dataset((displaced.cell, displaced.scaled_positions, displaced.numbers), symprec=tolerance)
-        if data is None:
-            raise RuntimeError("the symmetry of a displaced cell was not found")
         atom = int(row[0])
         cells.append({
             "atom": atom,
             "vector": [float(x) for x in row[1:4]],
             "positions": displaced.scaled_positions.tolist(),
-            "equivalent": [int(i) for i in data.equivalent_atoms],
-            "space_group": data.international,
-            "operations": len(data.rotations),
+            **symmetry_of(displaced, tolerance, f"displaced unit cell {len(cells) + 1}"),
             "site_rotations": [cartesian(r).tolist() for r in symmetry.get_site_symmetry(atom)],
         })
-    return {"phonopy": phonopy.__version__, "space_group": symmetry.dataset.international, "lattice": lattice.tolist(),
+    return {"phonopy": phonopy.__version__, "space_group": str(field(dataset_of(symmetry), "international")), "lattice": lattice.tolist(),
             "images": images, "displacements": cells}
 
 
 def activity(irreps):
     """Which sets of degenerate modes the selection rules allow in infrared absorption and in Raman scattering:
     whether their representation is contained in that of a vector, and in that of a symmetric tensor."""
-    rotations = np.array(irreps.conventional_rotations, dtype=float)
+    rotations = np.array(first(irreps, "conventional_rotations", "_conventional_rotations"), dtype=float)
     vector = np.array([np.trace(r) for r in rotations])
     tensor = np.array([(np.trace(r) ** 2 + np.trace(r @ r)) / 2 for r in rotations])
     out = []
-    for characters in np.array(irreps.characters):
+    for characters in np.array(first(irreps, "characters", "get_characters", "_characters")):
         contained = lambda other: abs(np.sum(np.conj(characters) * other)) / len(rotations) > 0.5
         out.append((bool(contained(vector)), bool(contained(tensor))))
     return out
 
+
+# modes below this (THz) do not enter the thermal properties
+THERMAL_CUTOFF = 0.01
 
 # modes at the zone centre closer than this (THz) are taken as one degenerate set
 DEGENERATE_WITHIN = 1e-4
@@ -255,15 +313,78 @@ def raman(phonon, derivatives):
     return {"units": "angstrom^4/amu", "tensor_units": "angstrom^2/sqrt(amu)", "modes": modes, "lines": lines}
 
 
+# e^2/(4 pi epsilon_0) in eV angstrom (CODATA 2018)
+E2_EV_ANGSTROM = 14.399645478425668
+
+
+def nac_factor_of_phonopy():
+    """The factor that Phonopy has for charges in e, lengths in angstrom and force constants in eV/angstrom^2 (its
+    units for VASP): the function has had two names, and what it returns has been a dictionary and an object. It
+    must be e^2/(4 pi epsilon_0); if this version gives something else, or nothing, that constant is taken."""
+    import phonopy.interface.calculator as calculator
+
+    for name in ("get_calculator_physical_units", "get_default_physical_units"):
+        if hasattr(calculator, name):
+            try:
+                value = float(field(getattr(calculator, name)("vasp"), "nac_factor", "the units of Phonopy"))
+            except Exception:
+                continue
+            if abs(value - E2_EV_ANGSTROM) < 1e-4 * E2_EV_ANGSTROM:
+                return value
+    return E2_EV_ANGSTROM
+
+
+def dipole_dipole(phonon):
+    """How this version of Phonopy takes the dipole-dipole part of the force constants off and adds it back
+    between the points of the supercell (Gonze and Lee): versions that still have the switch leave the sum in
+    real space out unless asked ("reciprocal_only"), the versions of today always add it ("full"). At the zone
+    centre both are the same; away from it, and the more so the smaller the supercell, they are not."""
+    try:
+        matrix = phonon.dynamical_matrix
+    except Exception:
+        return "unknown"
+    if type(matrix).__name__ != "DynamicalMatrixGL":
+        return "unknown"
+    if hasattr(matrix, "_with_full_terms"):
+        return "full" if matrix._with_full_terms else "reciprocal_only"
+    return "full"
+
+
+def load_displacements(tolerance):
+    """The cells and displacements that the first task wrote into phonopy_disp.yaml, and nothing else. Phonopy,
+    when it loads such a file, also takes in what it finds beside it under its usual names (FORCE_SETS, BORN,
+    FORCE_CONSTANTS, force_constants.hdf5): files of an earlier calculation in this directory, of another
+    supercell perhaps, would end the task or, worse, enter the result. So the file is loaded from an empty
+    directory; forces, charges and dielectric tensor are given here and nowhere else."""
+    import os
+    import tempfile
+
+    import phonopy
+
+    here = os.getcwd()
+    source = os.path.join(here, "phonopy_disp.yaml")
+    if not os.path.isfile(source):
+        raise RuntimeError("phonopy_disp.yaml is not here: the displacements have to be made before the results")
+    with tempfile.TemporaryDirectory(dir=here, prefix="phonopy_load_") as empty:
+        os.chdir(empty)
+        try:
+            return phonopy.load(source, produce_fc=False, is_nac=False, symprec=tolerance)
+        finally:
+            os.chdir(here)
+
+
 def results(request):
     import phonopy
     from phonopy.file_IO import write_FORCE_SETS
 
-    phonon = phonopy.load("phonopy_disp.yaml", produce_fc=False, symprec=request.get("symmetry_tolerance", 1e-5))
+    phonon = load_displacements(request.get("symmetry_tolerance", 1e-5))
     forces = [np.array(f, dtype=float) for f in request["forces"]]
     atoms = len(phonon.supercell)
     if len(forces) != len(phonon.displacements) or any(f.shape != (atoms, 3) for f in forces):
-        raise RuntimeError("the forces do not belong to the displacements of phonopy_disp.yaml")
+        raise RuntimeError(f"the forces do not belong to the displacements of phonopy_disp.yaml: {len(forces)} sets of forces "
+                           f"for {len(phonon.displacements)} displaced supercells of {atoms} atoms")
+    if any(not np.isfinite(f).all() for f in forces):
+        raise RuntimeError("a force is not a number: force constants are not made from an incomplete set of forces")
     # the sum of the forces on a cell is not zero to rounding in a calculation: it is taken off, and told
     drift = [float(np.linalg.norm(f.mean(axis=0))) for f in forces]
     phonon.forces = [f - f.mean(axis=0) for f in forces]
@@ -287,17 +408,12 @@ def results(request):
         charges = charges - mean
         primitive = np.array([charges[unit_atom[s]] for s in phonon.primitive.p2s_map])
         # e^2/(4 pi epsilon_0) in eV angstrom: charges in e, lengths in angstrom, force constants in eV/angstrom^2
-        try:
-            from phonopy.interface.calculator import get_calculator_physical_units
-            factor = get_calculator_physical_units("vasp").nac_factor
-        except ImportError:
-            from phonopy.interface.calculator import get_default_physical_units
-            factor = get_default_physical_units("vasp")["nac_factor"]
+        factor = nac_factor_of_phonopy()
         born_primitive, nac_factor = primitive, float(factor)
         if born.get("dielectric") is not None:
             phonon.nac_params = {"born": primitive, "dielectric": np.array(born["dielectric"], dtype=float), "factor": float(factor)}
             phonon.save("phonopy_params.yaml", settings={"force_sets": True, "force_constants": True})
-            answer["lo_to"] = {"sum_rule_removed": mean.tolist()}
+            answer["lo_to"] = {"sum_rule_removed": mean.tolist(), "dipole_dipole": dipole_dipole(phonon)}
 
     # the derivatives of the polarizability by the positions of the atoms: Raman tensors at the zone centre
     derivatives = request.get("raman")
@@ -331,12 +447,15 @@ def results(request):
     answer["dos"] = {"frequencies": np.array(dos.frequency_points).tolist(), "total": np.array(dos.dos).tolist()}
     # thermal properties only mean something without imaginary modes on the mesh (Phonopy leaves them out)
     t = request["temperatures"]
-    phonon.run_thermal_properties(t_min=t["from"], t_max=t["to"], t_step=t["step"])
-    thermal = phonon.thermal_properties
-    answer["thermal"] = {"temperatures": np.array(thermal.temperatures).tolist(),
-                         "free_energy": np.array(thermal.free_energy).tolist(),
-                         "entropy": np.array(thermal.entropy).tolist(),
-                         "heat_capacity": np.array(thermal.heat_capacity).tolist()}
+    # modes below the cutoff are left out: the three translations at the zone centre, whose frequency is zero but
+    # for rounding. Without it older versions of Phonopy count them when rounding leaves them above zero (0.1 per
+    # cent of the entropy of silicon on a 16 x 16 x 16 mesh), the versions of today do not
+    phonon.run_thermal_properties(t_min=t["from"], t_max=t["to"], t_step=t["step"], cutoff_frequency=THERMAL_CUTOFF)
+    # as a dictionary: the object behind it has its numbers under other names in older versions
+    thermal = phonon.get_thermal_properties_dict()
+    answer["thermal_cutoff"] = THERMAL_CUTOFF
+    answer["thermal"] = {name: np.array(field(thermal, name, "the thermal properties of Phonopy")).tolist()
+                         for name in ("temperatures", "free_energy", "entropy", "heat_capacity")}
 
     # the zone centre: frequencies, and their representations where Phonopy can name them
     phonon.run_qpoints([[0.0, 0.0, 0.0]], with_eigenvectors=True)
@@ -364,18 +483,20 @@ def results(request):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            phonon.run_irreps([0.0, 0.0, 0.0])
+            # run_irreps in the versions of today, set_irreps before
+            (phonon.run_irreps if hasattr(phonon, "run_irreps") else phonon.set_irreps)([0.0, 0.0, 0.0])
         irreps = phonon.irreps
+        of_irreps = np.array(first(irreps, "frequencies", "_freqs"), dtype=float)
         labels = getattr(irreps, "_ir_labels", None)
         allowed = activity(irreps)
         gamma["point_group"] = getattr(irreps, "_pointgroup_symbol", None)
         # the three modes of a uniform translation have no frequency and are seen in no spectrum
-        acoustic = set(int(i) for i in np.argsort(np.abs(np.array(irreps.frequencies)))[:3])
+        acoustic = set(int(i) for i in np.argsort(np.abs(of_irreps))[:3])
         gamma["sets"] = []
-        for n, indices in enumerate(irreps.band_indices):
+        for n, indices in enumerate(first(irreps, "band_indices", "get_band_indices", "_degenerate_sets")):
             translation = all(int(i) in acoustic for i in indices)
             gamma["sets"].append({"modes": [int(i) for i in indices],
-                                  "frequency": float(np.mean(np.array(irreps.frequencies)[list(indices)])),
+                                  "frequency": float(np.mean(of_irreps[list(indices)])),
                                   "label": None if labels is None or labels[n] is None else str(labels[n]),
                                   "acoustic": translation,
                                   "infrared": allowed[n][0] and not translation,
@@ -397,10 +518,14 @@ def main():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
             answer = {"displacements": displacements, "born": born_displacements, "results": results}[request["task"]](request)
-    except ImportError as error:
-        answer = {"error": f"Phonopy is not installed for this Python ({error})"}
+        answer["versions"] = versions()
     except Exception as error:
-        answer = {"error": f"{type(error).__name__}: {error}"}
+        # the function of this file in which it happened, for the message; the whole way there for the record
+        frames = [f for f in traceback.extract_tb(error.__traceback__) if f.filename == __file__]
+        where = f"{frames[-1].name}, line {frames[-1].lineno} of {frames[-1].filename.rsplit('/', 1)[-1]}" if frames else None
+        message = f"Phonopy is not installed for this Python ({error})" if isinstance(error, ImportError) else f"{type(error).__name__}: {error}"
+        answer = {"error": message, "task": request.get("task"), "exception": type(error).__name__, "where": where,
+                  "traceback": traceback.format_exc(), "versions": versions()}
     with open(sys.argv[2], "w") as target:
         json.dump(answer, target)
     return 1 if "error" in answer else 0

@@ -90,7 +90,7 @@ Feature        { id, area, name: string,
 |---|---|---|---|
 | GET | `/system/health` | – | `{ status: "ok", version: string, data_dir: string }` |
 | GET | `/system/resources` | – | `Resources` |
-| GET | `/system/phonopy` | – | `{ available: true, version: string, python: string }` or `{ available: false, message: string }`: whether the engine finds Phonopy on its machine (it runs `wienx phonopy`); the message says where it looked and how to install it |
+| GET | `/system/phonopy` | – | `{ available: true, version: string, python: string, versions: { python, executable, phonopy, spglib, numpy, scipy, h5py, pyyaml } \| null }` (what that Python has; a package that is missing is null) or `{ available: false, message: string }`: whether the engine finds Phonopy on its machine (it runs `wienx phonopy`); the message says where it looked and how to install it |
 | GET | `/system/verification` | – | `Verification` or `null` when not yet run in this session |
 | POST | `/system/verification/run` | – | `Verification` |
 | GET | `/features` | – | `[Feature]` |
@@ -462,7 +462,7 @@ cells are the same.
 The job runs `wienx calculate … -phonons N1,N2,N3 [-displacement Å] [-qmesh M1,M2,M3] [-tmax K] [-born K1,K2,K3
 [-epsilon …]] -init … -scf …` (`job.phonon_options`). The engine refuses before anything runs if Phonopy is not found. The unit cell is
 initialised with the options given; Phonopy then names the displaced supercells
-(`{ event: "phonopy", version, python, space_group, supercell, atoms, primitive_atoms, displacements, distance_angstrom }`),
+(`{ event: "phonopy", version, python, versions, space_group, supercell, atoms, primitive_atoms, displacements, distance_angstrom }`),
 and each is initialised (k-mesh thinned by the number of cells) and converged with forces (default energy
 convergence 0.00001 Ry and `-fc 0.1` unless given):
 `{ event: "displacement", number, of, state: "started", atom, vector_angstrom, space_group, operations, inequivalent_atoms, atoms }`,
@@ -477,7 +477,11 @@ the stage `berry` is announced. Then `{ event: "born_charges", charges, dielectr
 electrons is calculated (`born_charges.dielectric_calculated` of the settings), the event `phonopy` has
 `for_dielectric: 1` and one more cell follows, the unit cell as it is, with `kind: "dielectric"`, `kpoints` and
 `above_fermi_ry`; before its tensor the stage `dielectric` is announced, and finished it carries `energy` and
-`dielectric` (the `CalculatedDielectric` below), which a continued job reads back. With Raman activities the event
+`dielectric` (the `CalculatedDielectric` below), which a continued job reads back. If a task of the Phonopy helper
+fails (`displacements`, `born`, `results`), the job fails with one line, `Phonopy (task): Exception: message [in
+function, line N of phonons.py] [Phonopy V, spglib V, numpy V, Python V]; the traceback is in
+phonons_TASK_error.log`; that file (exception, place, the Python that ran, versions, traceback) lies next to the
+case, the request `phonons_TASK.json` too, and the same text is in the output of the job. With Raman activities the event
 `phonopy` has `unit_cells_for: { born_charges, raman }` and `raman_kpoints`; the displaced unit cells carry
 `kind: "raman"` if no Born charges are asked for (else `"born"`), the stage `dielectric` is announced before the
 tensor of each, and finished they carry `dielectric` as well (null without Raman activities; `phases` is null
@@ -493,6 +497,8 @@ the job ends in a displaced supercell. Continuing keeps the displaced cells that
 ```
 PhononResult {                      case.phonons.json; frequencies in THz, imaginary ones negative
   phonopy: string                   version
+  versions: { python, executable, phonopy, spglib, numpy, scipy, h5py, pyyaml }   what ran; absent in older files
+  thermal_cutoff_thz: number        modes below it do not enter the thermal properties (0.01: the translations at the zone centre)
   supercell: [n1, n2, n3], atoms, primitive_atoms, displacements, distance_angstrom
   born_charges: false | {           the Born effective charges, if asked for (units of e, Cartesian)
     mesh: [k1, k2, k3], cells       k-mesh of the Berry phases, displaced unit cells calculated
@@ -514,6 +520,9 @@ PhononResult {                      case.phonons.json; frequencies in THz, imagi
   }
   lo_to: null | {                   only with charges and dielectric tensor: the frequencies include the dipole-dipole part
     sum_rule_removed: 3x3           the mean that was taken off every tensor before
+    dipole_dipole: "full" | "reciprocal_only" | "unknown"   how the Phonopy that ran interpolates the dipole-dipole part away
+                                    from the zone centre (D-075); "reciprocal_only" (Phonopy 2) gives other dispersions,
+                                    densities of states and thermal properties than "full" (Phonopy 4), the limits below are the same
     limits: [{ towards: "b1" | "b2" | "b3" | "x" | "y" | "z", direction, frequencies }]   the zone centre approached from a direction
   }
   raman: false | {                  the derivatives of the polarizability that the Raman activities are made from (D-073)
