@@ -1265,6 +1265,15 @@ without symmetry, 7 in which the original fails.
     coordination number counts neighbours within 5 % of the nearest distance, which is a convention of the
     page; a calculation whose atoms nn groups anew gets the numbers after that, and the dialog says so.
     Gates (2026-12-30): 511 Rust tests, 105 frontend tests, 26 end-to-end steps, all passed.
+  - *The check of the spheres on the page of the calculation; the drawn spectra end to end* (2026-12-30).
+    A calculation with radii given by hand or a factor for nn shows, on its page, what nn found for the
+    spheres it ran with (radius, nearest neighbour, distance, sum of the radii, distance between the
+    spheres, coordination, neighbours up to the factor): the event `spheres` of its initialisation, which
+    was recorded but not shown (`JobDetail.spheres`). The end-to-end step of the phonon calculation now also
+    draws the Raman spectrum with another width and as Stokes intensities, and checks through the API that
+    the line stands at the optical mode and that its area is the activity.
+    Evidence: tests of the record of events, of the page (`App.test.tsx`), and the two end-to-end steps.
+    Gates (2026-12-30): 511 Rust tests, 110 frontend tests, 26 end-to-end steps, all passed.
   - *A new calculation with the settings of another* (2026-12-30; D-077). A calculation keeps the settings it
     was asked for with; its page has "New calculation with these settings", which opens the dialog filled
     with them and, for a calculation that started from a struct file, with that file as it was given.

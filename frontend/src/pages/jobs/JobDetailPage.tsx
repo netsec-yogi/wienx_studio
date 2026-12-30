@@ -21,6 +21,7 @@ import { JobActionDialog, JobStateBadge } from "./JobsPage";
 import { PhononPanel } from "./PhononPlot";
 import { NewCalculationDialog } from "./NewCalculationDialog";
 import { PostProcessDialog } from "./PostProcessDialog";
+import { NeighbourTable } from "./SpheresSection";
 import type { CalculationTemplate } from "../../lib/template";
 
 const WIDTH = 600;
@@ -517,6 +518,22 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
           )}
         </Panel>
       </div>
+      {data.spheres != null && (
+        <Panel title="Spheres and nearest neighbours">
+          <div className="stack">
+            <p className="muted">
+              The spheres this calculation ran with, as its initialisation checked them with nn before the symmetry was set up (neighbours up to {data.spheres.factor} × the nearest
+              distance){job.volume_options == null ? "" : "; in a series of volumes, at the volume initialised last"}. No spheres overlap: a calculation whose spheres overlap ends there.
+            </p>
+            {data.spheres.warnings.map((text) => (
+              <p key={text} className="notice notice--warning">
+                {text}
+              </p>
+            ))}
+            <NeighbourTable found={data.spheres} />
+          </div>
+        </Panel>
+      )}
       <Panel title="Details">
         <div className="tabs" role="tablist" aria-label="Details of the calculation">
           {TABS.filter((entry) => (entry.id !== "bands" || bandsOptions !== null) && (entry.id !== "dos" || dosOptions !== null) && (entry.id !== "optics" || opticsOptions !== null) && (entry.id !== "eos" || series) && (entry.id !== "positions" || relaxed) && (entry.id !== "phonons" || phonons)).map((entry) => (

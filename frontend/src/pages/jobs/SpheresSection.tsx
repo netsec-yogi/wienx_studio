@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/Button";
 import { TextField } from "../../components/ui/Field";
 import { atomsKey, checkKey, factorError, radiusError, rowStatus, rowsOf, spheresSettings, type RowStatus, type SpheresChoice } from "../../lib/spheres";
 import { ApiError, api } from "../../services/api";
-import type { CalculationSettings, NewCalculation, SphereAtom } from "../../types/api";
+import type { CalculationSettings, NewCalculation, SphereAtom, SpheresRecord } from "../../types/api";
 
 interface Props {
   choice: SpheresChoice;
@@ -311,52 +311,7 @@ export function SpheresSection({ choice, onChange, structureKey, request, precis
                 {text}
               </p>
             ))}
-            <div className="table-wrap">
-              <table className="table table--dense" aria-label="Nearest neighbours">
-                <thead>
-                  <tr>
-                    <th scope="col">Atom</th>
-                    <th scope="col" className="table__num">
-                      RMT (bohr)
-                    </th>
-                    <th scope="col">Nearest neighbour</th>
-                    <th scope="col" className="table__num">
-                      Distance (bohr)
-                    </th>
-                    <th scope="col" className="table__num">
-                      Sum of radii
-                    </th>
-                    <th scope="col" className="table__num">
-                      Between the spheres
-                    </th>
-                    <th scope="col" className="table__num">
-                      Coordination
-                    </th>
-                    <th scope="col">Neighbours up to {check.result.factor} × nearest</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {check.result.atoms.map((atom) => (
-                    <tr key={atom.atom}>
-                      <th scope="row">
-                        {atom.atom}: {atom.name}
-                      </th>
-                      <td className="table__num num">{bohr(atom.rmt)}</td>
-                      <td>{atom.nearest === null ? "none" : `${atom.nearest.atom}: ${atom.nearest.name}`}</td>
-                      <td className="table__num num">{atom.nearest === null ? "–" : bohr(atom.nearest.distance)}</td>
-                      <td className="table__num num">{atom.nearest === null ? "–" : bohr(atom.nearest.sum_of_radii)}</td>
-                      <td className="table__num num">{atom.nearest === null ? "–" : atom.nearest.gap < 0 ? `${bohr(atom.nearest.gap)} (overlap)` : bohr(atom.nearest.gap)}</td>
-                      <td className="table__num num">{atom.coordination}</td>
-                      <td>{atom.neighbours.map((shell) => `${shell.count} × ${shell.name} at ${shell.distance.toFixed(3)}`).join(", ")}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="muted">
-              Coordination: the neighbours no farther than 5 % beyond the nearest one. “Between the spheres” is the distance to the nearest neighbour less the two radii; touching
-              spheres have 0.
-            </p>
+            <NeighbourTable found={check.result} />
             {output && (
               <pre className="output spheres__output" tabIndex={0} aria-label="Output of X nn">
                 {check.result.output}
@@ -387,3 +342,60 @@ export function SpheresSection({ choice, onChange, structureKey, request, precis
 }
 
 const RADIUS_HINT = "Radii from 0.3 to 5 bohr; spheres may touch but not overlap, and the smallest sphere decides how many plane waves RKmax stands for.";
+
+/** What nn found for every inequivalent atom: its sphere, its nearest neighbour and the neighbours up to the factor. Numbers of the engine. */
+export function NeighbourTable({ found }: { found: SpheresRecord }) {
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="table table--dense" aria-label="Nearest neighbours">
+          <thead>
+            <tr>
+              <th scope="col">Atom</th>
+              <th scope="col" className="table__num">
+                RMT (bohr)
+              </th>
+              <th scope="col">Nearest neighbour</th>
+              <th scope="col" className="table__num">
+                Distance (bohr)
+              </th>
+              <th scope="col" className="table__num">
+                Sum of radii
+              </th>
+              <th scope="col" className="table__num">
+                Between the spheres
+              </th>
+              <th scope="col" className="table__num">
+                Coordination
+              </th>
+              <th scope="col">Neighbours up to {found.factor} × nearest</th>
+            </tr>
+          </thead>
+          <tbody>
+            {found.atoms.map((atom) => (
+              <tr key={atom.atom}>
+                <th scope="row">
+                  {atom.atom}: {atom.name}
+                </th>
+                <td className="table__num num">
+                  {bohr(atom.rmt)}
+                  {atom.by_hand && <span className="table__sub"> by hand</span>}
+                </td>
+                <td>{atom.nearest === null ? "none" : `${atom.nearest.atom}: ${atom.nearest.name}`}</td>
+                <td className="table__num num">{atom.nearest === null ? "–" : bohr(atom.nearest.distance)}</td>
+                <td className="table__num num">{atom.nearest === null ? "–" : bohr(atom.nearest.sum_of_radii)}</td>
+                <td className="table__num num">{atom.nearest === null ? "–" : atom.nearest.gap < 0 ? `${bohr(atom.nearest.gap)} (overlap)` : bohr(atom.nearest.gap)}</td>
+                <td className="table__num num">{atom.coordination}</td>
+                <td>{atom.neighbours.map((shell) => `${shell.count} × ${shell.name} at ${shell.distance.toFixed(3)}`).join(", ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted">
+        Coordination: the neighbours no farther than 5 % beyond the nearest one. “Between the spheres” is the distance to the nearest neighbour less the two radii; touching spheres have
+        0.
+      </p>
+    </>
+  );
+}

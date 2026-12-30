@@ -526,6 +526,11 @@ export interface JobDetail extends JobSummary {
   relaxation?: RelaxationRecord | null;
   /** Of a phonon calculation: what Phonopy asked for. */
   phonopy?: PhonopyRecord | null;
+  /**
+   * Of a calculation with radii given by hand or a factor for nn: the spheres as its initialisation left them, with their
+   * neighbours (in a series of volumes, those of the volume initialised last). No estimates of setrmt here.
+   */
+  spheres?: SpheresRecord | null;
   /** Of a phonon calculation: every displaced supercell that was begun. */
   displacement_records?: DisplacementRecord[];
 }
@@ -1087,8 +1092,8 @@ export interface SphereAtom {
   messages: string[];
 }
 
-/** The spheres a calculation would start with and what nn says about them (`POST /jobs/spheres`). Lengths in bohr. */
-export interface SpheresPreview {
+/** Spheres and their neighbours as nn finds them. Lengths in bohr. */
+export interface SpheresRecord {
   factor: number;
   atoms: SphereAtom[];
   overlaps: { atoms: [number, number]; names: [string, string]; distance: number; sum_of_radii: number; by: number }[];
@@ -1096,6 +1101,10 @@ export interface SpheresPreview {
   /** No spheres overlap. */
   valid: boolean;
   lattice: string;
+}
+
+/** The spheres a calculation would start with and what nn says about them (`POST /jobs/spheres`). */
+export interface SpheresPreview extends SpheresRecord {
   /** Whether nn grouped the atoms anew (the numbers are those after that). */
   regrouped: boolean;
   radii_from: "file" | "setrmt";

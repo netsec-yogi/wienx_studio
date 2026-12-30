@@ -348,6 +348,12 @@ try {
     await page.getByText(/Converged after \d+ iterations/).waitFor({ timeout: 180000 });
     await page.getByText("atom 1 (Si) 2.0 bohr").waitFor();
     await page.getByText("spheres checked before the symmetry was set up, neighbours up to 3 × the nearest distance").waitFor();
+    // what nn found for the spheres this calculation ran with is on its page
+    const ran = page.getByRole("table", { name: "Nearest neighbours" });
+    await ran.getByText("by hand").waitFor();
+    await ran.getByText(/^4 × Si at 4\.444, 12 × Si at 7\.257/).waitFor();
+    const checked = (await api("GET", `/jobs/${(await api("GET", `/projects/${project.id}/jobs`)).body[0].job.id}`)).body.spheres;
+    assert.deepEqual([checked.factor, checked.valid, checked.atoms[0].rmt, checked.atoms[0].by_hand, checked.atoms[0].coordination], [3, true, 2, true, 4]);
     const [job] = (await api("GET", `/projects/${project.id}/jobs`)).body;
     assert.deepEqual(job.job.init_options, ["-prec", "1", "-numk", "10", "-vxc", "PBE", "-rmt", "1:Si:2.0", "-nn", "3"]);
     assert.deepEqual([job.job.state, job.result], ["completed", "converged"]);
@@ -1181,6 +1187,25 @@ try {
     await page.getByLabel("Unit of the frequencies").selectOption("cm-1");
     await modes.getByText((result.gamma.sets[1].frequency * 33.3564095198152).toFixed(1)).waitFor();
     assert.equal(await page.getByRole("button", { name: "Bands, densities of states, optical spectra" }).count(), 0);
+    // the Raman line drawn with a width: the engine adds up Lorentzians whose area is the activity
+    await page.getByRole("img", { name: /^Raman spectrum: \d+ lines of width 5\.0 cm⁻¹$/ }).waitFor();
+    assert.equal(await page.getByRole("img", { name: /^Infrared spectrum/ }).count(), 0);
+    await page.getByLabel(/Width of the lines/).fill("10");
+    await page.getByRole("button", { name: "Draw", exact: true }).click();
+    await page.getByRole("img", { name: /^Raman spectrum: \d+ lines of width 10\.0 cm⁻¹$/ }).waitFor();
+    await page.getByLabel(/Light of the Raman experiment/).fill("532");
+    await page.getByRole("button", { name: "Draw", exact: true }).click();
+    await page.getByText(/Intensity of the Stokes lines for light of 532 nm at 300 K/).first().waitFor();
+    const drawn = (await api("POST", `/jobs/${job.job.id}/phonons/spectra`, { width_thz: 0.3 })).body;
+    assert.equal(drawn.infrared, undefined);
+    assert.equal(drawn.raman.quantity, "activity");
+    const top = drawn.raman.spectrum.indexOf(Math.max(...drawn.raman.spectrum));
+    assert.ok(Math.abs(drawn.frequencies[top] - result.gamma.frequencies[5]) < 0.05, `the line is drawn at ${drawn.frequencies[top]} THz`);
+    // the area under the curve is the activity (the tails beyond the range drawn are missing: a few per cent)
+    const step = drawn.frequencies[1] - drawn.frequencies[0];
+    const area = drawn.raman.spectrum.reduce((sum, value) => sum + value, 0) * step;
+    assert.ok(area > 0.9 * active[0].activity && area <= 1.001 * active[0].activity, `area ${area}, activity ${active[0].activity}`);
+    assert.equal((await api("POST", `/jobs/${job.job.id}/phonons/spectra`, { width_thz: 0.3, laser_nm: 5 })).status, 400);
     await page.getByRole("tab", { name: "Files" }).click();
     await page.getByRole("button", { name: "FORCE_SETS", exact: true }).waitFor();
     await page.getByRole("button", { name: "case_displacement_001.struct", exact: true }).waitFor();

@@ -1588,6 +1588,30 @@ describe("calculations", () => {
     expect("kpoints" in sent.settings).toBe(false);
   }, 20000);
 
+  it("shows what nn found for the spheres a calculation ran with", async () => {
+    const spheres = {
+      factor: 3,
+      valid: true,
+      lattice: "F",
+      overlaps: [],
+      warnings: ["the largest sphere (2.60 bohr) is more than 2 times the smallest (1.20)"],
+      atoms: [
+        { atom: 1, name: "Na", element: "Na", atomic_number: 11, multiplicity: 4, rmt: 2.6, estimate: null, by_hand: true, nearest: { atom: 2, name: "Cl", distance: 5.329, sum_of_radii: 3.8, gap: 1.529 }, coordination: 6, neighbours: [{ atom: 2, name: "Cl", distance: 5.329, count: 6 }], status: "valid", messages: [] },
+        { atom: 2, name: "Cl", element: "Cl", atomic_number: 17, multiplicity: 4, rmt: 1.2, estimate: null, by_hand: false, nearest: { atom: 1, name: "Na", distance: 5.329, sum_of_radii: 3.8, gap: 1.529 }, coordination: 6, neighbours: [{ atom: 1, name: "Na", distance: 5.329, count: 6 }], status: "valid", messages: [] },
+      ],
+    } as const;
+    installFakeBackend({ jobs: [{ ...JOB, spheres: spheres as unknown as NonNullable<JobDetail["spheres"]> }] });
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = `#/jobs/${JOB.job.id}`;
+    render(<App />);
+    const table = within(await screen.findByRole("table", { name: "Nearest neighbours" }));
+    expect(screen.getByText(/The spheres this calculation ran with, as its initialisation checked them with nn .* \(neighbours up to 3 × the nearest\s+distance\)/)).toBeTruthy();
+    expect(table.getAllByText("by hand")).toHaveLength(1);
+    expect(table.getAllByText("1.5290")).toHaveLength(2);
+    expect(table.getByText("6 × Cl at 5.329")).toBeTruthy();
+    expect(screen.getByText(/the largest sphere \(2\.60 bohr\) is more than 2 times the smallest/)).toBeTruthy();
+  }, 20000);
+
   it("starts another calculation with the settings and the struct file of one that exists", async () => {
     const settings = {
       precision: 2,

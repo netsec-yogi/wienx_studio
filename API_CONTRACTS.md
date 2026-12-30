@@ -301,7 +301,11 @@ CalculationSettings   all optional; unknown entries are refused
   nn_factor: string                decimal number from 1 to 10 (default 2): nn lists neighbours up to this many
                                    times the nearest distance, as x nn asks; the spheres are checked before the
                                    symmetry is set up and the calculation records an event "spheres" (the atoms
-                                   as in SpheresPreview). The engine receives it as -nn F in init_options
+                                   as in SpheresPreview). The engine receives it as -nn F in init_options.
+                                   With radii or nn_factor, JobDetail has spheres: { factor, atoms, overlaps,
+                                   warnings, valid, lattice } as in SpheresPreview (estimate is null): the spheres
+                                   the calculation ran with, as its initialisation checked them; in a series of
+                                   volumes those of the volume initialised last; null otherwise
   find_symmetry: bool              find space group, conventional cell and equivalent atoms first, as x sgroup, and
                                    continue with its struct file (default: true for the structure of a project,
                                    false for a struct file). false for a structure of a project: the cell as it is,

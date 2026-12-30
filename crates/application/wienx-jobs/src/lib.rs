@@ -444,6 +444,10 @@ pub struct Progress {
     pub relaxation: Option<Value>,
     /// Of a phonon calculation: what Phonopy asked for (version, supercell, number of displacements).
     pub phonopy: Option<Value>,
+    /// Of a calculation with sphere radii given by hand or a factor for nn: the spheres as its initialisation
+    /// left them, with their neighbours, as the engine recorded them last (in a series of volumes, those of
+    /// the volume initialised last).
+    pub spheres: Option<Value>,
     /// Of a phonon calculation: every displaced supercell that was begun, as the engine recorded it last
     /// (`started`, or `finished` with energy, largest force and drift; the forces on all atoms are left in
     /// the record of events), in the order of the calculation.
@@ -1058,6 +1062,7 @@ fn progress_of(dir: &Path) -> Progress {
             }
             Some("relaxation") => progress.relaxation = Some(event),
             Some("phonopy") => progress.phonopy = Some(event),
+            Some("spheres") => progress.spheres = Some(event),
             Some("displacement") => {
                 let mut event = event;
                 if let Some(fields) = event.as_object_mut() {
@@ -1672,6 +1677,7 @@ mod progress_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let events = [
             r#"{"event":"phonopy","version":"4.16.0","displacements":2,"atoms":16}"#,
+            r#"{"event":"spheres","factor":2.0,"valid":true,"atoms":[{"atom":1,"rmt":2.0,"by_hand":true}]}"#,
             r#"{"event":"displacement","number":1,"of":2,"state":"started","atom":1}"#,
             r#"{"event":"displacement","number":1,"of":2,"state":"finished","energy":"-1.0","forces":[[0.1,0.0,0.0]]}"#,
             r#"{"event":"displacement","number":2,"of":2,"state":"started","atom":9}"#,
@@ -1686,6 +1692,10 @@ mod progress_tests {
         assert_eq!(
             progress.phonopy.as_ref().map(|p| p["displacements"].clone()),
             Some(2.into())
+        );
+        assert_eq!(
+            progress.spheres.as_ref().map(|s| s["atoms"][0]["rmt"].clone()),
+            Some(2.0.into())
         );
         assert_eq!(progress.displacements.len(), 2);
         assert!(progress

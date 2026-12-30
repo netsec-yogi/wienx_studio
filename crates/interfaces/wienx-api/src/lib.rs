@@ -562,6 +562,7 @@ impl App {
                 answer["geometry_records"] = to_json(&progress.geometries)?;
                 answer["relaxation"] = to_json(&progress.relaxation)?;
                 answer["phonopy"] = to_json(&progress.phonopy)?;
+                answer["spheres"] = to_json(&progress.spheres)?;
                 answer["displacement_records"] = to_json(&progress.displacements)?;
                 answer["phonons"] = to_json(&progress.phonons)?;
                 Ok((200, answer))
