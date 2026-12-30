@@ -139,6 +139,7 @@ fn request(name: &str, what: &str) -> Request {
         struct_file: "a struct file\n".into(),
         init_options: vec!["-numk".into(), "10".into()],
         scf_options: vec![what.into()],
+        settings: None,
         find_symmetry: false,
         symmetry_tolerance: None,
         spin_operation: None,

@@ -1260,11 +1260,25 @@ without symmetry, 7 in which the original fails.
     silicon in which every struct file keeps the radius given), of the options (API) and of the dialog
     (`App.test.tsx`, `lib/spheres.test.ts`), and an end-to-end step in which the real engine lists the atoms
     of silicon, nn refuses spheres of 2.3 bohr, and a calculation with 2.0 bohr converges and shows its
-    radius. Limits: no saved sets of settings to load into the dialog (the radii are kept with the
-    calculation and shown on its page); a series of volumes needs radii that fit its smallest volume; the
+    radius. Limits: the radii are kept with the calculation and loaded again through "New calculation
+    with these settings" (D-077), not as a named preset; a series of volumes needs radii that fit its smallest volume; the
     coordination number counts neighbours within 5 % of the nearest distance, which is a convention of the
     page; a calculation whose atoms nn groups anew gets the numbers after that, and the dialog says so.
     Gates (2026-12-30): 511 Rust tests, 105 frontend tests, 26 end-to-end steps, all passed.
+  - *A new calculation with the settings of another* (2026-12-30; D-077). A calculation keeps the settings it
+    was asked for with; its page has "New calculation with these settings", which opens the dialog filled
+    with them and, for a calculation that started from a struct file, with that file as it was given.
+    Radii given by hand come back for the atoms they were given for and are checked by nn again before the
+    start. This is how a configuration is saved and loaded; there are no named presets.
+    Evidence: tests of the dialog (a settings object with a k-mesh, spin, Hubbard U, bands, densities of
+    states, optical spectra, a volume and position optimization is posted again unchanged, with the struct
+    file read back; radii by hand and phonon settings likewise, after nn was run again), of the table of
+    fields (`lib/template.test.ts`), of the API (the settings come back with the job), and the end-to-end
+    step on silicon: the second calculation, started from the page of the first, has the same settings and
+    options and converges to the same energy in the same number of iterations.
+    Limits: calculations made before this do not offer it; a calculation from the structure of a project
+    starts from the structure the project has now; no export or import of settings as a file.
+    Gates (2026-12-30): 511 Rust tests, 109 frontend tests, 26 end-to-end steps, all passed.
   - *Phonopy of any recent version* (2026-12-30; D-075). A phonon calculation failed on a user's machine with
     `'dict' object has no attribute 'equivalent_atoms'`: the helper read the symmetry dataset of spglib as an
     object, which older spglib (before 2.5) returns as a dictionary. Repaired by reading datasets, operations

@@ -1368,6 +1368,7 @@ pub fn request(
     };
     Ok(Request {
         symmetry_tolerance,
+        settings: None,
         spin_operation: spin_operation(new.settings.as_ref())?,
         find_symmetry: finds_symmetry(&new),
         from_structure,

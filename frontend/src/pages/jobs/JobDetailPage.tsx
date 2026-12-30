@@ -1,5 +1,5 @@
 import { describeRadii, optionOf } from "../../lib/spheres";
-import { ArrowLeft, Ban, ChartLine, Check, CircleStop, Minus, Play, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, ChartLine, Check, CircleStop, CopyPlus, Minus, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Facts, PageHeader, Panel } from "../../components/ui/Panel";
@@ -19,7 +19,9 @@ import { EosPanel } from "./EosPlot";
 import { EV_ANGSTROM_PER_MRY_BOHR, PositionsPanel } from "./ForcePlot";
 import { JobActionDialog, JobStateBadge } from "./JobsPage";
 import { PhononPanel } from "./PhononPlot";
+import { NewCalculationDialog } from "./NewCalculationDialog";
 import { PostProcessDialog } from "./PostProcessDialog";
+import type { CalculationTemplate } from "../../lib/template";
 
 const WIDTH = 600;
 const HEIGHT = 120;
@@ -274,7 +276,33 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   const [pending, setPending] = useState<{ kind: "cancel" | "delete"; job: JobDetail } | null>(null);
   const [continuing, setContinuing] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [alike, setAlike] = useState<CalculationTemplate | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const reload = detail.reload;
+  /** Opens the dialog for a new calculation with the settings of this one and, if it started from a struct file, that file. */
+  const again = async (from: JobDetail) => {
+    const settings = from.job.settings;
+    if (settings == null) return;
+    setPreparing(true);
+    try {
+      let file: CalculationTemplate["file"] = null;
+      if (!from.job.from_structure) {
+        // the file as it was given: the engine keeps it beside the one its initialisation works on
+        const names = (await api.jobFiles(jobId)).map((entry) => entry.name);
+        const given = await api.jobFile(jobId, names.includes("case.struct_given") ? "case.struct_given" : "case.struct");
+        if (given.truncated) {
+          notify("error", "The struct file of this calculation is too large to be read back", "Start a new calculation and choose the file again.");
+          return;
+        }
+        file = { name: `${from.job.name}.struct`, size: given.size, text: given.text };
+      }
+      setAlike({ name: from.job.name, projectId: from.job.project_id, fromStructure: from.job.from_structure, file, settings });
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setPreparing(false);
+    }
+  };
   const stop = async () => {
     try {
       const asked = await api.stopJob(jobId);
@@ -346,6 +374,16 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
             {data.can_continue && (
               <Button variant="primary" icon={<Play size={15} aria-hidden />} onClick={() => void goOn()} disabled={continuing}>
                 Continue
+              </Button>
+            )}
+            {job.settings != null && (
+              <Button
+                icon={<CopyPlus size={15} aria-hidden />}
+                onClick={() => void again(data)}
+                busy={preparing}
+                title="Opens the dialog for a new calculation filled with the settings of this one, and with its struct file if it started from one"
+              >
+                New calculation with these settings
               </Button>
             )}
             {data.can_post_process && (
@@ -508,6 +546,17 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
           {shownTab === "files" && <Files jobId={job.id} live={live} />}
         </div>
       </Panel>
+      {alike !== null && (
+        <NewCalculationDialog
+          projects={(projects ?? []).filter((entry) => !entry.archived)}
+          projectId={alike.projectId}
+          template={alike}
+          onClose={() => setAlike(null)}
+          onSubmitted={(made) => {
+            navigate(routes.job(made.job.id));
+          }}
+        />
+      )}
       {asking && (
         <PostProcessDialog
           job={data}

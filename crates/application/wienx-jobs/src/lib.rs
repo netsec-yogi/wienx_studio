@@ -121,6 +121,10 @@ pub struct Request {
     pub set_radii: bool,
     /// Number of threads of the engine; `None` leaves the choice to it.
     pub threads: Option<u32>,
+    /// The settings as they were asked for, before they became options of the engine: kept so that another
+    /// calculation can be started with the same ones. Not read by the manager.
+    #[serde(default)]
+    pub settings: Option<serde_json::Value>,
     /// With it the band structure follows a cycle that converged: the options of `wienx bands`.
     #[serde(default)]
     pub bands_options: Option<Vec<String>>,
@@ -240,6 +244,10 @@ pub struct Job {
     /// The options of a phonon calculation, if the calculation is one (`wienx calculate -phonons …`).
     #[serde(default)]
     pub phonon_options: Option<Vec<String>>,
+    /// The settings the calculation was asked for with, as they were given (calculations made before these
+    /// were kept have none). What ran is in the options above; these are for starting another one alike.
+    #[serde(default)]
+    pub settings: Option<serde_json::Value>,
     /// While the job is queued or running only for what follows a converged calculation: what was asked for.
     #[serde(default)]
     pub post: Option<Post>,
@@ -1331,6 +1339,7 @@ impl Manager {
             position_options: request.position_options.clone(),
             hubbard_options: request.hubbard_options.clone(),
             phonon_options: request.phonon_options.clone(),
+            settings: request.settings.clone(),
             post: None,
             post_runs: 0,
             pid: None,

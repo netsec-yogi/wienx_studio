@@ -4,8 +4,9 @@ import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { formatBytes } from "../../lib/format";
-import { NO_OPTICS, PARTS, bandPathError, decimalError, hubbardError, integerError, opticsErrors, opticsSettings, spinOperationError, tripleError, type HubbardRow } from "../../lib/jobs";
-import { NO_SPHERES, spheresError, spheresSettings } from "../../lib/spheres";
+import { PARTS, bandPathError, decimalError, hubbardError, integerError, opticsErrors, opticsSettings, spinOperationError, tripleError, type HubbardRow } from "../../lib/jobs";
+import { spheresError, spheresSettings } from "../../lib/spheres";
+import { BLANK, fieldsOf, type CalculationTemplate, type Fields } from "../../lib/template";
 import { OpticsFields } from "./OpticsFields";
 import { SpheresSection } from "./SpheresSection";
 import { ApiError, api } from "../../services/api";
@@ -162,77 +163,81 @@ interface Props {
   projectId: string | null;
   onClose: () => void;
   onSubmitted: (job: JobSummary) => void;
+  /** A calculation whose settings and structure the dialog starts with. */
+  template?: CalculationTemplate;
 }
 
 /**
  * Collects what a calculation needs and hands it to the backend. Nothing is
  * decided here: empty fields leave the choice to the initialisation of the engine.
  */
-export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted }: Props) {
+export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted, template }: Props) {
   const { reportError } = useApp();
-  const first = projects.find((project) => project.id === projectId) ?? projects[0];
+  const first = projects.find((project) => project.id === (template?.projectId ?? projectId)) ?? projects[0];
+  // the fields start blank, or with the settings of the calculation another one is to be alike
+  const [start] = useState<Fields>(() => (template === undefined ? BLANK : fieldsOf(template.settings)));
   const [project, setProject] = useState(first?.id ?? "");
-  const [name, setName] = useState("");
-  const [source, setSource] = useState<"project" | "file">(first?.has_structure === true ? "project" : "file");
+  const [name, setName] = useState(template === undefined ? "" : `${template.name} (again)`);
+  const [source, setSource] = useState<"project" | "file">(template !== undefined ? (template.fromStructure ? "project" : "file") : first?.has_structure === true ? "project" : "file");
   // null: as the backend chooses, which is to look for it in a structure of a project and not in a struct file
-  const [symmetry, setSymmetry] = useState<Symmetry | null>(null);
-  const [file, setFile] = useState<{ name: string; size: number; text: string } | null>(null);
-  const [radii, setRadii] = useState<"file" | "set">("file");
-  const [precision, setPrecision] = useState<"0" | "1" | "2" | "3">("1");
-  const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">("PBE");
-  const [spin, setSpin] = useState<"no" | "yes">("no");
-  const [moments, setMoments] = useState("");
-  const [fixedMoment, setFixedMoment] = useState("");
-  const [spinOperation, setSpinOperation] = useState("");
-  const [hubbard, setHubbard] = useState<"no" | "yes">("no");
-  const [doubleCounting, setDoubleCounting] = useState<"fll" | "amf" | "hmf">("fll");
-  const [shells, setShells] = useState<HubbardRow[]>([{ atom: "", shell: "d", u: "", j: "" }]);
-  const [bands, setBands] = useState<"no" | "yes">("no");
-  const [bandPath, setBandPath] = useState("");
-  const [bandAtom, setBandAtom] = useState("");
-  const [bandPart, setBandPart] = useState<"total" | "s" | "p" | "d" | "f">("total");
-  const [dos, setDos] = useState<"no" | "yes">("no");
-  const [dosKpoints, setDosKpoints] = useState("");
-  const [optics, setOptics] = useState(NO_OPTICS);
-  const [kpoints, setKpoints] = useState("");
-  const [divisions, setDivisions] = useState<[string, string, string]>(["", "", ""]);
-  const [kshift, setKshift] = useState<"shifted" | "centre">("shifted");
+  const [symmetry, setSymmetry] = useState<Symmetry | null>(start.symmetry);
+  const [file, setFile] = useState<{ name: string; size: number; text: string } | null>(template?.file ?? null);
+  const [radii, setRadii] = useState<"file" | "set">(start.radii);
+  const [precision, setPrecision] = useState<"0" | "1" | "2" | "3">(start.precision);
+  const [functional, setFunctional] = useState<"PBE" | "PBESOL" | "LDA">(start.functional);
+  const [spin, setSpin] = useState<"no" | "yes">(start.spin);
+  const [moments, setMoments] = useState(start.moments);
+  const [fixedMoment, setFixedMoment] = useState(start.fixedMoment);
+  const [spinOperation, setSpinOperation] = useState(start.spinOperation);
+  const [hubbard, setHubbard] = useState<"no" | "yes">(start.hubbard);
+  const [doubleCounting, setDoubleCounting] = useState<"fll" | "amf" | "hmf">(start.doubleCounting);
+  const [shells, setShells] = useState<HubbardRow[]>(start.shells);
+  const [bands, setBands] = useState<"no" | "yes">(start.bands);
+  const [bandPath, setBandPath] = useState(start.bandPath);
+  const [bandAtom, setBandAtom] = useState(start.bandAtom);
+  const [bandPart, setBandPart] = useState<"total" | "s" | "p" | "d" | "f">(start.bandPart);
+  const [dos, setDos] = useState<"no" | "yes">(start.dos);
+  const [dosKpoints, setDosKpoints] = useState(start.dosKpoints);
+  const [optics, setOptics] = useState(start.optics);
+  const [kpoints, setKpoints] = useState(start.kpoints);
+  const [divisions, setDivisions] = useState<[string, string, string]>(start.divisions);
+  const [kshift, setKshift] = useState<"shifted" | "centre">(start.kshift);
   const [preview, setPreview] = useState<{ key: string; result: KMeshPreview | null; error: string | null } | null>(null);
   const [counting, setCounting] = useState(false);
-  const [rkmax, setRkmax] = useState("");
-  const [broadening, setBroadening] = useState("");
-  const [energyLimit, setEnergyLimit] = useState("0.0001");
-  const [chargeLimit, setChargeLimit] = useState("");
-  const [iterations, setIterations] = useState("40");
-  const [kind, setKind] = useState<Kind>("scf");
-  const [method, setMethod] = useState<"bfgs" | "lbfgs" | "cg">("bfgs");
-  const [forceLimit, setForceLimit] = useState("0.05");
-  const [geometries, setGeometries] = useState("40");
-  const [largestStep, setLargestStep] = useState("0.2");
-  const [fixedAtoms, setFixedAtoms] = useState("");
-  const [layerLow, setLayerLow] = useState("");
-  const [layerHigh, setLayerHigh] = useState("");
-  const [volumeRange, setVolumeRange] = useState("10");
-  const [volumePoints, setVolumePoints] = useState("5");
-  const [eosOrder, setEosOrder] = useState<"3" | "2">("3");
-  const [refinements, setRefinements] = useState("1");
-  const [volumeTolerance, setVolumeTolerance] = useState("0.1");
-  const [reduction, setReduction] = useState("");
-  const [spheres, setSpheres] = useState(NO_SPHERES);
-  const [supercell, setSupercell] = useState<[string, string, string]>(["2", "2", "2"]);
-  const [displacement, setDisplacement] = useState("0.01");
-  const [qMesh, setQMesh] = useState<[string, string, string]>(["16", "16", "16"]);
-  const [highestTemperature, setHighestTemperature] = useState("1000");
-  const [born, setBorn] = useState<"no" | "yes">("no");
-  const [bornMesh, setBornMesh] = useState<[string, string, string]>(["", "", ""]);
-  const [dielectric, setDielectric] = useState("");
-  const [dielectricFrom, setDielectricFrom] = useState<"given" | "calculated">("given");
-  const [dielectricPoints, setDielectricPoints] = useState("");
-  const [dielectricAbove, setDielectricAbove] = useState("4");
-  const [raman, setRaman] = useState<"no" | "yes">("no");
-  const [ramanPoints, setRamanPoints] = useState("");
-  const [ramanAbove, setRamanAbove] = useState("4");
-  const [ramanFiner, setRamanFiner] = useState("");
+  const [rkmax, setRkmax] = useState(start.rkmax);
+  const [broadening, setBroadening] = useState(start.broadening);
+  const [energyLimit, setEnergyLimit] = useState(start.energyLimit);
+  const [chargeLimit, setChargeLimit] = useState(start.chargeLimit);
+  const [iterations, setIterations] = useState(start.iterations);
+  const [kind, setKind] = useState<Kind>(start.kind);
+  const [method, setMethod] = useState<"bfgs" | "lbfgs" | "cg">(start.method);
+  const [forceLimit, setForceLimit] = useState(start.forceLimit);
+  const [geometries, setGeometries] = useState(start.geometries);
+  const [largestStep, setLargestStep] = useState(start.largestStep);
+  const [fixedAtoms, setFixedAtoms] = useState(start.fixedAtoms);
+  const [layerLow, setLayerLow] = useState(start.layerLow);
+  const [layerHigh, setLayerHigh] = useState(start.layerHigh);
+  const [volumeRange, setVolumeRange] = useState(start.volumeRange);
+  const [volumePoints, setVolumePoints] = useState(start.volumePoints);
+  const [eosOrder, setEosOrder] = useState<"3" | "2">(start.eosOrder);
+  const [refinements, setRefinements] = useState(start.refinements);
+  const [volumeTolerance, setVolumeTolerance] = useState(start.volumeTolerance);
+  const [reduction, setReduction] = useState(start.reduction);
+  const [spheres, setSpheres] = useState(start.spheres);
+  const [supercell, setSupercell] = useState<[string, string, string]>(start.supercell);
+  const [displacement, setDisplacement] = useState(start.displacement);
+  const [qMesh, setQMesh] = useState<[string, string, string]>(start.qMesh);
+  const [highestTemperature, setHighestTemperature] = useState(start.highestTemperature);
+  const [born, setBorn] = useState<"no" | "yes">(start.born);
+  const [bornMesh, setBornMesh] = useState<[string, string, string]>(start.bornMesh);
+  const [dielectric, setDielectric] = useState(start.dielectric);
+  const [dielectricFrom, setDielectricFrom] = useState<"given" | "calculated">(start.dielectricFrom);
+  const [dielectricPoints, setDielectricPoints] = useState(start.dielectricPoints);
+  const [dielectricAbove, setDielectricAbove] = useState(start.dielectricAbove);
+  const [raman, setRaman] = useState<"no" | "yes">(start.raman);
+  const [ramanPoints, setRamanPoints] = useState(start.ramanPoints);
+  const [ramanAbove, setRamanAbove] = useState(start.ramanAbove);
+  const [ramanFiner, setRamanFiner] = useState(start.ramanFiner);
   const [phonopy, setPhonopy] = useState<PhonopyAvailability | null>(null);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -518,6 +523,12 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   return (
     <Dialog title="New calculation" onClose={onClose} size="lg">
       <form className="stack" onSubmit={(event) => void submit(event)} noValidate>
+        {template !== undefined && (
+          <p className="notice notice--info">
+            The fields are filled with the settings of “{template.name}”{template.file !== null ? " and the struct file it was given" : ""}. Nothing is taken from its results: this is a
+            calculation of its own, and every field can be changed.
+          </p>
+        )}
         <p className="muted">
           A self-consistent calculation without spin polarisation: initialisation as <code>init_lapw</code> of WIEN2k in batch mode, then the SCF
           cycle. It starts from the structure stored in the project or from a WIEN2k struct file.

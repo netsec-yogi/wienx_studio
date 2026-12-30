@@ -315,6 +315,8 @@ Job  { id, project_id, name, state: "queued" | "running" | "completed" | "failed
        message: string (why it failed or was interrupted, or, while queued, why it waits for memory; of a completed
                 job: why a band structure or densities of states asked for afterwards were not made), created_at, started_at?, finished_at?,
        init_options: [string], scf_options: [string] (the options given to the engine), set_radii: bool,
+       settings?: CalculationSettings (as they were given with POST /jobs, unchanged, for starting another calculation
+       alike; absent or null in calculations made before they were kept, and when none were given),
        find_symmetry: bool, symmetry_tolerance?: string, spin_operation?: string (the operation between the spins of an
        antiferromagnet, as the engine receives it), from_structure: bool (started from the structure of the project),
        threads?: int (from the setting thread_budget), pid?: int, exit_code?: int,

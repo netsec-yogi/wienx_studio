@@ -578,3 +578,30 @@ Sources for the aluminium reference values: Phys. Rev. B 34, 5191, arXiv cond-ma
 
 #########
 
+The RMT / X nn feature is finished, committed (fdb4e33, D-076) and packaged. The full gate passed: 511 Rust tests, 105 frontend tests, 26 end-to-end steps.
+
+What the dialog now does
+New Calculation has an expandable section RMT / X nn Parameters directly before the Symmetry field.
+
+Manual RMT: "Enable manual RMT configuration" lists the inequivalent atoms as the engine finds them for the chosen structure and symmetry. The table has Atom/site, Atomic number, editable RMT, Unit (bohr), Default RMT (the setrmt estimate) and Status.
+Per-site or per-element: "Same radius for all sites of an element" can be switched off to set each site on its own; "Restore automatic values" puts the setrmt radii back.
+X nn: "Enable X nn" with the factor f, "Run X nn", and "View X nn output" (the case.outputnn text). The result table shows nearest neighbour, distance, sum of radii, gap between spheres, coordination and the neighbours up to f × nearest; overlapping pairs are named.
+Confirmation: "Accept RMT settings and continue" is only enabled when nn found no overlap. Start is blocked until the check was run for exactly the current radii, factor and structure, and accepted.
+Nothing is changed silently: overlapping spheres are refused, not shrunk. If the structure or symmetry choice changes, radii typed for the old atoms are dropped with a notice.
+Backend
+Engine: wienx spheres is the preview; wienx init and wienx calculate take -rmt ATOM:ELEMENT:RADIUS,… and -nn F. The element is a check that the atom number means the atom you meant; a mismatch is refused.
+Order in the single initialisation: sgroup → setrmt (if chosen) → nn regrouping → manual radii → sphere check → symmetry and the rest.
+API: settings.radii, settings.nn_factor, POST /jobs/spheres.
+Refusals: overlapping spheres, manual radii together with a radius reduction, and a sphere above 2.35 bohr at precision 2 or 3 (where the initialisation would otherwise reset it).
+Persistence through runs: the radii are written once into the struct file and nothing later resets them. A four-volume silicon series test confirms every struct file keeps the given radius; position optimization and phonon supercells are not tested separately for this.
+Validation against WIEN2k
+validation/compare_spheres.py compares against the original nn on 11 structures with factors 1.5, 2 and 3, with the radii written into the struct file independently: 581 of 581 checks agree (output file line by line, neighbours, distances, overlaps).
+
+Two defects were found and fixed along the way:
+
+The neighbour list included a shell at exactly f × nearest distance, which nn leaves out.
+A run refused for its radii left those radii in the struct file; a refusal now restores it.
+Limits
+No saved presets: the app has no "save/reload configuration" feature for any dialog field. Manual radii are stored with the calculation, shown on its job page, and kept when it is continued, but cannot be loaded into a new dialog.
+Volume series: the radii must fit the smallest volume, otherwise the series is refused at that volume.
+Coordination number: it counts neighbours within 5 % of the nearest distance; this is a convention of the page, not an nn quantity.

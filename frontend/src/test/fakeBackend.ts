@@ -314,6 +314,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
           hubbard_options: request.settings?.hubbard === undefined ? null : ["-hubbard", "Ni:d:8:0.95", "-dc", "fll"],
           phonon_options: request.settings?.phonons === undefined ? null : ["-phonons", request.settings.phonons.supercell.join(",")],
           set_radii: request.struct_file === undefined || request.settings?.set_radii === true,
+          settings: request.settings ?? null,
           init_options: [
             ...JOB.job.init_options,
             ...(request.settings?.radii === undefined ? [] : ["-rmt", request.settings.radii.map((entry) => `${entry.atom}:${entry.element}:${entry.radius}`).join(",")]),
@@ -376,7 +377,8 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
       }
       if (method === "GET" && rest === "/phonons") return options.phonons === undefined ? notFound("The phonons") : json(200, options.phonons);
       if (method === "GET" && rest === "/bands") return options.bands === undefined ? notFound("The band structure") : json(200, options.bands);
-      if (method === "GET" && rest === "/files") return json(200, [{ name: "case.scf", size: 2048 }, { name: "case.struct", size: 900 }]);
+      if (method === "GET" && rest === "/files") return json(200, [{ name: "case.scf", size: 2048 }, { name: "case.struct", size: 900 }, { name: "case.struct_given", size: 13 }]);
+      if (method === "GET" && rest === "/files/case.struct_given") return json(200, { name: "case.struct_given", size: 13, truncated: false, text: "given struct\n" });
       if (method === "GET" && rest === "/files/case.scf") return json(200, { name: "case.scf", size: 2048, truncated: false, text: ":ENE  : -1160.14339288\n" });
       if (method === "POST" && rest === "/cancel") {
         found.job = { ...found.job, state: "cancelled" };

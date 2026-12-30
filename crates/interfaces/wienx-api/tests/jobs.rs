@@ -132,8 +132,11 @@ fn a_calculation_is_submitted_followed_and_removed() {
         json!(["-prec", "0", "-numk", "100", "-vxc", "LDA"])
     );
     assert_eq!(made["job"]["scf_options"], json!(["-ec", "0.001", "-i", "20"]));
+    // the settings stay with the calculation as they were given, for another one alike
+    assert_eq!(made["job"]["settings"], settings);
     let done = f.wait(&id, "completed");
     assert_eq!(done["result"], "converged");
+    assert_eq!(done["job"]["settings"], settings);
     assert_eq!(
         (&done["iterations"], &done["energy"], &done["distance"]),
         (&json!(2), &json!("-10.6"), &json!("0.01"))

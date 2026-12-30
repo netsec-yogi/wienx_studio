@@ -511,7 +511,9 @@ impl App {
                 let (struct_file, from_structure) = self.struct_file_of(&new)?;
                 let cores = std::thread::available_parallelism().map_or(1, usize::from);
                 let threads = threads_per_job(&self.store.settings()?, cores);
-                let request = jobs::request(new, struct_file, from_structure, threads).map_err(Failure::bad)?;
+                let mut request = jobs::request(new, struct_file, from_structure, threads).map_err(Failure::bad)?;
+                // the settings as they were given (they passed the checks above), for another calculation alike
+                request.settings = body.get("settings").filter(|s| s.is_object()).cloned();
                 let job = self.jobs.submit(&request)?;
                 tracing::info!(id = %job.id, project = %job.project_id, "calculation submitted");
                 Ok((201, jobs::summary(&job, &self.jobs.progress(&job.id)?)))

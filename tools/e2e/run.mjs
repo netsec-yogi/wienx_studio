@@ -355,13 +355,39 @@ try {
     await page.getByRole("tab", { name: "Files" }).click();
     await page.getByRole("button", { name: "case.struct", exact: true }).click();
     await page.getByLabel("Content of case.struct").getByText(/RMT=\s*2\.0000/).first().waitFor();
+    // another calculation with these settings: the dialog opens with them and with the struct file as it was given
+    assert.deepEqual(job.job.settings, { precision: 1, functional: "PBE", kpoints: 10, energy_limit: "0.001", max_iterations: 40, radii: [{ atom: 1, element: "Si", radius: "2.0" }], nn_factor: "3" });
+    await page.getByRole("button", { name: "New calculation with these settings" }).click();
+    await dialog.getByText(/The fields are filled with the settings of “si radii” and the struct file it was given\./).waitFor();
+    assert.equal(await dialog.getByLabel("Name").inputValue(), "si radii (again)");
+    assert.equal(await dialog.getByLabel("Enable manual RMT configuration").isChecked(), true);
+    assert.equal(await dialog.getByLabel("Nearest-neighbour distance factor (f)").inputValue(), "3");
+    await dialog.getByRole("button", { name: "Read the atoms of the structure" }).click();
+    await dialog.getByRole("table", { name: "Sphere radii" }).waitFor();
+    assert.equal(await dialog.getByLabel(/^RMT of atom 1 /).inputValue(), "2.0");
+    // the file is the one given then, with its radius of 2.1, not the one the calculation wrote its 2.0 into
+    await dialog.getByRole("table", { name: "Sphere radii" }).getByText("(file: 2.10)").waitFor();
+    await dialog.getByRole("button", { name: "Run X nn" }).click();
+    await dialog.getByText("No spheres overlap (x nn (factor 3)).").waitFor();
+    await dialog.getByRole("button", { name: "Accept RMT settings and continue" }).click();
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "si radii (again)" }).waitFor();
+    await page.getByText(/Converged after \d+ iterations/).waitFor({ timeout: 180000 });
+    const both = (await api("GET", `/projects/${project.id}/jobs`)).body;
+    assert.equal(both.length, 2);
+    const again = both.find((entry) => entry.job.name === "si radii (again)");
+    assert.deepEqual(again.job.settings, job.job.settings);
+    assert.deepEqual(again.job.init_options, job.job.init_options);
+    // the same settings on the same file: the same energy
+    const first = both.find((entry) => entry.job.name === "si radii");
+    assert.deepEqual([again.result, again.iterations, again.energy], [first.result, first.iterations, first.energy]);
     // the same through the API: radii for other atoms, and radii with a reduction, are refused
     const wrong = await api("POST", "/jobs/spheres", { project_id: project.id, name: "s", struct_file: structFile, settings: { radii: [{ atom: 1, element: "Ge", radius: "2.0" }] } });
     assert.equal(wrong.status, 400);
     assert.match(wrong.body.error.message, /in the struct file it is Si/);
-    const both = await api("POST", "/jobs", { project_id: project.id, name: "no", struct_file: structFile, settings: { radii: [{ atom: 1, element: "Si", radius: "2.0" }], radius_reduction: "3" } });
-    assert.equal(both.status, 400);
-    assert.match(both.body.error.message, /do not go together/);
+    const together = await api("POST", "/jobs", { project_id: project.id, name: "no", struct_file: structFile, settings: { radii: [{ atom: 1, element: "Si", radius: "2.0" }], radius_reduction: "3" } });
+    assert.equal(together.status, 400);
+    assert.match(together.body.error.message, /do not go together/);
   });
 
   await step("a calculation from the structure of a project: the engine finds symmetry and sphere radii", async () => {

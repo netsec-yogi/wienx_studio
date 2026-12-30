@@ -5,7 +5,7 @@ import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { cornerName } from "./pages/jobs/BandPlot";
 import { JOB, PHONONS, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
-import type { BandStructure, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra, PlasmaFrequencyMesh } from "./types/api";
+import type { BandStructure, CalculationSettings, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra, PlasmaFrequencyMesh } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -1587,6 +1587,110 @@ describe("calculations", () => {
     expect(sent.settings).toMatchObject({ kmesh: [8, 8, 8], kmesh_shift: false });
     expect("kpoints" in sent.settings).toBe(false);
   }, 20000);
+
+  it("starts another calculation with the settings and the struct file of one that exists", async () => {
+    const settings = {
+      precision: 2,
+      functional: "LDA",
+      kmesh: [6, 6, 4],
+      kmesh_shift: false,
+      rkmax: "7.5",
+      broadening: "0.005",
+      energy_limit: "0.00001",
+      charge_limit: "0.001",
+      max_iterations: 60,
+      spin_polarized: true,
+      moments: "ud",
+      hubbard: { double_counting: "amf", shells: [{ element: "Ni", shell: "d", u_ev: 8, j_ev: 0.95 }, { atom: 2, shell: "f", u_ev: 5, j_ev: 0 }] },
+      band_structure: true,
+      band_path: "GAMMA 0 0 0, X 1/2 0 0",
+      band_weight_atom: 1,
+      band_weight_part: "d",
+      density_of_states: true,
+      dos_kpoints: 2000,
+      optical_spectra: true,
+      optics_kpoints: 5000,
+      optics_broadening_ev: 0.2,
+      set_radii: true,
+      radius_reduction: "4",
+      volume_optimization: { range_percent: 8, points: 7, order: 2, refinements: 2, tolerance_percent: 0.2 },
+      position_optimization: { method: "lbfgs", force_threshold_ev_angstrom: 0.02, max_steps: 30, max_displacement_bohr: 0.1, fixed_atoms: [1, 3], fixed_layer: [0, 0.25] },
+      find_symmetry: true,
+      symmetry_tolerance: "0.0002",
+    } as const;
+    const rich = { ...JOB, job: { ...JOB.job, id: "j-rich", name: "rich", from_structure: false, settings: settings as unknown as CalculationSettings } };
+    const backend = installFakeBackend({ jobs: [rich, JOB] });
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs/j-rich";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "New calculation with these settings" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/The fields are filled with the settings of “rich” and the struct file it was given\./)).toBeTruthy();
+    // what was asked for then is in the fields now
+    expect(dialog.getByLabelText<HTMLInputElement>("Name").value).toBe("rich (again)");
+    expect(dialog.getByText(/rich\.struct \(/)).toBeTruthy();
+    expect(dialog.getByLabelText<HTMLSelectElement>("Symmetry").value).toBe("find4");
+    expect(dialog.getByLabelText<HTMLSelectElement>("Precision of the initialisation").value).toBe("2");
+    expect(dialog.getByLabelText<HTMLInputElement>("Kz").value).toBe("4");
+    expect(dialog.getByLabelText<HTMLInputElement>("Starting moments").value).toBe("ud");
+    expect(dialog.getByLabelText<HTMLInputElement>("Energy convergence (Ry)").value).toBe("0.00001");
+    expect(dialog.getByLabelText<HTMLInputElement>("Reduction of the sphere radii (%)").value).toBe("4");
+    // sent unchanged, it asks for the same again, with the file that was given then
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { name: string; struct_file: string; settings: unknown };
+    expect(sent.settings).toEqual(settings);
+    expect([sent.name, sent.struct_file]).toEqual(["rich (again)", "given struct\n"]);
+    expect(backend.requests("GET", "/jobs/j-rich/files/case.struct_given")).toHaveLength(1);
+  }, 30000);
+
+  it("keeps radii given by hand when a calculation is started again from its settings, and has them checked again", async () => {
+    const settings = {
+      precision: 1,
+      functional: "PBE",
+      kpoints: 100,
+      energy_limit: "0.0001",
+      max_iterations: 40,
+      radii: [{ atom: 1, element: "Na", radius: "2.4" }, { atom: 2, element: "Cl", radius: "2.6" }],
+      nn_factor: "3",
+      phonons: {
+        supercell: [2, 2, 2],
+        displacement_angstrom: 0.02,
+        q_mesh: [8, 8, 8],
+        max_temperature: 500,
+        born_charges: { k_mesh: [4, 4, 4], dielectric: [11.7] },
+        raman: { k_points: 512, above_fermi_ry: 3, finer: 5 },
+      },
+    } as const;
+    const before = { ...JOB, job: { ...JOB.job, id: "j-radii", name: "salt", from_structure: true, settings: settings as unknown as CalculationSettings } };
+    const backend = installFakeBackend({ jobs: [before] });
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs/j-radii";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "New calculation with these settings" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(backend.requests("GET", "/jobs/j-radii/files")).toHaveLength(0);
+    expect(dialog.getByLabelText<HTMLInputElement>("Enable manual RMT configuration").checked).toBe(true);
+    expect(dialog.getByLabelText<HTMLInputElement>("Enable X nn").checked).toBe(true);
+    expect(dialog.getByLabelText<HTMLInputElement>("Nearest-neighbour distance factor (f)").value).toBe("3");
+    // the radii are those of the calculation before, for the atoms the engine lists now
+    fireEvent.click(dialog.getByRole("button", { name: "Read the atoms of the structure" }));
+    await dialog.findByRole("table", { name: "Sphere radii" });
+    expect(dialog.getByLabelText<HTMLInputElement>("RMT of atom 1 (Na)").value).toBe("2.4");
+    expect(dialog.getByLabelText<HTMLInputElement>("RMT of atom 2 (Cl)").value).toBe("2.6");
+    expect(dialog.queryByText(/other ones than those the radii were typed for/)).toBeNull();
+    // they were valid for that calculation; for this one nn is asked again
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("Run X nn for these radii first: the spheres are checked before the calculation starts.")).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Run X nn" }));
+    await dialog.findByRole("table", { name: "Nearest neighbours" });
+    fireEvent.click(dialog.getByRole("button", { name: "Accept RMT settings and continue" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { struct_file?: string; settings: unknown };
+    expect(sent.settings).toEqual(settings);
+    expect(sent.struct_file).toBeUndefined();
+  }, 30000);
 
   it("takes sphere radii by hand, has them checked by nn and starts only with radii that were accepted", async () => {
     const backend = installFakeBackend();

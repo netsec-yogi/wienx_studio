@@ -308,6 +308,8 @@ export interface Job {
   started_at: string | null;
   finished_at: string | null;
   init_options: string[];
+  /** The settings the calculation was asked for with, as they were given; absent or null in jobs made before they were kept. */
+  settings?: CalculationSettings | null;
   /** Options of the band structure that follows the cycle; null if none was asked for. Absent in jobs of older versions. */
   bands_options?: string[] | null;
   /** Options of the densities of states that follow the cycle; null if none were asked for. Absent in jobs of older versions. */
