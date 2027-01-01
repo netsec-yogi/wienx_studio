@@ -204,15 +204,18 @@ export function PositionsPanel({ detail, live }: { detail: JobDetail; live: bool
   // the mean of the calculated forces over all atoms, which the engine records when no atom is held
   const meanForce = last?.net_force ?? null;
   const reached = summary?.converged ?? last?.converged === true;
+  // what the series varies: the volume, the ratio c/a, or both on a grid
+  const options = detail.job.volume_options ?? [];
+  const point = options[0] === "-coa" ? "Ratio" : options.includes("-coa") ? "Point" : "Volume";
   return (
     <div className="stack">
       {volumes.length > 1 && (
         <SelectField
-          label="Volume of the series"
+          label={`${point} of the series`}
           value={String(shown)}
-          options={volumes.map((volume) => ({ value: String(volume), label: `Volume ${volume}` }))}
+          options={volumes.map((volume) => ({ value: String(volume), label: `${point} ${volume}` }))}
           onChange={(value) => setChosen(Number(value))}
-          hint="The positions are optimized anew at every volume; the picture and the facts are those of the volume chosen."
+          hint={`The positions are optimized anew at every ${point.toLowerCase()}; the picture and the facts are those of the ${point.toLowerCase()} chosen.`}
         />
       )}
       <Plot records={drawn} threshold={threshold} />

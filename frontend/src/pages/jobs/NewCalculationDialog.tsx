@@ -109,6 +109,7 @@ const KINDS = [
   { value: "shape", label: "Cell shape optimization: c/a at constant volume" },
   { value: "shape_positions", label: "Cell shape optimization with the positions optimized at every ratio" },
   { value: "volume_shape", label: "Volume and cell shape optimization: every volume at every c/a" },
+  { value: "volume_shape_positions", label: "Volume and cell shape optimization with the positions optimized at every point" },
   { value: "phonons", label: "Phonons: finite displacements in a supercell (needs Phonopy)" },
 ] as const;
 
@@ -259,9 +260,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   // a series of ratios c/a at constant volume
   const shaping = kind === "shape" || kind === "shape_positions";
   // every volume at every ratio, with a harmonic surface
-  const gridding = kind === "volume_shape";
+  const gridding = kind === "volume_shape" || kind === "volume_shape_positions";
   const gridPoints = gridding && /^\d+$/.test(volumePoints.trim()) && /^\d+$/.test(shapePoints.trim()) ? Number(volumePoints) * Number(shapePoints) : null;
-  const relaxing = kind === "positions" || kind === "volume_positions" || kind === "shape_positions";
+  const relaxing = kind === "positions" || kind === "volume_positions" || kind === "shape_positions" || kind === "volume_shape_positions";
   const layerGiven = layerLow.trim() !== "" || layerHigh.trim() !== "";
   const vibrating = kind === "phonons";
   // whether phonons can run on this machine is asked of the engine when the kind is chosen, not assumed
@@ -1113,10 +1114,15 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               </p>
             )}
             <p className="muted">
-              {gridPoints !== null ? `${gridPoints} whole cycles, each from a new starting density, before the refinements. ` : ""}
+              {gridPoints !== null ? `${gridPoints} ${relaxing ? "optimizations of the positions" : "whole cycles"}, each from a new starting density, before the refinements. ` : ""}
               For hexagonal, rhombohedral and tetragonal lattices; the engine refuses others after the initialisation. The energies are fitted with the harmonic surface of
               parabolfit_lapw (six parameters in a and c), which gives the volume and c/a of the minimum but no bulk modulus. The cycles need a tight energy convergence (0.000001
-              Ry) and a dense k-mesh. The positions of the atoms are not optimized on a grid yet.
+              Ry), a dense k-mesh, and a plane-wave limit RKmax large enough that the number of plane waves does not jump between the points: with the limit the initialisation
+              chooses for small spheres the energies can carry steps of a mRy (wurtzite ZnO: RKmax 6.26 gave differences of 6e-4 Ry from the surface, RKmax 8 gave 3e-6). The
+              page of the calculation shows these differences.
+              {relaxing
+                ? " The positions are optimized at every point, each time from those given; the energy fitted is that of the optimized positions, so the force threshold has to be tight enough for energy differences of a tenth of a mRy."
+                : " The positions of the atoms stay as given, in the coordinates of the cell; the kind with positions optimizes them at every point."}
             </p>
           </fieldset>
         )}

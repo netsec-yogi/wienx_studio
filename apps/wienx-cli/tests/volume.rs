@@ -472,10 +472,6 @@ fn volumes_and_ratios_together_have_the_files_of_the_original_and_a_harmonic_sur
         (vec!["-volumes", "-4,0,4", "-coa", "-3,3"], "at least 3 ratios"),
         (vec!["-volumes", "-4,4", "-coa", "-3,0,3"], "at least 3 volumes"),
         (vec!["-volumes", "-4,0,4", "-coa", "-3,0,3", "-eos", "2"], "-eos"),
-        (
-            vec!["-volumes", "-4,0,4", "-coa", "-3,0,3", "-positions", "bfgs"],
-            "not validated",
-        ),
     ] {
         let mut args = vec!["calculate", "mg"];
         args.extend(options);

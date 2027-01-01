@@ -1036,6 +1036,26 @@ describe("calculations", () => {
     expect(sent.settings.volume_optimization).toEqual({ range_percent: 4, points: 3, refinements: 1, tolerance_percent: 0.1 });
     expect(sent.settings.shape_optimization).toEqual({ range_percent: 4, points: 3, refinements: 1, tolerance_percent: 0.1 });
     expect(sent.settings.position_optimization).toBeUndefined();
+    cleanup();
+    // the same with the positions optimized at every point: the fields of both, and all three settings sent
+    window.location.hash = "#/jobs";
+    render(<App />);
+    const [again] = await screen.findAllByRole("button", { name: "New calculation" });
+    if (again === undefined) throw new Error("the button is missing");
+    fireEvent.click(again);
+    const second = within(await screen.findByRole("dialog"));
+    fireEvent.change(second.getByLabelText("Name"), { target: { value: "grid relaxed" } });
+    fireEvent.change(second.getByLabelText("Kind of calculation"), { target: { value: "volume_shape_positions" } });
+    expect(second.getByText(/^25 optimizations of the positions, each from a new starting density/)).toBeTruthy();
+    expect(second.getByText(/The positions are optimized at every point, each time from those given/)).toBeTruthy();
+    expect(second.getByLabelText("Number of ratios")).toBeTruthy();
+    expect(second.getByLabelText("Atoms held in place")).toBeTruthy();
+    fireEvent.click(second.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(2));
+    const relaxed = backend.requests("POST", "/jobs")[1]?.body as { settings: Record<string, unknown> };
+    expect(relaxed.settings.volume_optimization).toBeDefined();
+    expect(relaxed.settings.shape_optimization).toBeDefined();
+    expect(relaxed.settings.position_optimization).toBeDefined();
   });
 
   it("shows the harmonic surface the engine fitted to a grid of volumes and ratios, and says when it has no minimum", async () => {

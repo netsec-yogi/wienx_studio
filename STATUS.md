@@ -1303,6 +1303,28 @@ without symmetry, 7 in which the original fails.
     threshold only and does not say which of k-mesh, RKmax or convergence is the cause.
     Gates after the warning (2027-01-01): 521 Rust tests, 114 frontend tests, 28 end-to-end steps, all passed.
     Gates (2027-01-01): 518 Rust tests, 112 frontend tests, 27 end-to-end steps, all passed.
+  - *Positions on a grid of volumes and ratios* (2027-01-01; D-082). The kind "Volume and cell shape
+    optimization with the positions optimized at every point" (`-volumes … -coa … -positions`): every point
+    of the grid starts from the positions given and its energy is that of the optimized ones; the optimized
+    struct file of every point of any series with positions is kept as `NAME_relaxed.struct`.
+    Evidence (`compare_relax.py grid defect`): wurtzite ZnO, volumes and ratios at -3, 0, +3 %, RKmax 8,
+    forces below 0.3 mRy/bohr: ten points, 36 geometries; the internal coordinate falls from 0.390 to 0.373
+    with growing c/a at every volume; the surface fits the nine energies with Sigma 2.0e-6 Ry (largest
+    difference 3.2e-6). At two of the optimized structures, a corner of the grid and the refinement, the
+    original (`run_lapw -fc`, same inputs) gives the same energy (0 and 1e-8 Ry apart) and the same force
+    along c (0.029 and 0.083 mRy/bohr, as WienX).
+    Found on the way: (1) defect D-44 of the original `dstart` (a logical never set; `dstart -lcore` takes by
+    chance the routine for potentials, and the cycle of these structures then does not converge): the
+    comparison uses the original with that line added, and `wienx dstart -lcore` agrees with it to 1e-15;
+    (2) with the RKmax of the initialisation (6.26, about 320 plane waves) the same grid has steps of a mRy
+    in its energies, Sigma 3.7e-4 Ry: the dialog now says so; (3) the FFT mesh of `lapw0`, which a series
+    keeps from the structure given, moves the energy of the compressed cell by 6e-5 Ry against a fresh
+    initialisation of it: the same in the original, and a limit of every series.
+    Limits: the minimum of that ZnO grid lies outside it (volume +3.6 %), so the point calculated there
+    is 3e-5 Ry from the extrapolated surface; no test of the suite runs a grid with positions (the engine
+    path is that of a series of volumes with positions, which is tested; the grid itself takes half an
+    hour); one material.
+    Gates (2027-01-01): 521 Rust tests, 114 frontend tests, 28 end-to-end steps, all passed.
   - *Volume and c/a together* (2027-01-01; D-081). A new kind of calculation, "Volume and cell shape
     optimization: every volume at every c/a" (`volume_optimization` and `shape_optimization` together,
     `wienx calculate -volumes P1,… -coa Q1,…`, `wienx optimize -volumes … -coa …`, `wienx parabolfit`): the
@@ -1321,7 +1343,7 @@ without symmetry, 7 in which the original fails.
     the options, dialog and page, and an end-to-end step (Mg through the dialog in the real engine).
     Limits: the surface is harmonic: on that Mg grid it differs from the energies by up to 9e-5 Ry (Sigma
     5e-5), and the point calculated at its minimum lies 2e-5 Ry below what it gave, so the minimum is as good
-    as the grid is narrow; no bulk modulus; positions are not optimized on a grid; b/a and the other choices
+    as the grid is narrow; no bulk modulus; b/a and the other choices
     of `x optimize` are not available; the 63 sets that differ from `eosfit6` differ because its iteration
     stops early or at its bounds, which was judged by the sums of squares only.
     Gates (2027-01-01): 521 Rust tests, 114 frontend tests, 28 end-to-end steps, all passed.

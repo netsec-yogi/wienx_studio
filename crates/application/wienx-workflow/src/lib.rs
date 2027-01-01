@@ -578,8 +578,11 @@ const USAGE: &str = "usage:
                                     too, unless the point calculated last lies within -vtol of its volume
                                     and -ctol of its ratio. Writes CASE.ene and CASE.latparam (the input
                                     of eosfit6) and CASE.outputvc. The surface has no odd or higher
-                                    terms: it holds in a narrow range around the minimum. Not with -eos,
-                                    not with -positions
+                                    terms: it holds in a narrow range around the minimum. Not with -eos.
+                                    With -positions the positions are optimized at every point of a
+                                    series, from those given; NAME_relaxed.struct keeps the result. A
+                                    grid needs a large enough -rkmax: with too few plane waves their
+                                    number jumps from point to point, and the energies with it
                                     -positions: the atomic positions are optimized at fixed cell (in place
                                     of min_lapw and mini of WIEN2k, with steps of its own). Every geometry
                                     is a cycle that ends with total forces (wienx scf -fc, with half of

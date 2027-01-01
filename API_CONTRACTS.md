@@ -468,8 +468,9 @@ this job.
 `settings.volume_optimization` and `settings.shape_optimization` together make the job a grid: every volume at
 every ratio c/a (choice 8 of `x optimize`), for the lattices of a series of ratios. Bounds on a grid: both
 `range_percent` 0.5..15, both `points` 3..9; `order` is refused (no equation of state is fitted); `refinements`
-may be given with either and must agree if given with both; `tolerance_percent` of each is its own;
-`position_optimization` is refused. The engine is started with
+may be given with either and must agree if given with both; `tolerance_percent` of each is its own. With
+`position_optimization` the positions are optimized at every point, each time from those given, and the
+energy of a point is that of its optimized positions. The engine is started with
 `calculate case -volumes P1,… -coa Q1,… [-refine N] [-vtol T] [-ctol T] -init … -scf …`, which is
 `job.volume_options` (first word `-volumes`, and `-coa` among them). The points are `volume_records` with
 `vary: "both"`, `change_percent` (of the volume), `ratio_change_percent`, `lattice: [a, b, c]` (bohr), `ratio`
@@ -494,7 +495,9 @@ SurfaceFit { stationary_energy: number (x1, Ry), stationary_lattice: [number; 3]
 The surface is E = x1 + x2(a-x3)² + x4(c-x5)² + x6(a-x3)(c-x5), the form of `parabolfit_lapw -t 2`; it has no
 odd or higher terms and gives no bulk modulus. `JobDetail.eos` and `.shape` are null for such a job. The files
 `case.ene` and `case.latparam` (the input of `parabolfit_lapw`), `case.outputvc` (the fit in words) and, for
-every point, `case_v+c_<volume><ratio>.struct`, `.scf` and `.clmsum` are among the files of the job.
+every point, `case_v+c_<volume><ratio>.struct`, `.scf` and `.clmsum` are among the files of the job; with
+`position_optimization` also `case_v+c_<volume><ratio>_relaxed.struct`, the optimized structure of the point
+(a series of volumes or of ratios with positions keeps `<name>_relaxed.struct` in the same way).
 
 ### Hubbard U
 

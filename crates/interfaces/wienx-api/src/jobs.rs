@@ -736,13 +736,6 @@ fn grid_options(
     if s.spin_operation.is_some() {
         return Err("a series of volumes and ratios does not go with an operation between the spins yet".into());
     }
-    if s.position_optimization.is_some() {
-        return Err(
-            "the positions are not optimized on a grid of volumes and ratios yet: with a series of volumes or \
-             of ratios alone they are"
-                .into(),
-        );
-    }
     if volumes.order.is_some() {
         return Err(
             "the order of the Birch-Murnaghan form does not apply to volumes and ratios together: their \
@@ -2041,6 +2034,10 @@ mod tests {
             let refused = of(json!({ "shape_optimization": body })).unwrap_err();
             assert!(refused.contains(word), "{refused}");
         }
+        // the positions may be optimized at every point of a grid: the options of the grid are the same
+        let relaxed = of(json!({ "shape_optimization": { "range_percent": 4, "points": 3 },
+            "volume_optimization": { "range_percent": 4, "points": 3 }, "position_optimization": {} }));
+        assert_eq!(relaxed.unwrap().unwrap(), ["-volumes", "-4,0,4", "-coa", "-4,0,4"]);
         // with a series of volumes: a grid, every volume at every ratio
         let both = of(
             json!({ "shape_optimization": { "range_percent": 4, "points": 3, "tolerance_percent": 0.2 },
@@ -2083,12 +2080,6 @@ mod tests {
                 json!({ "range_percent": 4, "points": 3, "refinements": 2 }),
                 json!({}),
                 "differ",
-            ),
-            (
-                json!({ "range_percent": 6, "points": 5 }),
-                json!({ "range_percent": 4, "points": 3 }),
-                json!({ "position_optimization": {} }),
-                "positions are not optimized on a grid",
             ),
         ] {
             let mut body = extra;

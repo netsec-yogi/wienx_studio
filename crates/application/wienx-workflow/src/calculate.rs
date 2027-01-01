@@ -329,13 +329,6 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         }
         None => None,
     };
-    if relaxation.is_some() && series.as_ref().is_some_and(|s| s.vary == Vary::Both) {
-        return Err(Error::Invalid(
-            "-positions does not go with -volumes and -coa together yet (the grid with optimized positions is not \
-             validated); it goes with either alone"
-                .into(),
-        ));
-    }
     if relaxation.is_some() && (post || between.is_some() || for_scf.contains(&"-fsm")) {
         return Err(Error::Invalid(
             "-positions does not go with -post, and not yet with -afm or a fixed spin moment (the forces are not \
@@ -2446,6 +2439,10 @@ fn volumes(
             if filled(ending) {
                 wienx_core::files::copy(format!("{case}.{ending}"), format!("{name}.{ending}"))?;
             }
+        }
+        if relaxation.is_some() {
+            // the positions this energy belongs to; NAME.struct stays the file of the series, with those given
+            wienx_core::files::copy(&structure, format!("{name}_relaxed.struct"))?;
         }
         points.push(point);
         let mut ended = json!({ "event": "volume", "state": "finished", "number": number, "of": size,
