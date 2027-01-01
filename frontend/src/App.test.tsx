@@ -1582,6 +1582,21 @@ describe("calculations", () => {
     expect(iterations.getByRole("columnheader", { name: "Geometry" })).toBeTruthy();
     expect(iterations.getByRole("columnheader", { name: "Largest force (eV/Å)" })).toBeTruthy();
     expect(iterations.getByText("2.5711 (partial)")).toBeTruthy();
+    // an atom is held: the forces are taken as they are, and no mean force is named
+    expect(screen.queryByText("Mean force on all atoms, not followed")).toBeNull();
+    cleanup();
+    // no atom held in a polar crystal: the mean force the engine took off is shown, not hidden
+    const polar: JobDetail = {
+      ...relaxed,
+      job: { ...relaxed.job, id: "j-polar", name: "polar", position_options: ["-positions", "bfgs", "-fmax", "0.2000"] },
+      geometry_records: relaxed.geometry_records?.map((record) => ({ ...record, net_force: [0, 0, 0.2336] as [number, number, number] })),
+      relaxation: relaxed.relaxation == null ? null : { ...relaxed.relaxation, fixed: [], net_force: [0, 0, 0.2336] },
+    };
+    installFakeBackend({ jobs: [polar, JOB] });
+    window.location.hash = "#/jobs/j-polar";
+    render(<App />);
+    expect(await screen.findByText("Mean force on all atoms, not followed")).toBeTruthy();
+    expect(screen.getByText("0.000, 0.000, 0.234 mRy/bohr")).toBeTruthy();
     cleanup();
     // another calculation has no such tab and no force columns
     window.location.hash = `#/jobs/${JOB.job.id}`;

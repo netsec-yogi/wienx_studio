@@ -977,15 +977,19 @@ fn relax(
     };
     let summary = |history: &[Geometry], converged: bool| {
         let (first, last) = (&history[0], &history[history.len() - 1]);
-        let force = positions::largest_force(&last.forces, &relaxation.fixed);
+        let force = positions::largest_force(&frame.driving(&last.forces, &relaxation.fixed), &relaxation.fixed);
         json!({ "event": "relaxation", "converged": converged, "geometries": history.len(), "method": relaxation.method.name(),
             "threshold": relaxation.threshold, "threshold_ev_angstrom": relaxation.threshold * positions::EV_ANGSTROM_PER_MRY_BOHR,
             "largest_force": force, "largest_force_ev_angstrom": force * positions::EV_ANGSTROM_PER_MRY_BOHR,
             "energy": last.energy, "energy_change": last.energy - first.energy,
             "fixed": relaxation.fixed.iter().map(|a| a + 1).collect::<Vec<_>>(),
+            "net_force": relaxation.fixed.is_empty().then(|| frame.net_force(&last.forces)),
             "positions": frame.all_positions(&last.positions) })
     };
-    let below = |g: &Geometry| positions::largest_force(&g.forces, &relaxation.fixed) < relaxation.threshold;
+    // judged by the forces that are followed: less their mean over all atoms if no atom is held
+    let below = |g: &Geometry| {
+        positions::largest_force(&frame.driving(&g.forces, &relaxation.fixed), &relaxation.fixed) < relaxation.threshold
+    };
     let (mut iterations, mut ran_here) = (before, 0);
     loop {
         // an earlier run may have ended at the goal, or with its geometries used up
@@ -995,7 +999,7 @@ fn relax(
                 record.add(label(summary(&history, converged)));
                 programs::replace(
                     &format!("{case}.outputmin"),
-                    positions::report(relaxation, &history, converged).as_bytes(),
+                    positions::report(relaxation, &frame, &history, converged).as_bytes(),
                 )?;
                 return Ok((
                     if converged {
@@ -1077,18 +1081,19 @@ fn relax(
             forces: frame.global(&local),
             energy,
         };
-        let force = positions::largest_force(&geometry.forces, &relaxation.fixed);
+        let force = positions::largest_force(&frame.driving(&geometry.forces, &relaxation.fixed), &relaxation.fixed);
+        let net = relaxation.fixed.is_empty().then(|| frame.net_force(&geometry.forces));
         record.add(label(
             json!({ "event": "geometry", "state": "finished", "number": number, "of": relaxation.steps,
                 "energy": energy, "energy_text": last(case, ":ENE"), "displacement": moved_by,
                 "positions": geometry.positions, "forces": geometry.forces,
                 "largest_force": force, "largest_force_ev_angstrom": force * positions::EV_ANGSTROM_PER_MRY_BOHR,
-                "converged": force < relaxation.threshold }),
+                "net_force": net, "converged": force < relaxation.threshold }),
         ));
         history.push(geometry);
         programs::replace(
             &format!("{case}.outputmin"),
-            positions::report(relaxation, &history, below(&history[history.len() - 1])).as_bytes(),
+            positions::report(relaxation, &frame, &history, below(&history[history.len() - 1])).as_bytes(),
         )?;
     }
 }

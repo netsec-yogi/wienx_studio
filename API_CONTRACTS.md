@@ -664,12 +664,16 @@ PositionOptimization {             all optional
 Geometry  { state: "started" | "finished", number: int (from one), of: int (max_steps), volume?: int (in a
           series of volumes), displacement: number (the farthest an atom moved in the step to it, bohr),
           energy?: number (Ry), energy_text?: string, largest_force?: number (mRy/bohr, over the atoms that may
-          move), largest_force_ev_angstrom?: number, converged?: bool (that force is below the threshold),
+          move; if no atom is held, of the forces less net_force), largest_force_ev_angstrom?: number,
+          net_force?: [number; 3] | null (if no atom is held: the mean of the calculated forces over all atoms
+          of the cell, Cartesian, mRy/bohr; it is an error of the forces, which the optimization does not
+          follow; null with an atom held), converged?: bool (that force is below the threshold),
           positions?: [[number; 3]] (first atom of every set, coordinates of the struct file),
           forces?: [[number; 3]] (the total force on it, Cartesian, mRy/bohr) }
 Relaxation  { converged: bool, geometries: int, method, threshold: number (mRy/bohr), threshold_ev_angstrom,
           largest_force, largest_force_ev_angstrom, energy: number (Ry, last geometry), energy_change: number
           (last minus first), fixed: [int] (atoms held, from one, with those of the layer),
+          net_force?: [number; 3] | null (as for a geometry, of the last one),
           positions: [[number; 3]] (every atom of the cell), volume?: int }
 ```
 

@@ -278,6 +278,39 @@ impl Frame {
         all
     }
 
+    /// The mean of the forces on all atoms of the cell, Cartesian, from those on the first atoms of the sets.
+    ///
+    /// The energy does not change when all atoms move together, so the forces on all atoms sum to zero; what
+    /// the calculated ones sum to is their numerical error. In a structure whose symmetry fixes the origin
+    /// the sum over every set of equivalent atoms vanishes by itself; it does not along a polar axis, where
+    /// all atoms may slide together.
+    pub(crate) fn net_force(&self, first: &[[f64; 3]]) -> [f64; 3] {
+        let all = self.all_forces(first);
+        let mut sum = [0.0; 3];
+        for force in &all {
+            for c in 0..3 {
+                sum[c] += force[c];
+            }
+        }
+        sum.map(|s| s / all.len().max(1) as f64)
+    }
+
+    /// The forces that an optimization follows and is judged by: those calculated, less their mean over all
+    /// atoms of the cell if no atom is held. Without this the mean force, which is an error of the forces
+    /// and has no minimum to lead to, would push a polar crystal along its axis for as long as the
+    /// optimization runs, and a threshold below it could never be met. With an atom held the origin is
+    /// fixed by it and the forces are taken as they are.
+    pub(crate) fn driving(&self, first: &[[f64; 3]], fixed: &[usize]) -> Vec<[f64; 3]> {
+        if !fixed.is_empty() {
+            return first.to_vec();
+        }
+        let net = self.net_force(first);
+        first
+            .iter()
+            .map(|f| [f[0] - net[0], f[1] - net[1], f[2] - net[2]])
+            .collect()
+    }
+
     /// Cartesian forces from the components in the local coordinates of the atoms.
     pub(crate) fn global(&self, local: &[[f64; 3]]) -> Vec<[f64; 3]> {
         local.iter().zip(&self.to_global).map(|(f, m)| apply(m, *f)).collect()
@@ -309,7 +342,8 @@ impl Frame {
             .iter()
             .map(|geometry| {
                 let (mut x, mut g) = (Vec::new(), Vec::new());
-                for (set, (position, force)) in geometry.positions.iter().zip(&geometry.forces).enumerate() {
+                let forces = self.driving(&geometry.forces, fixed);
+                for (set, (position, force)) in geometry.positions.iter().zip(&forces).enumerate() {
                     let r = apply(&self.to_cartesian, *position);
                     for c in 0..3 {
                         x.push(weights[set] * r[c]);
@@ -425,7 +459,7 @@ pub(crate) fn start(case: &str, fresh: bool) -> Result<String> {
 }
 
 /// The table of the geometries, `CASE.outputmin`.
-pub(crate) fn report(relaxation: &Relaxation, history: &[Geometry], converged: bool) -> String {
+pub(crate) fn report(relaxation: &Relaxation, frame: &Frame, history: &[Geometry], converged: bool) -> String {
     use std::fmt::Write as _;
     let mut w = format!(
         "Optimization of the atomic positions, method {}\nthreshold for the largest force {:.4} mRy/bohr ({:.5} eV/A), \
@@ -438,10 +472,15 @@ pub(crate) fn report(relaxation: &Relaxation, history: &[Geometry], converged: b
     if !relaxation.fixed.is_empty() {
         let numbers: Vec<String> = relaxation.fixed.iter().map(|a| (a + 1).to_string()).collect();
         let _ = writeln!(w, "atoms kept fixed: {}", numbers.join(" "));
+    } else {
+        w.push_str(
+            "no atom is kept fixed: the largest force is that of the forces less their mean over all atoms of the \
+             cell (their sum is an error of the forces: the energy does not change when all atoms move together)\n",
+        );
     }
     w.push_str("\n geometry        energy (Ry)   largest force (mRy/bohr)   (eV/A)\n");
     for (n, geometry) in history.iter().enumerate() {
-        let f = largest_force(&geometry.forces, &relaxation.fixed);
+        let f = largest_force(&frame.driving(&geometry.forces, &relaxation.fixed), &relaxation.fixed);
         let _ = writeln!(
             w,
             "{:9}{:19.8}{:19.6}{:18.6}",
@@ -466,6 +505,14 @@ pub(crate) fn report(relaxation: &Relaxation, history: &[Geometry], converged: b
                 f[2]
             );
         }
+    }
+    if let Some(last) = history.last().filter(|_| relaxation.fixed.is_empty()) {
+        let net = frame.net_force(&last.forces);
+        let _ = writeln!(
+            w,
+            "mean force on the atoms of the cell in the last geometry, not followed:{:14.6}{:14.6}{:14.6}",
+            net[0], net[1], net[2]
+        );
     }
     w.push_str(if converged {
         "\nthe forces are below the threshold\n"
@@ -569,8 +616,9 @@ LOCAL ROT MATRIX:    1.0000000 0.0000000 0.0000000
         assert_eq!(frame.sets(), 2);
         let first = frame.first_positions();
         assert_eq!(first[1], [0.333_333_33, 0.666_666_67, 0.382]);
-        // a force on oxygen along z, in mRy/bohr: both oxygen atoms move up by the same amount, zinc stays
-        let relaxation = Relaxation::new("bfgs", None, None, Some("0.5"), None, None).expect("options");
+        // a force on oxygen along z, in mRy/bohr, with zinc held: both oxygen atoms move up by the same
+        // amount, zinc stays
+        let relaxation = Relaxation::new("bfgs", None, None, Some("0.5"), Some("1"), None).expect("options");
         let history = [Geometry {
             positions: first.clone(),
             forces: vec![[0.0; 3], [0.0, 0.0, 20.0]],
@@ -603,11 +651,49 @@ LOCAL ROT MATRIX:    1.0000000 0.0000000 0.0000000
         assert_eq!(frame.next(&fixed, &history, 1.0).expect("step").1, 0.0);
         assert_eq!(largest_force(&history[0].forces, &fixed.fixed), 0.0);
         assert_eq!(largest_force(&history[0].forces, &[]), 20.0);
-        let text = report(&fixed, &history, false);
+        let text = report(&fixed, &frame, &history, false);
         assert!(
             text.contains("atoms kept fixed: 2") && text.contains("NOT below"),
             "{text}"
         );
+        assert_eq!(largest_force(&frame.driving(&history[0].forces, &[1]), &[1]), 0.0);
+    }
+
+    #[test]
+    fn the_mean_force_along_a_polar_axis_is_not_followed_when_no_atom_is_held() {
+        let structure: Structure = ZNO.parse().expect("structure");
+        let frame = Frame::new(&structure).expect("frame");
+        let first = frame.first_positions();
+        let free = Relaxation::new("bfgs", None, None, Some("0.5"), None, None).expect("options");
+        // forces as a calculation gives them at the minimum of wurtzite: nearly opposite along the axis, with
+        // a sum that is their error; in the plane the two atoms of a set cancel by themselves
+        let forces = vec![[3.0, -1.0, 0.41], [0.0, 0.0, 0.057]];
+        let net = frame.net_force(&forces);
+        assert!(
+            net[0].abs() < 1e-12 && net[1].abs() < 1e-12 && (net[2] - 0.2335).abs() < 1e-12,
+            "{net:?}"
+        );
+        let driving = frame.driving(&forces, &[]);
+        assert!((driving[0][2] - 0.1765).abs() < 1e-12 && (driving[1][2] + 0.1765).abs() < 1e-12);
+        assert_eq!(driving[0][0], 3.0);
+        // the step keeps the centre of the atoms where it is: zinc and oxygen move by opposite amounts
+        let history = [Geometry {
+            positions: first.clone(),
+            forces: vec![[0.0, 0.0, 0.41], [0.0, 0.0, 0.057]],
+            energy: -1.0,
+        }];
+        let (next, _) = frame.next(&free, &history, 1.0).expect("step");
+        let (zinc, oxygen) = (next[0][2] - first[0][2], next[1][2] - first[1][2]);
+        assert!(zinc > 0.0 && (zinc + oxygen).abs() < 1e-15, "{zinc} {oxygen}");
+        // judged by what is followed: 0.1765 mRy/bohr, below a threshold of 0.2 that 0.41 would never meet
+        assert!((largest_force(&frame.driving(&history[0].forces, &[]), &[]) - 0.1765).abs() < 1e-12);
+        let text = report(&free, &frame, &history, true);
+        assert!(
+            text.contains("no atom is kept fixed") && text.contains("not followed:"),
+            "{text}"
+        );
+        // with an atom held the forces are taken as they are
+        assert_eq!(frame.driving(&history[0].forces, &[0]), history[0].forces);
     }
 
     #[test]

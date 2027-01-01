@@ -573,7 +573,10 @@ const USAGE: &str = "usage:
                                     a step that would let spheres overlap is halved), until the largest
                                     force on an atom is below -fmax (default 2 mRy/bohr = 0.0514 eV/A) or
                                     -steps geometries (default 40) are used up. The symmetry is kept:
-                                    equivalent atoms move together. -fix: inequivalent atoms that stay,
+                                    equivalent atoms move together. With no atom held, the mean of the
+                                    forces over all atoms of the cell is taken off before they are
+                                    followed and judged (it is their error, and along a polar axis it
+                                    would push the whole crystal). -fix: inequivalent atoms that stay,
                                     numbers from 1; -fixz: every atom with z of the struct file between
                                     Z1 and Z2. Writes CASE_start.struct (the positions given),
                                     CASE.scf_geometries (CASE.scf of the geometries before the last) and

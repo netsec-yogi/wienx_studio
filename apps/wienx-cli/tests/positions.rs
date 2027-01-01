@@ -119,7 +119,22 @@ fn positions_are_optimized_and_the_run_goes_on_behind_its_geometries() {
     let first = of(&all, "geometry", Some("finished"));
     assert_eq!(first.len(), 2);
     assert_eq!(first[0]["energy_text"], "-4778.18738151");
-    assert!((first[0]["largest_force"].as_f64().unwrap() - 124.731_654).abs() < 1e-5);
+    // the forces as calculated: the largest is what it was before the mean force was taken off (D-080)
+    let forces: Vec<[f64; 3]> = serde_json::from_value(first[0]["forces"].clone()).unwrap();
+    let size = |f: [f64; 3]| (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
+    let calculated = forces.iter().map(|f| size(*f)).fold(0.0f64, f64::max);
+    assert!((calculated - 124.731_654).abs() < 1e-5, "{calculated}");
+    // no atom is held: the optimization is judged by the forces less their mean over the two atoms, which
+    // is small beside them and recorded
+    let net: [f64; 3] = serde_json::from_value(first[0]["net_force"].clone()).unwrap();
+    assert!(size(net) > 0.0 && size(net) < 0.5, "{net:?}");
+    let mean: Vec<f64> = (0..3).map(|c| (forces[0][c] + forces[1][c]) / 2.0).collect();
+    assert!((0..3).all(|c| (net[c] - mean[c]).abs() < 1e-9));
+    let followed = forces
+        .iter()
+        .map(|f| size([f[0] - net[0], f[1] - net[1], f[2] - net[2]]))
+        .fold(0.0f64, f64::max);
+    assert!((first[0]["largest_force"].as_f64().unwrap() - followed).abs() < 1e-9);
     assert_eq!(first[0]["displacement"], 0.0);
     // the first step is as long as allowed, along the forces
     assert!((first[1]["displacement"].as_f64().unwrap() - 0.2).abs() < 1e-9);

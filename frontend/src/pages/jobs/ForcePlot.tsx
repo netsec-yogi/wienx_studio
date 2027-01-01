@@ -201,6 +201,8 @@ export function PositionsPanel({ detail, live }: { detail: JobDetail; live: bool
   const last = finished.at(-1);
   // the summary of the engine belongs to the volume it was written for
   const summary = relaxation !== null && (!series || relaxation.volume === shown) ? relaxation : null;
+  // the mean of the calculated forces over all atoms, which the engine records when no atom is held
+  const meanForce = last?.net_force ?? null;
   const reached = summary?.converged ?? last?.converged === true;
   return (
     <div className="stack">
@@ -235,11 +237,16 @@ export function PositionsPanel({ detail, live }: { detail: JobDetail; live: bool
           { label: "Geometries calculated", value: String(finished.length) },
           ...(summary === null ? [] : [{ label: "Energy gained since the first geometry", value: `${(-summary.energy_change * 1000).toFixed(3)} mRy` }]),
           ...(summary !== null && summary.fixed.length > 0 ? [{ label: "Atoms held in place", value: summary.fixed.join(", ") }] : []),
+          ...(meanForce !== null && Math.hypot(...meanForce) >= 0.0005
+            ? [{ label: "Mean force on all atoms, not followed", value: `${meanForce.map((value) => value.toFixed(3)).join(", ")} mRy/bohr` }]
+            : []),
         ]}
       />
       <p className="muted">
         The test of the forces is its own: a geometry counts only when its cycle has converged in energy and charge and its total forces (with the valence part, which only then is
-        calculated) have settled; the positions count as optimized when the largest of these forces is below the threshold. The symmetry of the structure is kept, and the cell is not
+        calculated) have settled; the positions count as optimized when the largest of these forces is below the threshold. When no atom is held, the mean of the forces over all
+        atoms of the cell is taken off first: the energy does not change when all atoms move together, so that mean is an error of the forces, and along a polar axis it would
+        otherwise push the whole crystal. The symmetry of the structure is kept, and the cell is not
         changed. The struct file of the last geometry is case.struct among the files, the one the optimization started from case_start.struct.
       </p>
       <div>

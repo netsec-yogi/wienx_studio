@@ -1285,6 +1285,20 @@ without symmetry, 7 in which the original fails.
     pays only where a supercell has fewer k-points than threads; the output of the engine has the lines of
     the cells mixed; not run end to end through the application with more than one supercell cell.
     Gates (2026-12-30): 512 Rust tests, 110 frontend tests, 26 end-to-end steps, all passed. The same counts after the extension to the unit cells (run again).
+  - *Position optimization of a polar crystal* (2027-01-01; D-080). With no atom held, the mean of the
+    calculated forces over all atoms of the cell is taken off before the forces are followed and judged: the
+    energy does not change when all atoms move together, so that mean is an error of the forces. Before,
+    wurtzite ZnO with a threshold of 0.2 mRy/bohr (below the 0.4 mRy/bohr the forces summed to) was pushed
+    along its axis for 35 geometries with the energy rising, and ended unconverged. The mean force is
+    recorded (`net_force`), written to `case.outputmin` and shown on the page of the calculation; with an
+    atom held nothing changes.
+    Evidence (`compare_relax.py methods polar`): ZnO with no atom held converges in 4 geometries, energy
+    within 2.2e-7 Ry of the run with zinc held, layer distance 0.37123 against 0.37128 of c, the centre of
+    the atoms unmoved; the three methods on the Si-Ge cell end at the same minimum as before (energies
+    within 1.5e-7 Ry). Unit tests of the mean force and the step; a test of the page.
+    Limits: no original to compare with (the optimizer is WienX's own); no warning yet when the mean force
+    is large compared with the threshold.
+    Gates (2027-01-01): 518 Rust tests, 112 frontend tests, 27 end-to-end steps, all passed.
   - *Cell shape: the ratio c/a at constant volume* (2027-01-01; D-079). A new kind of calculation, "Cell
     shape optimization: c/a at constant volume" (and one with the positions optimized at every ratio;
     `settings.shape_optimization`, `wienx calculate -coa P1,P2,…`, `wienx optimize -coa`): a series of ratios
@@ -1308,12 +1322,8 @@ without symmetry, 7 in which the original fails.
     the fit, which the original leaves to the eye, so no number of the original stands beside it; gnuplot
     itself was not run. With no more ratios than coefficients (up to five) the curve passes through every
     point and the page says that its differences say nothing.
-    **Found on the way, open:** the optimization of positions fails for a polar structure in which every
-    atom is free along the axis (wurtzite without a held atom): the forces do not sum to zero exactly (0.4
-    mRy/bohr here), and with a threshold below that the steps push the whole crystal along the axis, the
-    energy rising, until the geometries run out (ZnO at +4 %: 40 geometries, not converged; the four ratios
-    before it converged). Until it is repaired: hold one atom (`-fix`), or keep the threshold above the sum
-    of the forces.
+    **Found on the way, repaired in the next entry:** the optimization of positions failed for a polar
+    structure in which every atom is free along the axis (ZnO at +4 %: 40 geometries, not converged).
     Gates (2027-01-01): 517 Rust tests, 112 frontend tests, 27 end-to-end steps, all passed.
   - *The check of the spheres on the page of the calculation; the drawn spectra end to end* (2026-12-30).
     A calculation with radii given by hand or a factor for nn shows, on its page, what nn found for the

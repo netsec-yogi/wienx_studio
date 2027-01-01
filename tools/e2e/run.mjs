@@ -1101,7 +1101,14 @@ try {
     const geometries = done.geometry_records;
     assert.ok(geometries.length >= 3 && geometries.length <= 8 && done.geometries === geometries.length, JSON.stringify(geometries.map((g) => g.largest_force)));
     assert.ok(geometries.every((g) => g.state === "finished"));
-    assert.ok(Math.abs(geometries[0].largest_force - 124.731654) < 1e-4 && geometries[0].converged === false);
+    // the forces as the engine calculated them, and what the optimization is judged by with no atom held: the
+    // forces less their mean over the atoms of the cell, which is recorded and shown
+    const size = (f) => Math.hypot(f[0], f[1], f[2]);
+    assert.ok(Math.abs(Math.max(...geometries[0].forces.map(size)) - 124.731654) < 1e-4 && geometries[0].converged === false);
+    const net = geometries[0].net_force;
+    assert.ok(size(net) > 0 && size(net) < 0.5, JSON.stringify(net));
+    const followed = Math.max(...geometries[0].forces.map((f) => size([f[0] - net[0], f[1] - net[1], f[2] - net[2]])));
+    assert.ok(Math.abs(geometries[0].largest_force - followed) < 1e-9);
     const last = geometries.at(-1);
     assert.ok(last.converged && last.largest_force_ev_angstrom < 0.03 && last.energy < geometries[0].energy - 0.019);
     const relaxation = done.relaxation;
@@ -1121,6 +1128,8 @@ try {
     await page.getByRole("tab", { name: "Position optimization", selected: true }).waitFor();
     await page.getByRole("img", { name: new RegExp(`Largest force per geometry, logarithmic scale: ${geometries.length} geometries, the last at ${last.largest_force_ev_angstrom.toFixed(4).replace(".", "\\.")} eV/Å, threshold 0\\.0300 eV/Å`) }).waitFor();
     await page.getByText("The forces are below the threshold: the positions are optimized.").waitFor();
+    await page.getByText("Mean force on all atoms, not followed").waitFor();
+    await page.getByText(`${last.net_force.map((value) => value.toFixed(3)).join(", ")} mRy/bohr`).waitFor();
     assert.equal(await page.locator(".eos__point").count(), geometries.length);
     const rows = page.getByRole("table", { name: "Geometries of the optimization" }).getByRole("row");
     assert.equal(await rows.count(), geometries.length + 1);

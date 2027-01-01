@@ -430,9 +430,11 @@ export interface GeometryRecord {
   displacement: number;
   energy?: number;
   energy_text?: string | null;
-  /** The largest total force on an atom that may move, mRy/bohr and eV/Å. */
+  /** The largest total force on an atom that may move, mRy/bohr and eV/Å; if no atom is held, of the forces less their mean over all atoms of the cell. */
   largest_force?: number;
   largest_force_ev_angstrom?: number;
+  /** If no atom is held: the mean of the calculated forces over all atoms of the cell, Cartesian, mRy/bohr. It is an error of the forces and is not followed. */
+  net_force?: [number, number, number] | null;
   /** Whether that force is below the threshold. */
   converged?: boolean;
   /** The first atom of every set of equivalent atoms, in the coordinates of the struct file. */
@@ -456,6 +458,8 @@ export interface RelaxationRecord {
   energy_change: number;
   /** Inequivalent atoms that were held in place, counted from one. */
   fixed: number[];
+  /** As for a geometry: the mean force of the last geometry, if no atom is held. */
+  net_force?: [number, number, number] | null;
   /** Every atom of the cell in the last geometry, in the coordinates of the struct file. */
   positions: [number, number, number][];
   volume?: number;

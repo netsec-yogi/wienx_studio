@@ -2,7 +2,7 @@
 """Forces in the cycle and the optimization of positions: WienX against run_lapw -fc of WIEN2k and against
 energy differences.
 
-usage: compare_relax.py WORKDIR [cycle|difference|methods ...]
+usage: compare_relax.py WORKDIR [cycle|difference|methods|polar ...]
 
 cycle       `wienx scf -fc` and `run_lapw -fc` of the original from the same initialisation (wienx init):
             number of iterations, total energy and the lines :FOR, :FGL and :FCHECK of the last iteration.
@@ -11,6 +11,10 @@ difference  the force against the energy: the silicon atom of a distorted SiGe c
             at the middle times the distance (central difference; the third-order term is below 1e-4 of it).
 methods     `wienx calculate -positions` with bfgs, lbfgs and cg on a cell with six free coordinates: all
             three have to reach forces below the threshold at the same bond (a quarter of the diagonal).
+polar       wurtzite ZnO, where all atoms may slide together along the axis and the calculated forces do not
+            sum to zero: the optimization with no atom held (the mean force taken off) against the one with
+            zinc held; both have to converge to the same energy and the same distance between the layers,
+            and the crystal must not move as a whole.
 
 Each program runs with 2 threads; at most four calculations at the same time.
 """
@@ -24,7 +28,7 @@ import compare_dstart as ds
 wienx = here.parent / "target/release/wienx"
 wienroot = here.parent / ".reference/wienroot"
 work = pathlib.Path(argv[1]).resolve()
-parts = argv[2:] or ["cycle", "difference", "methods"]
+parts = argv[2:] or ["cycle", "difference", "methods", "polar"]
 A = 10.26
 env = dict(os.environ, OMP_NUM_THREADS="2")
 ref = dict(env, WIENROOT=str(wienroot), PATH=f"{wienroot}:{os.environ['PATH']}", SCRATCH="./", EDITOR="cat")
@@ -115,6 +119,43 @@ def methods():
     check("methods: same minimum", spread < 2e-6, f"energies within {spread:.1e} Ry")
 
 
-for part in parts: {"cycle": cycle, "difference": difference, "methods": methods}[part]()
+def polar():
+    # wurtzite ZnO with c/a 4 per cent above that of compare_berry.py, where an optimization without a held
+    # atom used to push the crystal along its axis until the geometries ran out
+    berry = (here / "compare_berry.py").read_text()
+    zno = re.search(r'^ZNO = """(.*?)"""', berry, re.S | re.M).group(1)
+    names = ["polar_free", "polar_held"]
+    for name in names:
+        d = work / name / "case"
+        shutil.rmtree(work / name, ignore_errors=True); d.mkdir(parents=True)
+        (d / "c.struct").write_text(zno)
+        run(d, "optimize", "c", "-coa", "4")
+        shutil.copy(d / "c_coa____4.00.struct", d / "case.struct")
+
+    def one(name):
+        d = work / name / "case"
+        held = ["-fix", "1"] if name == "polar_held" else []
+        out = subprocess.run([wienx, "calculate", "case", "-events", "../events.jsonl", "-positions", "bfgs", "-fmax", "0.2", *held, "-init", "-numk", "200",
+                              "-scf", "-ec", "0.000001", "-cc", "0.0001"], cwd=d, env=dict(env, OMP_NUM_THREADS="4"), capture_output=True, text=True)
+        events = [json.loads(l) for l in (d.parent / "events.jsonl").read_text().splitlines()]
+        return out.returncode, [e for e in events if e["event"] == "relaxation"][-1], [e for e in events if e["event"] == "geometry" and e["state"] == "finished"]
+    with ThreadPoolExecutor(2) as pool: (code_f, free, steps_f), (code_h, held, steps_h) = list(pool.map(one, names))
+    u = lambda e: (e["positions"][2][2] - e["positions"][0][2]) % 1.0
+    net = free["net_force"]
+    check("polar: no atom held", code_f == 0 and free["converged"] and free["geometries"] <= 10 and free["largest_force"] < 0.2,
+          f"{free['geometries']} geometries, largest force less the mean {free['largest_force']:.3f} mRy/bohr, mean force not followed {net[2]:.3f} along the axis "
+          f"({abs(net[0]) + abs(net[1]):.1e} across), energy {free['energy']:.8f} Ry")
+    check("polar: zinc held", code_h == 0 and held["converged"] and held["net_force"] is None,
+          f"{held['geometries']} geometries, largest force {held['largest_force']:.3f} mRy/bohr, energy {held['energy']:.8f} Ry")
+    check("polar: same minimum", abs(free["energy"] - held["energy"]) < 1e-6 and abs(u(free) - u(held)) < 2e-4,
+          f"energies within {abs(free['energy'] - held['energy']):.1e} Ry, distance of the layers along c {u(free):.5f} and {u(held):.5f}")
+    # the energy never rises by more than the convergence of the cycles while the atoms slide
+    rises = max((b["energy"] - a["energy"] for a, b in zip(steps_f, steps_f[1:])), default=0.0)
+    centre = lambda e: e["positions"][0][2] + e["positions"][1][2]
+    drift = abs(centre(steps_f[-1]) - centre(steps_f[0]))
+    check("polar: the crystal stays where it is", rises < 2e-6 and drift < 1e-9, f"largest rise of the energy between geometries {rises:.1e} Ry, centre of the first atoms moved by {drift:.1e} of c")
+
+
+for part in parts: {"cycle": cycle, "difference": difference, "methods": methods, "polar": polar}[part]()
 print("all parts agree" if not failed else f"{len(failed)} differences")
 sys.exit(1 if failed else 0)
