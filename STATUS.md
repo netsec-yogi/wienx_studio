@@ -1296,8 +1296,12 @@ without symmetry, 7 in which the original fails.
     within 2.2e-7 Ry of the run with zinc held, layer distance 0.37123 against 0.37128 of c, the centre of
     the atoms unmoved; the three methods on the Si-Ge cell end at the same minimum as before (energies
     within 1.5e-7 Ry). Unit tests of the mean force and the step; a test of the page.
-    Limits: no original to compare with (the optimizer is WienX's own); no warning yet when the mean force
-    is large compared with the threshold.
+    Since then (2027-01-01): the length of the mean force is recorded, and when it exceeds the threshold
+    `case.outputmin` and the page warn that the forces are not known as well as the threshold asks; ZnO of
+    the comparison is such a case (0.234 against 0.2 mRy/bohr), the Si-Ge cell of the tests is not.
+    Limits: no original to compare with (the optimizer is WienX's own); the warning compares with the
+    threshold only and does not say which of k-mesh, RKmax or convergence is the cause.
+    Gates after the warning (2027-01-01): 521 Rust tests, 114 frontend tests, 28 end-to-end steps, all passed.
     Gates (2027-01-01): 518 Rust tests, 112 frontend tests, 27 end-to-end steps, all passed.
   - *Volume and c/a together* (2027-01-01; D-081). A new kind of calculation, "Volume and cell shape
     optimization: every volume at every c/a" (`volume_optimization` and `shape_optimization` together,

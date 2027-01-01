@@ -1181,6 +1181,8 @@ try {
     assert.ok(Math.abs(Math.max(...geometries[0].forces.map(size)) - 124.731654) < 1e-4 && geometries[0].converged === false);
     const net = geometries[0].net_force;
     assert.ok(size(net) > 0 && size(net) < 0.5, JSON.stringify(net));
+    // its length is recorded, and it is not larger than the threshold: the engine raises no warning, the page shows none
+    assert.ok(Math.abs(geometries[0].net_force_size - size(net)) < 1e-12 && geometries[0].net_force_large === false);
     const followed = Math.max(...geometries[0].forces.map((f) => size([f[0] - net[0], f[1] - net[1], f[2] - net[2]])));
     assert.ok(Math.abs(geometries[0].largest_force - followed) < 1e-9);
     const last = geometries.at(-1);
@@ -1204,6 +1206,8 @@ try {
     await page.getByText("The forces are below the threshold: the positions are optimized.").waitFor();
     await page.getByText("Mean force on all atoms, not followed").waitFor();
     await page.getByText(`${last.net_force.map((value) => value.toFixed(3)).join(", ")} mRy/bohr`).waitFor();
+    // the warning of a mean force larger than the threshold is on the page exactly when the engine raised it
+    assert.equal(await page.getByText(/The mean force on all atoms .* is larger than the threshold/).count(), last.net_force_large ? 1 : 0);
     assert.equal(await page.locator(".eos__point").count(), geometries.length);
     const rows = page.getByRole("table", { name: "Geometries of the optimization" }).getByRole("row");
     assert.equal(await rows.count(), geometries.length + 1);

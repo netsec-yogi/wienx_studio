@@ -701,13 +701,15 @@ Geometry  { state: "started" | "finished", number: int (from one), of: int (max_
           move; if no atom is held, of the forces less net_force), largest_force_ev_angstrom?: number,
           net_force?: [number; 3] | null (if no atom is held: the mean of the calculated forces over all atoms
           of the cell, Cartesian, mRy/bohr; it is an error of the forces, which the optimization does not
-          follow; null with an atom held), converged?: bool (that force is below the threshold),
+          follow; null with an atom held), net_force_size?: number | null (its length),
+          net_force_large?: bool | null (that length exceeds the threshold: the forces are not known as well
+          as the threshold asks, and the page says so), converged?: bool (that force is below the threshold),
           positions?: [[number; 3]] (first atom of every set, coordinates of the struct file),
           forces?: [[number; 3]] (the total force on it, Cartesian, mRy/bohr) }
 Relaxation  { converged: bool, geometries: int, method, threshold: number (mRy/bohr), threshold_ev_angstrom,
           largest_force, largest_force_ev_angstrom, energy: number (Ry, last geometry), energy_change: number
           (last minus first), fixed: [int] (atoms held, from one, with those of the layer),
-          net_force?: [number; 3] | null (as for a geometry, of the last one),
+          net_force?, net_force_size?, net_force_large? (as for a geometry, of the last one),
           positions: [[number; 3]] (every atom of the cell), volume?: int }
 ```
 

@@ -435,6 +435,9 @@ export interface GeometryRecord {
   largest_force_ev_angstrom?: number;
   /** If no atom is held: the mean of the calculated forces over all atoms of the cell, Cartesian, mRy/bohr. It is an error of the forces and is not followed. */
   net_force?: [number, number, number] | null;
+  /** The length of that mean force, mRy/bohr, and whether it exceeds the threshold for the largest force: the forces are then not known as well as the threshold asks. */
+  net_force_size?: number | null;
+  net_force_large?: boolean | null;
   /** Whether that force is below the threshold. */
   converged?: boolean;
   /** The first atom of every set of equivalent atoms, in the coordinates of the struct file. */
@@ -460,6 +463,8 @@ export interface RelaxationRecord {
   fixed: number[];
   /** As for a geometry: the mean force of the last geometry, if no atom is held. */
   net_force?: [number, number, number] | null;
+  net_force_size?: number | null;
+  net_force_large?: boolean | null;
   /** Every atom of the cell in the last geometry, in the coordinates of the struct file. */
   positions: [number, number, number][];
   volume?: number;

@@ -242,6 +242,15 @@ export function PositionsPanel({ detail, live }: { detail: JobDetail; live: bool
             : []),
         ]}
       />
+      {last?.net_force_large === true && last.net_force_size != null && threshold !== null && (
+        <div className="notice notice--warning" role="note">
+          <div>
+            The mean force on all atoms ({last.net_force_size.toFixed(3)} mRy/bohr) is larger than the threshold ({(threshold / EV_ANGSTROM_PER_MRY_BOHR).toFixed(3)} mRy/bohr). It is
+            an error that every calculated force shares, so the forces are not known as well as the threshold asks{reached ? ", and that they are below it says less than it seems to" : ""}
+            . A denser k-mesh, a larger RKmax or a tighter convergence of the cycle make them more precise; otherwise a larger threshold is the honest one.
+          </div>
+        </div>
+      )}
       <p className="muted">
         The test of the forces is its own: a geometry counts only when its cycle has converged in energy and charge and its total forces (with the valence part, which only then is
         calculated) have settled; the positions count as optimized when the largest of these forces is below the threshold. When no atom is held, the mean of the forces over all

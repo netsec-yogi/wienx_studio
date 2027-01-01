@@ -1723,14 +1723,27 @@ describe("calculations", () => {
     const polar: JobDetail = {
       ...relaxed,
       job: { ...relaxed.job, id: "j-polar", name: "polar", position_options: ["-positions", "bfgs", "-fmax", "0.2000"] },
-      geometry_records: relaxed.geometry_records?.map((record) => ({ ...record, net_force: [0, 0, 0.2336] as [number, number, number] })),
-      relaxation: relaxed.relaxation == null ? null : { ...relaxed.relaxation, fixed: [], net_force: [0, 0, 0.2336] },
+      geometry_records: relaxed.geometry_records?.map((record) => ({ ...record, net_force: [0, 0, 0.2336] as [number, number, number], net_force_size: 0.2336, net_force_large: true })),
+      relaxation: relaxed.relaxation == null ? null : { ...relaxed.relaxation, fixed: [], threshold: 0.2, threshold_ev_angstrom: 0.0051422068, net_force: [0, 0, 0.2336], net_force_size: 0.2336, net_force_large: true },
     };
-    installFakeBackend({ jobs: [polar, JOB] });
+    // the same with a mean force the engine did not find large: it is shown, without the warning
+    const small: JobDetail = {
+      ...polar,
+      job: { ...polar.job, id: "j-small", name: "small" },
+      geometry_records: polar.geometry_records?.map((record) => ({ ...record, net_force_large: false })),
+    };
+    installFakeBackend({ jobs: [polar, small, JOB] });
     window.location.hash = "#/jobs/j-polar";
     render(<App />);
     expect(await screen.findByText("Mean force on all atoms, not followed")).toBeTruthy();
     expect(screen.getByText("0.000, 0.000, 0.234 mRy/bohr")).toBeTruthy();
+    // the engine found it larger than the threshold: said, with both numbers
+    expect(screen.getByText(/The mean force on all atoms \(0\.234 mRy\/bohr\) is larger than the threshold \(0\.200 mRy\/bohr\)/)).toBeTruthy();
+    cleanup();
+    window.location.hash = "#/jobs/j-small";
+    render(<App />);
+    expect(await screen.findByText("Mean force on all atoms, not followed")).toBeTruthy();
+    expect(screen.queryByText(/is larger than the threshold/)).toBeNull();
     cleanup();
     // another calculation has no such tab and no force columns
     window.location.hash = `#/jobs/${JOB.job.id}`;

@@ -295,6 +295,30 @@ impl Frame {
         sum.map(|s| s / all.len().max(1) as f64)
     }
 
+    /// The mean force of [`Self::net_force`] with its length, and whether that length exceeds the threshold
+    /// for the largest force, as the fields `net_force`, `net_force_size` and `net_force_large` of an event;
+    /// all null when an atom is held (the forces are then taken as they are).
+    ///
+    /// The mean is an error that every calculated force shares, so its length measures how well the forces
+    /// are known. Above the threshold, "the forces are below the threshold" says less than it seems to: the
+    /// forces are not known that well (k-mesh, plane-wave limit, convergence of the cycle).
+    pub(crate) fn net_force_fields(&self, first: &[[f64; 3]], relaxation: &Relaxation) -> [serde_json::Value; 3] {
+        if !relaxation.fixed.is_empty() {
+            return [
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+            ];
+        }
+        let net = self.net_force(first);
+        let size = net.iter().map(|x| x * x).sum::<f64>().sqrt();
+        [
+            serde_json::json!(net),
+            serde_json::json!(size),
+            serde_json::json!(size > relaxation.threshold),
+        ]
+    }
+
     /// The forces that an optimization follows and is judged by: those calculated, less their mean over all
     /// atoms of the cell if no atom is held. Without this the mean force, which is an error of the forces
     /// and has no minimum to lead to, would push a polar crystal along its axis for as long as the
@@ -513,6 +537,16 @@ pub(crate) fn report(relaxation: &Relaxation, frame: &Frame, history: &[Geometry
             "mean force on the atoms of the cell in the last geometry, not followed:{:14.6}{:14.6}{:14.6}",
             net[0], net[1], net[2]
         );
+        let size = net.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if size > relaxation.threshold {
+            let _ = writeln!(
+                w,
+                "WARNING: this mean force ({size:.6} mRy/bohr) is larger than the threshold ({:.6}). It is an error that every\n\
+                 calculated force shares, so the forces are not known as well as the threshold asks: a denser k-mesh, a\n\
+                 larger RKmax or a tighter convergence of the cycle make them so, or a larger threshold is the honest one.",
+                relaxation.threshold
+            );
+        }
     }
     w.push_str(if converged {
         "\nthe forces are below the threshold\n"
@@ -692,6 +726,26 @@ LOCAL ROT MATRIX:    1.0000000 0.0000000 0.0000000
             text.contains("no atom is kept fixed") && text.contains("not followed:"),
             "{text}"
         );
+        // the mean force, 0.2335 mRy/bohr, against the threshold: larger than 0.2, which is said; not larger
+        // than 0.25, and nothing is said; with an atom held there is no mean force to speak of
+        let tight = Relaxation::new("bfgs", Some("0.2"), None, None, None, None).expect("options");
+        let loose = Relaxation::new("bfgs", Some("0.25"), None, None, None, None).expect("options");
+        let held = Relaxation::new("bfgs", Some("0.2"), None, None, Some("1"), None).expect("options");
+        let [net, size, large] = frame.net_force_fields(&history[0].forces, &tight);
+        assert!((net[2].as_f64().unwrap() - 0.2335).abs() < 1e-12 && (size.as_f64().unwrap() - 0.2335).abs() < 1e-12);
+        assert_eq!(large, true);
+        assert_eq!(frame.net_force_fields(&history[0].forces, &loose)[2], false);
+        assert!(frame
+            .net_force_fields(&history[0].forces, &held)
+            .iter()
+            .all(serde_json::Value::is_null));
+        let warned = report(&tight, &frame, &history, true);
+        assert!(
+            warned.contains("WARNING: this mean force (0.233500 mRy/bohr) is larger than the threshold (0.200000)"),
+            "{warned}"
+        );
+        assert!(!report(&loose, &frame, &history, true).contains("WARNING"));
+        assert!(!report(&held, &frame, &history, true).contains("WARNING"));
         // with an atom held the forces are taken as they are
         assert_eq!(frame.driving(&history[0].forces, &[0]), history[0].forces);
     }

@@ -130,6 +130,9 @@ fn positions_are_optimized_and_the_run_goes_on_behind_its_geometries() {
     assert!(size(net) > 0.0 && size(net) < 0.5, "{net:?}");
     let mean: Vec<f64> = (0..3).map(|c| (forces[0][c] + forces[1][c]) / 2.0).collect();
     assert!((0..3).all(|c| (net[c] - mean[c]).abs() < 1e-9));
+    // its length beside it, and that it is not larger than the threshold of 1 mRy/bohr: no warning
+    assert!((first[0]["net_force_size"].as_f64().unwrap() - size(net)).abs() < 1e-12);
+    assert_eq!(first[0]["net_force_large"], false);
     let followed = forces
         .iter()
         .map(|f| size([f[0] - net[0], f[1] - net[1], f[2] - net[2]]))

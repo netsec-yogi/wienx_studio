@@ -145,6 +145,12 @@ def polar():
     check("polar: no atom held", code_f == 0 and free["converged"] and free["geometries"] <= 10 and free["largest_force"] < 0.2,
           f"{free['geometries']} geometries, largest force less the mean {free['largest_force']:.3f} mRy/bohr, mean force not followed {net[2]:.3f} along the axis "
           f"({abs(net[0]) + abs(net[1]):.1e} across), energy {free['energy']:.8f} Ry")
+    size = sum(x * x for x in net) ** 0.5
+    table = work / "polar_free/case/case.outputmin"
+    check("polar: the mean force is larger than the threshold, and that is said",
+          abs(free["net_force_size"] - size) < 1e-12 and free["net_force_large"] == (size > 0.2) and held["net_force_large"] is None
+          and ("WARNING: this mean force" in table.read_text()) == (size > 0.2),
+          f"mean force {size:.3f} mRy/bohr against a threshold of 0.2: net_force_large {free['net_force_large']}")
     check("polar: zinc held", code_h == 0 and held["converged"] and held["net_force"] is None,
           f"{held['geometries']} geometries, largest force {held['largest_force']:.3f} mRy/bohr, energy {held['energy']:.8f} Ry")
     check("polar: same minimum", abs(free["energy"] - held["energy"]) < 1e-6 and abs(u(free) - u(held)) < 2e-4,

@@ -593,7 +593,8 @@ const USAGE: &str = "usage:
                                     equivalent atoms move together. With no atom held, the mean of the
                                     forces over all atoms of the cell is taken off before they are
                                     followed and judged (it is their error, and along a polar axis it
-                                    would push the whole crystal). -fix: inequivalent atoms that stay,
+                                    would push the whole crystal; if it is larger than -fmax, a warning
+                                    says that the forces are not known that well). -fix: inequivalent atoms that stay,
                                     numbers from 1; -fixz: every atom with z of the struct file between
                                     Z1 and Z2. Writes CASE_start.struct (the positions given),
                                     CASE.scf_geometries (CASE.scf of the geometries before the last) and
