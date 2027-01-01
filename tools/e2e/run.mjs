@@ -988,6 +988,86 @@ try {
     await page.getByLabel("Content of case.outputeos").getByText(/Equation of state: Birch-Murnaghan, order 3/).waitFor();
   });
 
+  await step("a cell shape optimization: the real engine runs a series of ratios c/a of hcp magnesium, fits the polynomial and ends at its minimum; a cubic lattice is refused", async () => {
+    await api("POST", "/projects", { name: "Cell shape" });
+    const start = async (name, file, fill) => {
+      await page.goto(`${base}/#/jobs`);
+      await page.reload();
+      await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+      await page.getByRole("button", { name: "New calculation" }).first().click();
+      await dialog.getByLabel("Project").selectOption({ label: "Cell shape" });
+      await dialog.locator("input[type=file]").setInputFiles(join(here, file));
+      await dialog.getByText(/\.struct \(/).waitFor();
+      await dialog.getByLabel("Name").fill(name);
+      await dialog.getByLabel("Kind of calculation").selectOption({ label: "Cell shape optimization: c/a at constant volume" });
+      await dialog.getByLabel("Range of c/a (± %)").fill("4");
+      await dialog.getByLabel("Number of ratios").fill("3");
+      await dialog.getByLabel("Energy convergence (Ry)").fill("0.00001");
+      await fill();
+      await dialog.getByRole("button", { name: "Start calculation" }).click();
+      await page.getByRole("heading", { level: 1, name }).waitFor();
+      const job = (await api("GET", "/jobs")).body.find((j) => j.job.name === name);
+      for (let n = 0; n < 1600; n += 1) {
+        const now = (await api("GET", `/jobs/${job.job.id}`)).body;
+        if (now.job.state !== "running" && now.job.state !== "queued") return now;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw new Error("the series does not end");
+    };
+    // silicon: the struct file has the operations of a cubic lattice, which another ratio would not have
+    const cubic = await start("si shape", "../../validation/reference/si/si.struct", async () => {
+      await dialog.getByLabel("k-points in the whole Brillouin zone").fill("10");
+    });
+    assert.equal(cubic.job.state, "failed");
+    assert.match(cubic.job.message, /-coa: a = b = c/);
+    assert.deepEqual([cubic.iterations, cubic.volume_records.length, cubic.shape], [0, 0, null]);
+    await page.getByText(/-coa: a = b = c/).first().waitFor();
+
+    // magnesium: -4, 0, 4 per cent, then the minimum of the parabola through the three energies
+    const done = await start("mg shape", "../../validation/golden/optimize_mg/mg.struct", async () => {
+      await dialog.getByLabel("k-points in the whole Brillouin zone").fill("100");
+      await dialog.getByLabel("Broadening (Ry)").fill("0.008");
+    });
+    assert.deepEqual([done.job.state, done.result], ["completed", "converged"]);
+    assert.deepEqual(done.job.volume_options, ["-coa", "-4,0,4", "-refine", "1", "-ctol", "0.1"]);
+    assert.equal(done.eos, null);
+    const records = done.volume_records;
+    assert.ok(records.length === 3 || records.length === 4, String(records.length));
+    assert.ok(records.every((r) => r.vary === "ratio" && r.state === "finished"));
+    const given = 9.8464 / 6.0649;
+    records.slice(0, 3).forEach((r, n) => {
+      assert.equal(r.change_percent, [-4, 0, 4][n]);
+      assert.ok(Math.abs(r.ratio - given * (1 + r.change_percent / 100)) < 1e-6);
+      // the volume is that of the structure given at every ratio
+      assert.ok(Math.abs(r.volume / records[0].volume - 1) < 1e-6);
+    });
+    assert.ok(records[1].energy < records[0].energy && records[1].energy < records[2].energy);
+    const fit = done.shape;
+    assert.deepEqual([fit.final, fit.bracketed, fit.points.length, fit.curve.length], [true, true, records.length, 61]);
+    // c/a of the structure as the engine holds it: in single precision, as x optimize does
+    assert.ok(Math.abs(fit.initial_ratio - given) < 1e-6);
+    assert.ok(Math.abs(fit.change_percent) < 2 && Math.abs(fit.ratio - fit.initial_ratio * (1 + fit.change_percent / 100)) < 1e-9, `${fit.change_percent} ${fit.ratio}`);
+    assert.ok(Math.abs(fit.lattice[2] / fit.lattice[0] - fit.ratio) < 1e-9);
+    assert.ok(done.iteration_records.every((r) => r.volume >= 1 && r.volume <= records.length));
+    // the page opens on the fit: the plot, the ratio as the engine gave it, the ratios of the series
+    await page.reload();
+    await page.getByRole("tab", { name: "Cell shape (c/a)", selected: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Equation of state" }).count(), 0);
+    await page.getByRole("img", { name: new RegExp(`Total energy against the change of c/a: ${records.length} calculated ratios and the fitted polynomial with its minimum at c/a ${fit.ratio.toFixed(5).replace(".", "\\.")}`) }).waitFor();
+    await page.getByText(`${fit.energy.toFixed(6)} Ry`).waitFor();
+    assert.equal(await page.locator(".eos__point").count(), records.length);
+    const rows = page.getByRole("table", { name: "Ratios of the series" }).getByRole("row");
+    assert.equal(await rows.count(), records.length + 1);
+    await rows.nth(1).getByText(records[0].ratio.toFixed(6)).waitFor();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export ratios and fit (CSV)" }).click()]);
+    const csv = readFileSync(await download.path(), "utf8").split("\n");
+    assert.equal(csv[5], "change_percent,c_over_a,volume_bohr3,energy_Ry,curve_minus_energy_Ry");
+    assert.equal(csv[6].split(",")[3], String(fit.points[0].energy));
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "case.outputcoa", exact: true }).click();
+    await page.getByLabel("Content of case.outputcoa").getByText(/Energy against c\/a at constant volume/).waitFor();
+  });
+
   await step("a position optimization: the real engine moves two atoms until the forces are below the threshold, and the page shows every geometry", async () => {
     await api("POST", "/projects", { name: "SiGe positions" });
     await page.goto(`${base}/#/jobs`);

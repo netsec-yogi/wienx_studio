@@ -135,7 +135,8 @@ pub struct Request {
     #[serde(default)]
     pub optics_options: Option<Vec<String>>,
     /// With it the calculation is a series of volumes with the fit of the equation of state: the options
-    /// `-volumes …` of `wienx calculate`, with `-eos`, `-refine` and `-vtol` if given.
+    /// `-volumes …` of `wienx calculate`, with `-eos`, `-refine` and `-vtol` if given. A series of ratios c/a
+    /// is carried here too: `-coa …` with `-refine` and `-ctol`.
     #[serde(default)]
     pub volume_options: Option<Vec<String>>,
     /// With it the atomic positions are optimized, at every volume if the calculation is a series: the
@@ -436,6 +437,9 @@ pub struct Progress {
     pub volumes: Vec<Value>,
     /// Of a series of volumes: the last fit of the equation of state, as the engine recorded it.
     pub eos: Option<Value>,
+    /// Of a series of ratios c/a (its points are in `volumes`, each with `vary: "ratio"`): the last fit of
+    /// the polynomial, as the engine recorded it.
+    pub shape: Option<Value>,
     /// Of an optimization of the atomic positions: every geometry that was begun, as the engine recorded it
     /// last (`started`, or `finished` with energy, positions and forces), in the order of the calculation; in
     /// a series of volumes each with the number of its volume.
@@ -1054,6 +1058,7 @@ fn progress_of(dir: &Path) -> Progress {
                 progress.volumes.push(event);
             }
             Some("eos") => progress.eos = Some(event),
+            Some("shape") => progress.shape = Some(event),
             Some("geometry") => {
                 // as for a volume: the geometry that was begun again replaces its earlier record
                 let same = |g: &Value| g.get("number") == event.get("number") && g.get("volume") == event.get("volume");

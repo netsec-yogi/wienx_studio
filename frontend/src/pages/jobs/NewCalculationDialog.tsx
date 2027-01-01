@@ -106,6 +106,8 @@ const KINDS = [
   { value: "positions", label: "Atomic position optimization: forces below a threshold" },
   { value: "volume", label: "Volume optimization: equation of state" },
   { value: "volume_positions", label: "Volume optimization with the positions optimized at every volume" },
+  { value: "shape", label: "Cell shape optimization: c/a at constant volume" },
+  { value: "shape_positions", label: "Cell shape optimization with the positions optimized at every ratio" },
   { value: "phonons", label: "Phonons: finite displacements in a supercell (needs Phonopy)" },
 ] as const;
 
@@ -222,6 +224,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [eosOrder, setEosOrder] = useState<"3" | "2">(start.eosOrder);
   const [refinements, setRefinements] = useState(start.refinements);
   const [volumeTolerance, setVolumeTolerance] = useState(start.volumeTolerance);
+  const [shapeRange, setShapeRange] = useState(start.shapeRange);
+  const [shapePoints, setShapePoints] = useState(start.shapePoints);
+  const [shapeTolerance, setShapeTolerance] = useState(start.shapeTolerance);
   const [reduction, setReduction] = useState(start.reduction);
   const [spheres, setSpheres] = useState(start.spheres);
   const [supercell, setSupercell] = useState<[string, string, string]>(start.supercell);
@@ -250,7 +255,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const required = (text: string, what: string) => (text.trim() === "" ? `${what} is needed.` : null);
   const within = (text: string, low: number, high: number, message: string) => (text.trim() !== "" && !(Number(text) >= low && Number(text) <= high) ? message : null);
   const series = kind === "volume" || kind === "volume_positions";
-  const relaxing = kind === "positions" || kind === "volume_positions";
+  // a series of ratios c/a at constant volume
+  const shaping = kind === "shape" || kind === "shape_positions";
+  const relaxing = kind === "positions" || kind === "volume_positions" || kind === "shape_positions";
   const layerGiven = layerLow.trim() !== "" || layerHigh.trim() !== "";
   const vibrating = kind === "phonons";
   // whether phonons can run on this machine is asked of the engine when the kind is chosen, not assumed
@@ -273,12 +280,20 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
     name: name.trim() === "" ? "A calculation needs a name." : null,
     volumeRange: series ? (required(volumeRange, "The range") ?? decimalError(volumeRange, "The range") ?? within(volumeRange, 0.5, 30, "The range must be between 0.5 and 30 per cent.")) : null,
     volumePoints: series ? (required(volumePoints, "The number of volumes") ?? integerError(volumePoints, "The number of volumes", eosOrder === "3" ? 4 : 3, 21)) : null,
-    refinements: series ? (required(refinements, "The number of refinements") ?? integerError(refinements, "The number of refinements", 0, 5)) : null,
+    shapeRange: shaping ? (required(shapeRange, "The range") ?? decimalError(shapeRange, "The range") ?? within(shapeRange, 0.5, 15, "The range must be between 0.5 and 15 per cent.")) : null,
+    shapePoints: shaping ? (required(shapePoints, "The number of ratios") ?? integerError(shapePoints, "The number of ratios", 3, 21)) : null,
+    shapeTolerance: shaping
+      ? (required(shapeTolerance, "The tolerance") ?? decimalError(shapeTolerance, "The tolerance") ?? within(shapeTolerance, 0.01, 5, "The tolerance must be between 0.01 and 5 per cent."))
+      : null,
+    refinements: series || shaping ? (required(refinements, "The number of refinements") ?? integerError(refinements, "The number of refinements", 0, 5)) : null,
     volumeTolerance: series
       ? (required(volumeTolerance, "The tolerance") ?? decimalError(volumeTolerance, "The tolerance") ?? within(volumeTolerance, 0.01, 5, "The tolerance must be between 0.01 and 5 per cent."))
       : null,
     reduction: decimalError(reduction, "The reduction") ?? within(reduction, 0, 50, "The reduction must be between 0 and 50 per cent."),
-    series: series && spin === "yes" && spinOperation.trim() !== "" ? "A volume optimization is not available yet with an operation between the spins." : null,
+    series:
+      (series || shaping) && spin === "yes" && spinOperation.trim() !== ""
+        ? `${series ? "A volume optimization" : "A cell shape optimization"} is not available yet with an operation between the spins.`
+        : null,
     forceLimit: relaxing
       ? (required(forceLimit, "The force threshold") ?? decimalError(forceLimit, "The force threshold") ?? within(forceLimit, 0.001, 1, "The force threshold must be between 0.001 and 1 eV/Å."))
       : null,
@@ -488,6 +503,14 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         tolerance_percent: Number(volumeTolerance),
       };
     }
+    if (shaping) {
+      settings.shape_optimization = {
+        range_percent: Number(shapeRange),
+        points: Number(shapePoints),
+        refinements: Number(refinements),
+        tolerance_percent: Number(shapeTolerance),
+      };
+    }
     if (vibrating) {
       settings.phonons = {
         supercell: [Number(supercell[0]), Number(supercell[1]), Number(supercell[2])],
@@ -592,7 +615,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
           value={kind}
           options={KINDS}
           onChange={setKind}
-          hint="A position optimization moves the atoms along the forces, at fixed cell, until the largest force is below a threshold. A volume optimization runs the cycle at several volumes around the one given, at constant ratios a:b:c, and fits the Birch–Murnaghan equation of state to the total energies (x optimize, run_lapw and eosfit of WIEN2k); the positions stay as given unless the kind with positions is chosen, which optimizes them at every volume before its energy is used. Phonons: one atom at a time is moved a little in a supercell, the forces on all atoms are calculated, and Phonopy makes the vibrations of the crystal from them."
+          hint="A position optimization moves the atoms along the forces, at fixed cell, until the largest force is below a threshold. A volume optimization runs the cycle at several volumes around the one given, at constant ratios a:b:c, and fits the Birch–Murnaghan equation of state to the total energies (x optimize, run_lapw and eosfit of WIEN2k); the positions stay as given unless the kind with positions is chosen, which optimizes them at every volume before its energy is used. A cell shape optimization does the same for the ratio c/a at constant volume, for hexagonal, rhombohedral and tetragonal lattices, and fits a polynomial to the energies. Phonons: one atom at a time is moved a little in a supercell, the forces on all atoms are calculated, and Phonopy makes the vibrations of the crystal from them."
         />
         {vibrating && (
           <fieldset className="stack">
@@ -901,7 +924,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                 <p className="muted">Empty: none. Every atom whose coordinate z in the cell (0 to 1) lies between the two is held, such as the bottom layers of a slab: 0 to 0.25.</p>
               </fieldset>
             </div>
-            {!series && (
+            {!series && !shaping && (
               <TextField
                 label="Reduction of the sphere radii"
                 value={reduction}
@@ -984,6 +1007,70 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             <p className="muted">
               Energies of different volumes are compared, so the cycles need a tight energy convergence (0.00001 Ry or below); k-mesh, RKmax and the other choices below hold for
               every volume. A band structure or densities of states asked for below are made at the volume calculated last.
+            </p>
+          </fieldset>
+        )}
+        {shaping && (
+          <fieldset className="stack">
+            <legend>Cell shape optimization</legend>
+            <div className="grid grid--2">
+              <TextField
+                label="Range of c/a"
+                value={shapeRange}
+                onChange={setShapeRange}
+                error={shown(errors.shapeRange)}
+                unit="± %"
+                hint="The ratios are spread evenly from this much below c/a of the structure given to as much above; a and b stay equal and the volume stays the same."
+                numeric
+                required
+              />
+              <TextField
+                label="Number of ratios"
+                value={shapePoints}
+                onChange={setShapePoints}
+                error={shown(errors.shapePoints)}
+                hint="Each is a whole cycle from a new starting density. At least 3; the fitted polynomial has the degree 4, or the number of ratios less one if that is smaller, so differences between curve and energies show only from 6 ratios on."
+                numeric
+                required
+              />
+              <TextField
+                label="Refinement runs at the fitted minimum"
+                value={refinements}
+                onChange={setRefinements}
+                error={shown(errors.refinements)}
+                hint="After the series the ratio of the fitted minimum is calculated too and the fit repeated, at most this many times. With 0 the calculation is left at the last ratio of the series."
+                numeric
+                required
+              />
+              <TextField
+                label="Tolerance of c/a"
+                value={shapeTolerance}
+                onChange={setShapeTolerance}
+                error={shown(errors.shapeTolerance)}
+                unit="%"
+                hint="The minimum counts as found when it lies within this of the ratio calculated last."
+                numeric
+                required
+              />
+              <TextField
+                label="Reduction of the sphere radii"
+                value={reduction}
+                onChange={setReduction}
+                error={shown(errors.reduction)}
+                unit="%"
+                hint="Empty: the radii as they are. The spheres stay the same at all ratios and must not overlap at either end of the range, or the engine refuses the series. The radii are then set as setrmt does, this much below touching spheres (init_lapw -red)."
+                numeric
+              />
+            </div>
+            {shown(errors.series) !== null && (
+              <p className="field__error" role="alert">
+                {errors.series}
+              </p>
+            )}
+            <p className="muted">
+              For hexagonal, rhombohedral and tetragonal lattices; the engine refuses others after the initialisation. The energy differences between ratios are small (tenths of a
+              mRy), so the cycles need a tight energy convergence (0.000001 Ry) and a dense k-mesh, which is that of the ratio given for all of them. The volume is not optimized
+              here: optimize it first or afterwards, from the result.
             </p>
           </fieldset>
         )}

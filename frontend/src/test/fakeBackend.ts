@@ -309,7 +309,7 @@ export function installFakeBackend(options: FakeBackendOptions = {}) {
           find_symmetry: request.settings?.find_symmetry ?? request.struct_file === undefined,
           symmetry_tolerance: request.settings?.symmetry_tolerance ?? null,
           spin_operation: request.settings?.spin_operation ?? null,
-          volume_options: request.settings?.volume_optimization === undefined ? null : ["-volumes"],
+          volume_options: request.settings?.shape_optimization !== undefined ? ["-coa"] : request.settings?.volume_optimization === undefined ? null : ["-volumes"],
           position_options: request.settings?.position_optimization === undefined ? null : ["-positions", "bfgs"],
           hubbard_options: request.settings?.hubbard === undefined ? null : ["-hubbard", "Ni:d:8:0.95", "-dc", "fll"],
           phonon_options: request.settings?.phonons === undefined ? null : ["-phonons", request.settings.phonons.supercell.join(",")],

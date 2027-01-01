@@ -5,7 +5,7 @@ import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { cornerName } from "./pages/jobs/BandPlot";
 import { JOB, PHONONS, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
-import type { BandStructure, CalculationSettings, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra, PlasmaFrequencyMesh } from "./types/api";
+import type { BandStructure, CalculationSettings, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra, PlasmaFrequencyMesh, ShapeFit } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -888,6 +888,121 @@ describe("calculations", () => {
       radius_reduction: "4",
       volume_optimization: { range_percent: 6, points: 5, order: 3, refinements: 2, tolerance_percent: 0.1 },
     });
+  });
+
+  it("sends a cell shape optimization with its series of ratios", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "coa" } });
+    expect(dialog.queryByLabelText("Number of ratios")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "shape" } });
+    // its own fields, and none of the volume series
+    expect(dialog.getByLabelText<HTMLInputElement>("Range of c/a (± %)").value).toBe("4");
+    expect(dialog.queryByLabelText("Number of volumes")).toBeNull();
+    expect(dialog.queryByLabelText("Birch–Murnaghan form")).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Number of ratios"), { target: { value: "2" } });
+    fireEvent.change(dialog.getByLabelText("Range of c/a (± %)"), { target: { value: "20" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("The number of ratios must be a whole number from 3 to 21.")).toBeTruthy();
+    expect(dialog.getByText("The range must be between 0.5 and 15 per cent.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Number of ratios"), { target: { value: "7" } });
+    fireEvent.change(dialog.getByLabelText("Range of c/a (± %)"), { target: { value: "6" } });
+    fireEvent.change(dialog.getByLabelText("Tolerance of c/a (%)"), { target: { value: "0.05" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings).toMatchObject({ shape_optimization: { range_percent: 6, points: 7, refinements: 1, tolerance_percent: 0.05 } });
+    expect(sent.settings.volume_optimization).toBeUndefined();
+    expect(sent.settings.position_optimization).toBeUndefined();
+  });
+
+  it("shows the polynomial the engine fitted to a series of ratios, and says when it has no minimum", async () => {
+    const points = [
+      { change_percent: -6, ratio: 1.526096, volume: 313.65738, energy: -801.33551039, difference: 0 },
+      { change_percent: -3, ratio: 1.574802, volume: 313.6573, energy: -801.33636955, difference: 0 },
+      { change_percent: 0, ratio: 1.623506, volume: 313.6573, energy: -801.33680769, difference: 0 },
+      { change_percent: 3, ratio: 1.672211, volume: 313.65739, energy: -801.33630924, difference: 0 },
+      { change_percent: 6, ratio: 1.720916, volume: 313.65738, energy: -801.33521254, difference: 0 },
+    ];
+    const shape: ShapeFit = {
+      degree: 4,
+      coefficients: [-801.33680769, -1.0e-5, 5.1e-5, 1.1e-6, -2.0e-7],
+      change_percent: -0.0458,
+      ratio: 1.622762,
+      energy: -801.33680781,
+      initial_ratio: 1.623506,
+      residual: 0,
+      largest_difference: 0,
+      overdetermined: false,
+      bracketed: true,
+      lattice: [6.065827, 6.065827, 9.843391],
+      lattice_angstrom: [3.209897, 3.209897, 5.208897],
+      settled: true,
+      tolerance_percent: 0.1,
+      final: true,
+      points,
+      curve: [
+        [-7.2, -801.3349],
+        [-0.05, -801.33680781],
+        [7.2, -801.3345],
+      ],
+    };
+    const series: JobDetail = {
+      ...JOB,
+      job: { ...JOB.job, id: "j-coa", name: "coa", volume_options: ["-coa", "-6,-3,0,3,6"] },
+      volumes: 5,
+      volume_records: points.map((point, index) => ({
+        state: "finished" as const,
+        number: index + 1,
+        of: 5,
+        change_percent: point.change_percent,
+        refinement: false,
+        vary: "ratio" as const,
+        ratio: point.ratio,
+        volume: point.volume,
+        energy: point.energy,
+        energy_text: point.energy.toFixed(8),
+      })),
+      shape,
+      iteration_records: JOB.iteration_records.map((record) => ({ ...record, volume: 1 })),
+    };
+    const flat: JobDetail = {
+      ...series,
+      job: { ...series.job, id: "j-flat", name: "flat" },
+      shape: { ...shape, change_percent: null, ratio: null, energy: null, lattice: null, lattice_angstrom: null, bracketed: false, settled: false },
+    };
+    installFakeBackend({ jobs: [series, flat, JOB] });
+    window.location.hash = "#/jobs/j-coa";
+    render(<App />);
+    const tab = await screen.findByRole("tab", { name: "Cell shape (c/a)" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("tab", { name: "Equation of state" })).toBeNull();
+    expect(screen.getByRole("img", { name: /Total energy against the change of c\/a: 5 calculated ratios and the fitted polynomial with its minimum at c\/a 1\.62276/ })).toBeTruthy();
+    expect(screen.getByText("1.622762, -0.046 % from c/a given (1.623506)")).toBeTruthy();
+    expect(screen.getByText(/6\.06583, 6\.06583, 9\.84339 bohr/)).toBeTruthy();
+    // five ratios for five coefficients: the page says that the differences say nothing
+    expect(screen.getByText(/5 ratios for 5 coefficients: the curve passes through every point/)).toBeTruthy();
+    const rows = within(screen.getByRole("table", { name: "Ratios of the series" })).getAllByRole("row");
+    expect(rows).toHaveLength(6);
+    expect(rows[1]?.textContent).toContain("1.526096");
+    expect(rows[1]?.textContent).toContain("-801.33551039");
+    expect(screen.getByRole("button", { name: "Export ratios and fit (CSV)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Convergence" }));
+    expect(within(screen.getByRole("table", { name: "SCF iterations" })).getByRole("columnheader", { name: "Ratio" })).toBeTruthy();
+    cleanup();
+    // a curve without a minimum: no numbers are shown for one
+    window.location.hash = "#/jobs/j-flat";
+    render(<App />);
+    expect(await screen.findByText(/The fitted curve has no minimum between the ratios calculated/)).toBeTruthy();
+    expect(screen.queryByText("c/a at the minimum")).toBeNull();
   });
 
   it("sends Hubbard U shell by shell, with no value assumed, and only for a spin-polarized calculation", async () => {

@@ -10,11 +10,24 @@
 use wienx_core::fortran::{fixed, fixed_or_stars};
 use wienx_core::{Error, Result};
 use wienx_scf::eos::{self, Fit, Order};
+use wienx_scf::shape;
+
+/// What a series changes from point to point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Vary {
+    /// The volume at constant ratios a:b:c (`x optimize`, choice 1).
+    Volume,
+    /// The ratio c/a at constant volume, with b = a (`x optimize`, choice 2).
+    Ratio,
+}
 
 /// What `calculate -volumes` was asked for.
 #[derive(Clone, Debug)]
 pub(crate) struct Series {
-    /// Changes of the volume in per cent of the volume of the initialised struct file, in the order given.
+    /// What is changed.
+    pub vary: Vary,
+    /// Changes in per cent of the volume (or of the ratio c/a) of the initialised struct file, in the order
+    /// given.
     pub changes: Vec<f64>,
     /// Order of the Birch-Murnaghan form.
     pub order: Order,
@@ -103,11 +116,81 @@ impl Series {
                 })?,
         };
         Ok(Self {
+            vary: Vary::Volume,
             changes,
             order,
             refinements,
             tolerance,
         })
+    }
+
+    /// From the words of the options of a series of ratios: `-coa P1,P2,…`, `-refine N`, `-ctol PERCENT`.
+    pub(crate) fn of_ratio(changes: &str, refinements: Option<&str>, tolerance: Option<&str>) -> Result<Self> {
+        let invalid = |message: String| Error::Invalid(message);
+        let changes: Vec<f64> = changes
+            .split(',')
+            .map(|word| {
+                word.trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|p| p.is_finite() && p.abs() <= LARGEST)
+                    .ok_or_else(|| {
+                        invalid(format!(
+                            "-coa: {word:?} is not a change of c/a in per cent between -{LARGEST} and {LARGEST}"
+                        ))
+                    })
+            })
+            .collect::<Result<_>>()?;
+        let mut sorted = changes.clone();
+        sorted.sort_by(f64::total_cmp);
+        if sorted.windows(2).any(|w| w[1] - w[0] < 0.005) {
+            return Err(invalid("-coa: two changes of c/a are the same to two decimals".into()));
+        }
+        if changes.len() < 3 || changes.len() > 41 {
+            return Err(invalid(format!(
+                "-coa: the fit needs at least 3 ratios (at most 41), got {}",
+                changes.len()
+            )));
+        }
+        let refinements = match refinements {
+            None => 1,
+            Some(word) => word
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n <= 10)
+                .ok_or_else(|| invalid(format!("-refine: a number of calculations from 0 to 10, not {word}")))?,
+        };
+        let tolerance = match tolerance {
+            None => 0.1,
+            Some(word) => word
+                .parse::<f64>()
+                .ok()
+                .filter(|t| *t > 0.0 && *t <= 5.0)
+                .ok_or_else(|| invalid(format!("-ctol: per cent of c/a, above 0 and at most 5, not {word}")))?,
+        };
+        Ok(Self {
+            vary: Vary::Ratio,
+            changes,
+            order: Order::Third,
+            refinements,
+            tolerance,
+        })
+    }
+
+    /// The name of the struct file of a change, without its ending.
+    pub(crate) fn name(&self, case: &str, change: f64) -> String {
+        match self.vary {
+            Vary::Volume => name(case, change),
+            Vary::Ratio => ratio_name(case, change),
+        }
+    }
+
+    /// The struct file of a change, from the template.
+    pub(crate) fn changed(&self, initial: &str, change: f64) -> Result<String> {
+        match self.vary {
+            Vary::Volume => scaled(initial, change),
+            Vary::Ratio => shaped(initial, change),
+        }
     }
 
     /// The change of the volume to calculate next, or none if the series is done: first the changes asked
@@ -130,6 +213,21 @@ impl Series {
             .count() as u32;
         if refined >= self.refinements {
             return Ok(None);
+        }
+        if self.vary == Vary::Ratio {
+            let fit = ratio_fit(points)?;
+            let Some((minimum, _)) = fit.minimum else {
+                return Ok(None);
+            };
+            if self.ratio_settled(points, &fit) {
+                return Ok(None);
+            }
+            // the search of the fit ends half the width of the series beyond its edge
+            let wanted = (minimum * 100.0).round() / 100.0;
+            if points.iter().any(|p| same(p.change, wanted)) || wanted.abs() > LARGEST {
+                return Ok(None);
+            }
+            return Ok(Some(wanted));
         }
         let fit = fit(points, self.order)?;
         if self.settled(points, &fit) {
@@ -154,6 +252,108 @@ impl Series {
             .last()
             .is_some_and(|p| ((p.volume - fit.volume) / fit.volume).abs() * 100.0 <= self.tolerance)
     }
+}
+
+impl Series {
+    /// Whether the ratio calculated last is the minimum of the fit within the tolerance (per cent of c/a).
+    pub(crate) fn ratio_settled(&self, points: &[Point], fit: &shape::Fit) -> bool {
+        match (points.last(), fit.minimum) {
+            (Some(p), Some((minimum, _))) => (p.change - minimum).abs() / (1.0 + minimum / 100.0) <= self.tolerance,
+            _ => false,
+        }
+    }
+}
+
+/// The polynomial fit of the energies against the changes of the ratio.
+pub(crate) fn ratio_fit(points: &[Point]) -> Result<shape::Fit> {
+    let pairs: Vec<(f64, f64)> = points.iter().map(|p| (p.change, p.energy)).collect();
+    shape::fit(&pairs)
+}
+
+/// The name of a struct file of a series of ratios without its ending, as `x optimize` forms it
+/// (`mg_coa___-2.00`).
+pub(crate) fn ratio_name(case: &str, change: f64) -> String {
+    format!(
+        "{case}_coa_{}",
+        fixed(change, 7, 2).unwrap_or_default().replace(' ', "_")
+    )
+}
+
+/// The lattice type of a struct file: the first three columns of its second line, without blanks.
+fn lattice_type(structure: &str) -> String {
+    structure
+        .lines()
+        .nth(1)
+        .map(|line| line.chars().take(3).filter(|c| *c != ' ').collect())
+        .unwrap_or_default()
+}
+
+/// Whether the ratio c/a of a struct file can be varied with its symmetry kept: a hexagonal or rhombohedral
+/// lattice, or a tetragonal one (P, B or F with a = b, right angles and c different from a; a primitive cell
+/// may have any angle between a and b). `x optimize`
+/// does not test this: it sets b = a for whatever it is given.
+pub(crate) fn ratio_allowed(structure: &str) -> Result<()> {
+    lattice(structure)?;
+    let [a, b, c, alpha, beta, gamma] = fourth_line(structure)?;
+    let kind = lattice_type(structure);
+    let equal = |x: f64, y: f64| (x - y).abs() < 5e-7 * x.abs().max(y.abs());
+    let refused = |why: &str| {
+        Err(Error::Invalid(format!(
+            "-coa: {why}; the ratio c/a is varied for hexagonal, rhombohedral and tetragonal lattices only (the              choices of x optimize for orthorhombic and monoclinic lattices are not available)"
+        )))
+    };
+    match kind.as_str() {
+        "H" | "R" => {
+            if !equal(a, b) {
+                return refused("the lattice parameters a and b of the hexagonal cell differ");
+            }
+        }
+        "P" | "B" | "F" => {
+            // an angle left blank or zero is 90 degrees, as the programs read it
+            let right = |angle: f64| angle == 0.0 || (angle - 90.0).abs() < 1e-6;
+            // a primitive cell with a = b and c at right angles to both may have any angle in the plane (a
+            // hexagonal cell given as P has 120 degrees)
+            let in_plane = right(gamma) || kind == "P";
+            if !equal(a, b) || !(right(alpha) && right(beta) && in_plane) {
+                return refused("the lattice is not tetragonal (a = b and right angles)");
+            }
+            if equal(a, c) && right(gamma) {
+                return refused(
+                    "a = b = c: with the symmetry operations of a cubic lattice in the struct file another \
+                     ratio would be calculated wrongly",
+                );
+            }
+        }
+        other => return refused(&format!("the lattice type is {other}")),
+    }
+    Ok(())
+}
+
+/// The ratio c/a of a struct file as `x optimize` holds it: in single precision.
+pub(crate) fn ratio(structure: &str) -> Result<f64> {
+    let [a, _, c] = lattice(structure)?;
+    Ok(f64::from((c / a) as f32))
+}
+
+/// The lattice parameters with the ratio c/a changed by `change` per cent at constant volume and b = a, as
+/// `x optimize` (choice 2) makes them.
+///
+/// The original holds the product `a*b*c` and the ratio `c/a` in single precision (they are not declared)
+/// and takes the cube root with the exponent `1./3.` of single precision. That is kept, so the files are the
+/// same: at a change of zero the lattice parameters are those given to seven digits, not to all.
+pub(crate) fn ratio_lattice([a, b, c]: [f64; 3], change: f64) -> [f64; 3] {
+    let product = f64::from((a * b * c) as f32);
+    let old = f64::from((c / a) as f32);
+    let new = (1.0 + change / 100.0) * old;
+    let a = (product / new).powf(f64::from(1.0_f32 / 3.0_f32));
+    [a, a, a * new]
+}
+
+/// The struct file with its ratio c/a changed by `change` per cent, as `x optimize` (choice 2) writes it.
+pub(crate) fn shaped(structure: &str, change: f64) -> Result<String> {
+    let numbers = fourth_line(structure)?;
+    let new = ratio_lattice(lattice(structure)?, change);
+    with_fourth_line(structure, [new[0], new[1], new[2], numbers[3], numbers[4], numbers[5]])
 }
 
 /// Two changes of the volume that give the same struct file.
@@ -226,13 +426,15 @@ pub(crate) fn scaled(structure: &str, change: f64) -> Result<String> {
     lattice(structure)?;
     let mut numbers = fourth_line(structure)?;
     let factor = (1.0 + change / 100.0).powf(f64::from(1.0_f32 / 3.0_f32));
-    let mut fourth = String::new();
-    for (n, value) in numbers.iter_mut().enumerate() {
-        if n < 3 {
-            *value *= factor;
-        }
-        fourth.push_str(&fixed_or_stars(*value, 10, 6));
+    for value in numbers.iter_mut().take(3) {
+        *value *= factor;
     }
+    with_fourth_line(structure, numbers)
+}
+
+/// A struct file with other numbers in its fourth line (`6F10.6`), every other line as it is (79 columns).
+fn with_fourth_line(structure: &str, numbers: [f64; 6]) -> Result<String> {
+    let fourth: String = numbers.iter().map(|value| fixed_or_stars(*value, 10, 6)).collect();
     if fourth.contains('*') {
         return Err(Error::Invalid(format!(
             "the lattice parameters {numbers:?} do not fit the format of the struct file"
@@ -293,9 +495,8 @@ pub(crate) fn template(case: &str, fresh: bool) -> Result<(String, bool)> {
 /// original, and else made from `CASE.struct`. The job script of the original is not written: the series
 /// is run by `wienx calculate -volumes`.
 pub fn optimize(case: &str, options: &[&str]) -> Result<bool> {
-    let changes: Vec<f64> = match options {
-        ["-volumes", list] => list
-            .split(',')
+    let numbers = |option: &str, list: &str| -> Result<Vec<f64>> {
+        list.split(',')
             .map(|w| {
                 w.trim()
                     .parse::<f64>()
@@ -305,13 +506,18 @@ pub fn optimize(case: &str, options: &[&str]) -> Result<bool> {
             .collect::<Option<_>>()
             .ok_or_else(|| {
                 Error::Invalid(format!(
-                    "-volumes: changes of the volume in per cent between -{LARGEST} and {LARGEST}, separated by commas"
+                    "{option}: changes in per cent between -{LARGEST} and {LARGEST}, separated by commas"
                 ))
-            })?,
+            })
+    };
+    let (vary, changes) = match options {
+        ["-volumes", list] => (Vary::Volume, numbers("-volumes", list)?),
+        ["-coa", list] => (Vary::Ratio, numbers("-coa", list)?),
         _ => {
             return Err(Error::Invalid(
-                "optimize needs -volumes P1,P2,... (changes of the volume in per cent); the other choices of \
-                 x optimize (c/a, b/a, several parameters) are not available"
+                "optimize needs -volumes P1,P2,... (changes of the volume in per cent) or -coa P1,P2,... (changes \
+                 of c/a at constant volume); the other choices of x optimize (b/a, several parameters) are not \
+                 available"
                     .into(),
             ))
         }
@@ -322,9 +528,16 @@ pub fn optimize(case: &str, options: &[&str]) -> Result<bool> {
     } else {
         println!("using {case}_initial.struct as template");
     }
+    if vary == Vary::Ratio {
+        ratio_allowed(&initial)?;
+    }
     for change in changes {
-        let file = format!("{}.struct", name(case, change));
-        wienx_core::files::write(&file, bytewise(&scaled(&initial, change)?))?;
+        let (file, text) = match vary {
+            Vary::Volume => (name(case, change), scaled(&initial, change)?),
+            Vary::Ratio => (ratio_name(case, change), shaped(&initial, change)?),
+        };
+        let file = format!("{file}.struct");
+        wienx_core::files::write(&file, bytewise(&text))?;
         println!("{file}");
     }
     Ok(true)
@@ -381,6 +594,63 @@ pub(crate) fn vol_file(points: &[Point]) -> String {
         .iter()
         .map(|p| format!("{:14.5} {:18.8}\n", p.volume, p.energy))
         .collect()
+}
+
+/// `case.outputcoa`: the fit of a series of ratios in words, with the table of the points.
+/// `initial`: the lattice parameters of the template and its ratio c/a.
+pub(crate) fn ratio_report(points: &[Point], fit: &shape::Fit, initial: ([f64; 3], f64)) -> String {
+    let (lattice, ratio) = initial;
+    let mut text = format!(
+        "Energy against c/a at constant volume: polynomial of degree {} in the change x of c/a in per cent\n\
+         (eplot_lapw -t coa of WIEN2k: degree 4){}\n\n\
+         c/a of the structure given        {ratio:15.6}\n",
+        fit.degree,
+        if fit.overdetermined {
+            ""
+        } else {
+            "\nno more points than coefficients: the curve passes through every point"
+        }
+    );
+    for (n, c) in fit.plain_coefficients().iter().enumerate() {
+        text.push_str(&format!("a{} (Ry / %**{n})                    {c:24.12e}\n", n + 1));
+    }
+    match fit.minimum {
+        Some((change, energy)) => {
+            let l = ratio_lattice(lattice, change);
+            text.push_str(&format!(
+                "\nminimum: change (%), c/a, E (Ry)  {change:15.4}{:15.6}{energy:18.6}\n\
+                 a, b, c at the minimum (bohr)     {:15.6}{:15.6}{:15.6}\n\
+                 minimum {} the ratios calculated\n",
+                ratio * (1.0 + change / 100.0),
+                l[0],
+                l[1],
+                l[2],
+                if fit.bracketed { "within" } else { "OUTSIDE" }
+            ));
+        }
+        None => text.push_str(
+            "\nNO MINIMUM between the ratios calculated or within half their width beyond: the energies do not \
+             curve upwards there\n",
+        ),
+    }
+    text.push_str(&format!(
+        "\n{:>12} {:>12} {:>13} {:>16} {:>14}\n",
+        "change(%)", "c/a", "vol", "energy", "de(fit)"
+    ));
+    let mut sorted = points.to_vec();
+    sorted.sort_by(|a, b| a.change.total_cmp(&b.change));
+    for p in &sorted {
+        text.push_str(&format!(
+            "{:12.2} {:12.6} {:13.4} {:16.6} {:14.6}\n",
+            p.change,
+            ratio * (1.0 + p.change / 100.0),
+            p.volume,
+            p.energy,
+            fit.energy_at(p.change) - p.energy
+        ));
+    }
+    text.push_str(&format!("{:>56} {:14.6}\n", "Sigma:", fit.residual));
+    text
 }
 
 /// `case.outputeos`: the fit in words, with the table of the points.
@@ -459,6 +729,58 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn ratios_are_changed_at_constant_volume_for_the_lattices_that_have_one() {
+        let hcp = "Mg\nH   LATTICE,NONEQUIV.ATOMS:  1194_P63/mmc\nMODE OF CALC=RELA unit=bohr\n  \
+                   6.065800  6.065800  9.848300 90.000000 90.000000120.000000\nATOM   1: X=0.33333333\n";
+        assert!(ratio_allowed(hcp).is_ok());
+        assert_eq!(ratio_name("mg", -2.0), "mg_coa___-2.00");
+        let [a, b, c] = lattice(&shaped(hcp, 4.0).unwrap()).unwrap();
+        assert!(a == b && (c / a / (9.8483 / 6.0658) - 1.04).abs() < 1e-6);
+        assert!((a * b * c / (6.0658 * 6.0658 * 9.8483) - 1.0).abs() < 1e-6);
+        // every other line as it is, the angles too
+        let made = shaped(hcp, 4.0).unwrap();
+        assert!(made.lines().nth(3).unwrap().ends_with(" 90.000000 90.000000120.000000"));
+        assert_eq!(made.lines().next().unwrap().trim_end(), "Mg");
+        // a cubic lattice, an orthorhombic one and a centred lattice of another kind are refused
+        assert!(ratio_allowed(SI).unwrap_err().to_string().contains("a = b = c"));
+        let other = |kind: &str, fourth: &str| format!("t\n{kind:<4}LATTICE\nMODE\n{fourth}\nATOM\n");
+        let tetragonal = " 10.000000 10.000000 12.000000 90.000000 90.000000 90.000000";
+        assert!(ratio_allowed(&other("B", tetragonal)).is_ok());
+        assert!(ratio_allowed(&other("CXY", tetragonal)).is_err());
+        assert!(ratio_allowed(&other(
+            "P",
+            " 10.000000 11.000000 12.000000 90.000000 90.000000 90.000000"
+        ))
+        .is_err());
+        assert!(ratio_allowed(&other(
+            "P",
+            " 10.000000 10.000000 12.000000 90.000000 90.000000120.000000"
+        ))
+        .is_ok());
+        // the series: at least three ratios, its own tolerance, the minimum of the polynomial next
+        assert!(Series::of_ratio("-2,2", None, None).is_err());
+        let series = Series::of_ratio("-4,-2,0,2,4", None, None).unwrap();
+        let energy = |x: f64| -400.0 + 3e-5 * (x - 1.27) * (x - 1.27);
+        let mut done: Vec<Point> = Vec::new();
+        for expected in [-4.0, -2.0, 0.0, 2.0, 4.0, 1.27] {
+            assert_eq!(series.next(&done).unwrap(), Some(expected));
+            done.push(Point {
+                change: expected,
+                volume: 313.8,
+                energy: energy(expected),
+            });
+        }
+        assert_eq!(series.next(&done).unwrap(), None);
+        let fit = ratio_fit(&done).unwrap();
+        assert!(series.ratio_settled(&done, &fit));
+        let text = ratio_report(&done, &fit, ([6.0658, 6.0658, 9.8483], ratio(hcp).unwrap()));
+        assert!(
+            text.contains("minimum within the ratios calculated") && text.contains("1.2700"),
+            "{text}"
+        );
     }
 
     #[test]

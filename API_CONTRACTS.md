@@ -195,6 +195,11 @@ CalculationSettings   all optional; unknown entries are refused
   radius_reduction: string         decimal number from 0 to 50: the sphere radii are set as setrmt does, this
                                    many per cent below touching spheres (init_lapw -red). A series of volumes
                                    needs spheres that do not overlap at its smallest volume
+  shape_optimization: { range_percent: number 0.5..15, points: int 3..21, refinements?: int 0..5 (default 1),
+                        tolerance_percent?: number 0.01..5 (default 0.1) }
+                                   with it the calculation is a series of ratios c/a at constant volume and
+                                   the polynomial fit of its energies (see "Cell shape optimization"); not
+                                   with volume_optimization, spin_operation or phonons
   volume_optimization: VolumeOptimization
                                    with it the calculation is a series of volumes and the fit of the equation
                                    of state, not one cycle (see "Volume optimization"); not with spin_operation
@@ -349,7 +354,8 @@ JobSummary  { job: Job, elapsed_seconds?: f64 (run time of the process so far or
               result?: "converged" | "not_converged" | "stopped" | "failed",
               estimated_memory_bytes: int | null (what the engine expects the cycle to hold at most) }
 JobDetail   JobSummary and { iteration_records: [Iteration], end?: End,
-              volume_records: [Volume] (empty unless the job is a series of volumes), eos?: EquationOfState,
+              volume_records: [Volume] (empty unless the job is a series of volumes or of ratios c/a),
+              eos?: EquationOfState, shape?: ShapeFit (of a series of ratios),
               geometry_records: [Geometry] (empty unless the positions are optimized), relaxation?: Relaxation }
 KMeshPreview  { divisions: [int; 3], points: int (k-points of the whole Brillouin zone, the product of the
               divisions), irreducible: int (k-points of the irreducible wedge, those of case.klist), shifted: bool,
@@ -419,6 +425,42 @@ starts the one that was cut off again from its starting density. A band structur
 asked for with the job or afterwards, are made at the volume calculated last. The files `case.vol` (volumes and
 energies, the input of `eosfit`), `case.outputeos` (the fit in words) and, for every volume,
 `case_vol_<change>.struct`, `.scf` and `.clmsum` are among the files of the job.
+
+### Cell shape optimization
+
+`settings.shape_optimization` makes the job a series of ratios c/a at constant volume, with b = a, for
+hexagonal and rhombohedral lattices and for tetragonal ones (P, B or F with a = b, right angles and c different
+from a; a primitive cell may have any angle between a and b). It is carried like a series of volumes: the engine
+is started with `calculate case -coa P1,P2,… [-refine N] [-ctol T] -init … -scf …`, `job.volume_options` holds
+these options (its first word, `-coa`, tells the two kinds of series apart), the points are the records
+`volume_records` with `vary: "ratio"` and `ratio: number` (c/a of the point; `change_percent` is then the change
+of c/a and `volume` stays that of the structure), `JobSummary.volumes` counts them, and the event `iteration`
+carries `volume: int`, the number of the ratio. After the last ratio of the series and after every refinement
+the record gets `{ event: "shape", … }`, which `JobDetail.shape` returns:
+
+```
+ShapeFit  { degree: int (4, or the number of ratios less one if that is smaller),
+            coefficients: [number] (of the powers of the change in per cent, from the constant on; Ry),
+            change_percent: number | null, ratio: number | null, energy: number | null (the minimum: change of
+            c/a, c/a itself, energy in Ry; null if the curve has no minimum between the ratios calculated or
+            within half their width beyond), initial_ratio: number (c/a of the structure given),
+            residual: number, largest_difference: number (Ry), overdetermined: bool (false: no more points
+            than coefficients, the curve passes through every point and the differences are zero),
+            bracketed: bool, lattice: [number; 3] | null (a, b, c at the minimum, bohr),
+            lattice_angstrom: [number; 3] | null, settled: bool, tolerance_percent: number, final: bool,
+            points: [{ change_percent, ratio, volume, energy, difference }],
+            curve: [[change_percent, energy]; 61] }
+```
+
+The struct files are those of `x optimize` (choice 2), which holds a·b·c and c/a in single precision: the
+volume is that of the structure given to seven digits, and so are the lattice parameters at a change of zero.
+A series ends as `failed` after the initialisation, before its first cycle, if the lattice is not one of those
+above (a cubic lattice among them: its struct file has symmetry operations that another ratio does not have) or
+if the spheres overlap at either end of the range. With `position_optimization` the positions are optimized at
+every ratio, each time from the positions given. Refinement, continuation, bands and densities of states are
+as for a series of volumes. The files `case.outputcoa` (the fit in words) and, for every ratio,
+`case_coa_<change>.struct`, `.scf` and `.clmsum` are among the files of the job. The volume is not optimized by
+this job.
 
 ### Hubbard U
 

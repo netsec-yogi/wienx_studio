@@ -4,7 +4,7 @@
 use crate::hubbard::Hubbard;
 use crate::phonons::{self, Phonons, Unit};
 use crate::positions::{self, Frame, Geometry, Relaxation};
-use crate::volume::{self, Point, Series};
+use crate::volume::{self, Point, Series, Vary};
 use crate::{init, polarization, programs};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -134,6 +134,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut for_dos: Option<Vec<&str>> = None;
     let mut for_optics: Option<Vec<&str>> = None;
     let (mut volumes, mut eos_order, mut refinements, mut volume_tolerance) = (None, None, None, None);
+    let (mut ratios, mut ratio_tolerance) = (None, None);
     let (mut method, mut threshold, mut steps, mut largest_step, mut fixed) = (None, None, None, None, None);
     let mut layer = None;
     let (mut shells, mut double_counting) = (None, None);
@@ -169,7 +170,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     Error::Invalid("-afm needs the operation between the spins, such as 0.5,0.5,0.5".into())
                 })?);
             }
-            ("-volumes" | "-eos" | "-refine" | "-vtol", 0) => {
+            ("-volumes" | "-eos" | "-refine" | "-vtol" | "-coa" | "-ctol", 0) => {
                 let value = words
                     .next()
                     .ok_or_else(|| Error::Invalid(format!("{word} needs a value")))?;
@@ -177,6 +178,8 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     "-volumes" => volumes = Some(*value),
                     "-eos" => eos_order = Some(*value),
                     "-refine" => refinements = Some(*value),
+                    "-coa" => ratios = Some(*value),
+                    "-ctol" => ratio_tolerance = Some(*value),
                     _ => volume_tolerance = Some(*value),
                 }
             }
@@ -276,16 +279,38 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             ));
         }
     }
-    let series = match volumes {
-        Some(changes) => Some(Series::new(changes, eos_order, refinements, volume_tolerance)?),
-        None if eos_order.or(refinements).or(volume_tolerance).is_some() => {
-            return Err(Error::Invalid("-eos, -refine and -vtol belong to -volumes".into()));
+    let series = match (volumes, ratios) {
+        (Some(_), Some(_)) => {
+            return Err(Error::Invalid(
+                "-volumes and -coa do not go together: volume and c/a at once (x optimize, choice 8) are not \
+                 available; optimize one, then the other from the result"
+                    .into(),
+            ));
         }
-        None => None,
+        (Some(changes), None) if ratio_tolerance.is_none() => {
+            Some(Series::new(changes, eos_order, refinements, volume_tolerance)?)
+        }
+        (None, Some(changes)) if eos_order.or(volume_tolerance).is_none() => {
+            Some(Series::of_ratio(changes, refinements, ratio_tolerance)?)
+        }
+        (None, None)
+            if eos_order
+                .or(refinements)
+                .or(volume_tolerance)
+                .or(ratio_tolerance)
+                .is_none() =>
+        {
+            None
+        }
+        _ => {
+            return Err(Error::Invalid(
+                "-eos and -vtol belong to -volumes, -ctol to -coa, -refine to either".into(),
+            ));
+        }
     };
     if series.is_some() && (post || between.is_some()) {
         return Err(Error::Invalid(
-            "-volumes does not go with -post, and not yet with -afm (the series is not validated for it)".into(),
+            "-volumes and -coa do not go with -post, and not yet with -afm (the series is not validated for it)".into(),
         ));
     }
     let relaxation = match method {
@@ -401,7 +426,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     if phonons.is_some() {
         let not_with = [
             (post, "-post"),
-            (series.is_some(), "-volumes"),
+            (series.is_some(), "-volumes or -coa"),
             (
                 relaxation.is_some(),
                 "-positions (optimize the positions first, then calculate the phonons of the result)",
@@ -443,7 +468,10 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         phonons::find().map_err(Error::Invalid)?;
     }
     // the volumes an earlier run of the series finished, and the geometries of an optimization of positions
-    let finished: Vec<Point> = if go_on { volumes_in(&before) } else { Vec::new() };
+    let finished: Vec<Point> = match &series {
+        Some(series) if go_on => volumes_in(&before, series.vary),
+        _ => Vec::new(),
+    };
     let geometries = if go_on { before.clone() } else { String::new() };
     if between.is_some() {
         if post {
@@ -704,13 +732,20 @@ fn stages(
     // the template of a series of volumes is the struct file as the initialisation left it: made right after
     // it, and kept when a series goes on (case.struct is then the file of one of its volumes)
     let template = match &series {
-        Some(_) => Some(volume::template(case, !done)?.0),
+        Some((series, _)) => {
+            let template = volume::template(case, !done)?.0;
+            if series.vary == Vary::Ratio {
+                volume::ratio_allowed(&template)?;
+            }
+            Some(template)
+        }
         None => None,
     };
     // what the cycle will hold, for the memory check of the job manager; a calculation does not depend on it.
     // For a series of volumes: at its largest volume, where the basis is largest
     let largest = series
         .as_ref()
+        .filter(|(s, _)| s.vary == Vary::Volume)
         .and_then(|(s, _)| s.changes.iter().copied().max_by(f64::total_cmp))
         .filter(|change| *change > 0.0);
     let estimate = match (&template, largest) {
@@ -2102,11 +2137,13 @@ fn displaced_cells(
     Ok(End::Converged)
 }
 
-fn volumes_in(record: &str) -> Vec<Point> {
+fn volumes_in(record: &str, vary: Vary) -> Vec<Point> {
     record
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|e| e["event"] == "volume" && e["state"] == "finished")
+        // a series of the other kind in the record is not this one
+        .filter(|e| (e["vary"] == "ratio") == (vary == Vary::Ratio))
         .filter_map(|e| {
             Some(Point {
                 change: e["change_percent"].as_f64()?,
@@ -2148,6 +2185,43 @@ fn eos_event(points: &[Point], fit: &Fit, series: &Series, initial: [f64; 3], la
         "points": table, "curve": curve })
 }
 
+/// The event of the fit of a series of ratios: the polynomial, its minimum with the lattice parameters there,
+/// the points with their distance from the curve, and the curve itself at 61 changes from a tenth of the
+/// width below the smallest to a tenth above the largest.
+fn shape_event(
+    points: &[Point],
+    fit: &wienx_scf::shape::Fit,
+    series: &Series,
+    initial: ([f64; 3], f64),
+    last: bool,
+) -> Value {
+    let (lattice, ratio) = initial;
+    let (low, high) = points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.change), h.max(p.change)));
+    let (from, width) = (low - 0.1 * (high - low), 1.2 * (high - low));
+    let curve: Vec<[f64; 2]> = (0..=60)
+        .map(|n| from + width * f64::from(n) / 60.0)
+        .map(|x| [x, fit.energy_at(x)])
+        .collect();
+    let table: Vec<Value> = points
+        .iter()
+        .map(|p| {
+            json!({ "change_percent": p.change, "ratio": ratio * (1.0 + p.change / 100.0), "volume": p.volume,
+                "energy": p.energy, "difference": fit.energy_at(p.change) - p.energy })
+        })
+        .collect();
+    let at_minimum = fit.minimum.map(|(change, _)| volume::ratio_lattice(lattice, change));
+    json!({ "event": "shape", "degree": fit.degree, "coefficients": fit.plain_coefficients(),
+        "change_percent": fit.minimum.map(|m| m.0), "energy": fit.minimum.map(|m| m.1),
+        "ratio": fit.minimum.map(|m| ratio * (1.0 + m.0 / 100.0)), "initial_ratio": ratio,
+        "residual": fit.residual, "largest_difference": fit.largest, "overdetermined": fit.overdetermined,
+        "bracketed": fit.bracketed,
+        "lattice": at_minimum, "lattice_angstrom": at_minimum.map(|l| l.map(|a| a * BOHR)),
+        "settled": series.ratio_settled(points, fit), "tolerance_percent": series.tolerance, "final": last,
+        "points": table, "curve": curve })
+}
+
 /// The series of volumes of `-volumes`, as `optimize.job` of WIEN2k runs it with a new starting density for
 /// every volume (`x dstart`, the alternative that the script names to its extrapolation of the density):
 /// the struct file of the volume becomes `case.struct`, the density starts from the atoms, the cycle runs,
@@ -2174,27 +2248,40 @@ fn volumes(
     let lattice = volume::lattice(initial)?;
     let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
     let spin_polarized = filled("clmup") && filled("clmdn");
+    let ratio = series.vary == Vary::Ratio;
+    let (what, all) = if ratio {
+        ("ratio c/a", "ratios")
+    } else {
+        ("volume", "volumes")
+    };
     let place = |change: f64| -> Result<String> {
-        let name = volume::name(case, change);
+        let name = series.name(case, change);
         programs::replace(
             &format!("{name}.struct"),
-            &volume::bytewise(&volume::scaled(initial, change)?),
+            &volume::bytewise(&series.changed(initial, change)?),
         )?;
         if let Some((i, j, d)) = programs::overlaps(&format!("{name}.struct"))?.first() {
             return Err(Error::Invalid(format!(
-                "with the volume changed by {change} per cent the spheres of atoms {} and {} overlap (distance {d:.5} \
+                "with the {what} changed by {change} per cent the spheres of atoms {} and {} overlap (distance {d:.5} \
                  bohr): the series needs smaller spheres from the start (initialisation with -red), the same for \
-                 all volumes",
+                 all {all}",
                 i + 1,
                 j + 1
             )));
         }
         Ok(name)
     };
-    // the smallest volume is tested before anything runs
+    // the smallest volume is tested before anything runs; of a series of ratios both ends, where the cell
+    // is shortest along c and shortest in the plane
     if let Some(smallest) = series.changes.iter().copied().min_by(f64::total_cmp) {
         place(smallest)?;
     }
+    if let Some(largest) = series.changes.iter().copied().max_by(f64::total_cmp).filter(|_| ratio) {
+        place(largest)?;
+    }
+    let initial_ratio = if ratio { Some(volume::ratio(initial)?) } else { None };
+    let ratio_of = |change: f64| initial_ratio.map(|r| r * (1.0 + change / 100.0));
+    let vary = if ratio { "ratio" } else { "volume" };
     let mut points = finished;
     let mut iterations = before;
     let mut for_scf = for_scf.to_vec();
@@ -2204,7 +2291,7 @@ fn volumes(
         let name = place(change)?;
         record.add(
             json!({ "event": "volume", "state": "started", "number": number, "of": series.changes.len(),
-            "change_percent": change, "refinement": refinement }),
+            "change_percent": change, "refinement": refinement, "vary": vary, "ratio": ratio_of(change) }),
         );
         wienx_core::files::copy(format!("{name}.struct"), &structure)?;
         // the starting density of this volume, and a file of the cycle that holds this volume only
@@ -2247,8 +2334,19 @@ fn volumes(
         record.add(
             json!({ "event": "volume", "state": "finished", "number": number, "of": series.changes.len(),
             "change_percent": change, "refinement": refinement, "volume": point.volume, "energy": point.energy,
-            "energy_text": last(case, ":ENE") }),
+            "energy_text": last(case, ":ENE"), "vary": vary, "ratio": ratio_of(change) }),
         );
+        if let Some(initial_ratio) = initial_ratio {
+            // the fit so far, as soon as the series is through
+            if points.len() >= series.changes.len() {
+                let fit = volume::ratio_fit(&points)?;
+                let more = series.next(&points)?.is_some();
+                record.add(shape_event(&points, &fit, series, (lattice, initial_ratio), !more));
+                let text = volume::ratio_report(&points, &fit, (lattice, initial_ratio));
+                programs::replace(&format!("{case}.outputcoa"), text.as_bytes())?;
+            }
+            continue;
+        }
         programs::replace(&format!("{case}.vol"), volume::vol_file(&points).as_bytes())?;
         // the fit so far, as soon as there are points enough for it
         if points.len() >= series.changes.len() {
@@ -2260,9 +2358,7 @@ fn volumes(
         }
     }
     if points.len() < series.changes.len() {
-        return Err(Error::Invalid(
-            "the series of volumes ended before its last volume".into(),
-        ));
+        return Err(Error::Invalid("the series ended before its last point".into()));
     }
     Ok(End::Converged)
 }

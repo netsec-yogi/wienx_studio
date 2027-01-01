@@ -176,6 +176,11 @@ pub struct CalculationSettings {
     /// (`wienx calculate -volumes`), not one cycle.
     #[serde(default)]
     pub volume_optimization: Option<VolumeOptimization>,
+    /// With it the calculation is a series of ratios c/a at constant volume and the polynomial fit of its
+    /// energies (`wienx calculate -coa`), for hexagonal, rhombohedral and tetragonal lattices. Not together
+    /// with `volume_optimization`.
+    #[serde(default)]
+    pub shape_optimization: Option<ShapeOptimization>,
     /// With it the atomic positions are optimized until the forces are below a threshold
     /// (`wienx calculate -positions`); together with `volume_optimization` at every volume of the series.
     #[serde(default)]
@@ -281,6 +286,7 @@ pub fn phonon_options(settings: Option<&CalculationSettings>) -> Result<Option<V
     };
     let not_with = [
         (s.volume_optimization.is_some(), "a volume optimization"),
+        (s.shape_optimization.is_some(), "an optimization of c/a"),
         (
             s.position_optimization.is_some(),
             "an optimization of positions (optimize first, then calculate the phonons of the result)",
@@ -654,12 +660,88 @@ pub struct VolumeOptimization {
     pub tolerance_percent: Option<f64>,
 }
 
-/// The options `-volumes …` of `wienx calculate` for a series of volumes.
+/// A series of ratios c/a around that of the structure, at constant volume with b = a, and the polynomial
+/// fit of its energies.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ShapeOptimization {
+    /// The series runs from this many per cent below the ratio c/a of the structure to as many above: 0.5
+    /// to 15.
+    pub range_percent: f64,
+    /// Number of ratios, evenly spaced over the range: 3 to 21. The polynomial has the degree 4, or the
+    /// number of ratios less one if that is smaller.
+    pub points: u32,
+    /// How many calculations at the fitted minimum may follow the series: 0 to 5 (default 1).
+    #[serde(default)]
+    pub refinements: Option<u32>,
+    /// The minimum counts as found when it lies within this many per cent of the ratio calculated last:
+    /// 0.01 to 5 (default 0.1).
+    #[serde(default)]
+    pub tolerance_percent: Option<f64>,
+}
+
+/// The options `-coa …` of `wienx calculate` for a series of ratios c/a.
+fn shape_options(s: &CalculationSettings, v: &ShapeOptimization) -> Result<Vec<String>, String> {
+    if s.volume_optimization.is_some() {
+        return Err(
+            "a series of ratios c/a and a series of volumes do not go together: optimize one, then the other \
+             from the result"
+                .into(),
+        );
+    }
+    if s.spin_operation.is_some() {
+        return Err("a series of ratios c/a does not go with an operation between the spins yet".into());
+    }
+    if !(0.5..=15.0).contains(&v.range_percent) {
+        return Err(format!(
+            "the range of c/a must be between 0.5 and 15 per cent, got {}",
+            v.range_percent
+        ));
+    }
+    if !(3..=21).contains(&v.points) {
+        return Err(format!(
+            "the number of ratios must be between 3 and 21, got {}",
+            v.points
+        ));
+    }
+    let changes: Vec<f64> = (0..v.points)
+        .map(|n| -v.range_percent + 2.0 * v.range_percent * f64::from(n) / f64::from(v.points - 1))
+        .map(|c| (c * 100.0).round() / 100.0 + 0.0)
+        .collect();
+    if changes.windows(2).any(|w| w[1] - w[0] < 0.005) {
+        return Err("the ratios lie closer than 0.01 per cent: fewer ratios or a wider range".into());
+    }
+    let mut out = vec![
+        "-coa".to_string(),
+        changes.iter().map(f64::to_string).collect::<Vec<_>>().join(","),
+    ];
+    match v.refinements {
+        None => {}
+        Some(n @ 0..=5) => out.extend(["-refine".to_string(), n.to_string()]),
+        Some(n) => return Err(format!("the refinements are 0 to 5, got {n}")),
+    }
+    match v.tolerance_percent {
+        None => {}
+        Some(t) if (0.01..=5.0).contains(&t) => out.extend(["-ctol".to_string(), t.to_string()]),
+        Some(t) => {
+            return Err(format!(
+                "the tolerance of c/a must be between 0.01 and 5 per cent, got {t}"
+            ))
+        }
+    }
+    Ok(out)
+}
+
+/// The options of `wienx calculate` for a series: `-volumes …` for one of volumes, `-coa …` for one of
+/// ratios c/a.
 ///
 /// # Errors
-/// A message for the first value out of range, or if the calculation is an antiferromagnetic one with an
-/// operation between the spins (the series is not validated for it).
+/// A message for the first value out of range, if both series are asked for, or if the calculation is an
+/// antiferromagnetic one with an operation between the spins (the series is not validated for it).
 pub fn volume_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
+    if let Some((s, v)) = settings.and_then(|s| s.shape_optimization.as_ref().map(|v| (s, v))) {
+        return shape_options(s, v).map(Some);
+    }
     let Some((s, v)) = settings.and_then(|s| s.volume_optimization.as_ref().map(|v| (s, v))) else {
         return Ok(None);
     };
@@ -1858,6 +1940,36 @@ mod tests {
             assert!(message.contains(word), "{body}: {message}");
         }
         assert!(serde_json::from_value::<CalculationSettings>(json!({ "hubbard": { "shells": [], "u": 3 } })).is_err());
+    }
+
+    #[test]
+    fn a_series_of_ratios_becomes_the_options_of_calculate() {
+        let of = |body: Value| volume_options(Some(&settings(body)));
+        let plain = of(json!({ "shape_optimization": { "range_percent": 4, "points": 5 } }));
+        assert_eq!(plain.unwrap().unwrap(), ["-coa", "-4,-2,0,2,4"]);
+        let all = of(
+            json!({ "shape_optimization": { "range_percent": 3, "points": 3, "refinements": 2,
+            "tolerance_percent": 0.05 } }),
+        );
+        assert_eq!(
+            all.unwrap().unwrap(),
+            ["-coa", "-3,0,3", "-refine", "2", "-ctol", "0.05"]
+        );
+        for (body, word) in [
+            (json!({ "range_percent": 4, "points": 2 }), "between 3 and 21"),
+            (json!({ "range_percent": 20, "points": 5 }), "between 0.5 and 15"),
+            (json!({ "range_percent": 4, "points": 5, "refinements": 6 }), "0 to 5"),
+            (
+                json!({ "range_percent": 4, "points": 5, "tolerance_percent": 9 }),
+                "0.01 and 5",
+            ),
+        ] {
+            let refused = of(json!({ "shape_optimization": body })).unwrap_err();
+            assert!(refused.contains(word), "{refused}");
+        }
+        let both = of(json!({ "shape_optimization": { "range_percent": 4, "points": 5 },
+            "volume_optimization": { "range_percent": 6, "points": 5 } }));
+        assert!(both.unwrap_err().contains("do not go together"));
     }
 
     #[test]

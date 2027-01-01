@@ -16,6 +16,9 @@ describe("the fields of a new calculation from the settings of another", () => {
     expect(fieldsOf({ volume_optimization: { range_percent: 5, points: 5 } }).kind).toBe("volume");
     expect(fieldsOf({ volume_optimization: { range_percent: 5, points: 5 }, position_optimization: {} }).kind).toBe("volume_positions");
     expect(fieldsOf({ position_optimization: { fixed_atoms: [2, 4] } }).fixedAtoms).toBe("2,4");
+    const shape = fieldsOf({ shape_optimization: { range_percent: 3, points: 7, refinements: 2 } });
+    expect([shape.kind, shape.shapeRange, shape.shapePoints, shape.refinements, shape.shapeTolerance]).toEqual(["shape", "3", "7", "2", BLANK.shapeTolerance]);
+    expect(fieldsOf({ shape_optimization: { range_percent: 3, points: 7 }, position_optimization: {} }).kind).toBe("shape_positions");
     expect(fieldsOf({ phonons: { supercell: [2, 2, 1] } }).supercell).toEqual(["2", "2", "1"]);
     expect(fieldsOf({ find_symmetry: false }).symmetry).toBe("given");
     expect(fieldsOf({ find_symmetry: true }).symmetry).toBe("find");

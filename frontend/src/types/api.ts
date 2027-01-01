@@ -470,6 +470,10 @@ export interface VolumeRecord {
   of: number;
   change_percent: number;
   refinement: boolean;
+  /** "ratio": a point of a series of ratios c/a at constant volume; the change is then that of c/a. */
+  vary?: "volume" | "ratio";
+  /** Of a series of ratios: c/a of this point. */
+  ratio?: number | null;
   /** bohr³, from the :VOL line; only when finished. */
   volume?: number;
   energy?: number;
@@ -505,6 +509,33 @@ export interface EquationOfState {
   curve: [number, number][];
 }
 
+/** The polynomial fitted to the energies of a series of ratios c/a, as the engine made it. Energies in Ry, changes in per cent of c/a. */
+export interface ShapeFit {
+  degree: number;
+  /** Coefficients of the powers of the change, from the constant on. */
+  coefficients: number[];
+  /** The minimum: change of c/a, the ratio itself and the energy there; null if the curve has none within reach of the ratios calculated. */
+  change_percent: number | null;
+  ratio: number | null;
+  energy: number | null;
+  /** c/a of the structure given. */
+  initial_ratio: number;
+  residual: number;
+  largest_difference: number;
+  /** false: no more points than coefficients, the curve passes through every point. */
+  overdetermined: boolean;
+  bracketed: boolean;
+  /** a, b, c at the minimum, bohr. */
+  lattice: [number, number, number] | null;
+  lattice_angstrom: [number, number, number] | null;
+  settled: boolean;
+  tolerance_percent: number;
+  final: boolean;
+  points: { change_percent: number; ratio: number; volume: number; energy: number; difference: number }[];
+  /** The fitted curve: change and energy at 61 changes. */
+  curve: [number, number][];
+}
+
 export interface JobEnd {
   result: JobResult;
   energy?: string | null;
@@ -521,6 +552,8 @@ export interface JobDetail extends JobSummary {
   /** Of a series of volumes: every volume begun, in the order of the calculation. */
   volume_records?: VolumeRecord[];
   eos?: EquationOfState | null;
+  /** Of a series of ratios c/a: the last fit. */
+  shape?: ShapeFit | null;
   /** Of an optimization of the atomic positions: every geometry begun, in the order of the calculation. */
   geometry_records?: GeometryRecord[];
   relaxation?: RelaxationRecord | null;
@@ -821,6 +854,15 @@ export interface VolumeOptimization {
   tolerance_percent?: number;
 }
 
+/** A series of ratios c/a around that of the structure, at constant volume, and the polynomial fit of its energies. */
+export interface ShapeOptimization {
+  /** The series runs from this many per cent below c/a of the structure to as many above. */
+  range_percent: number;
+  points: number;
+  refinements?: number;
+  tolerance_percent?: number;
+}
+
 export interface CalculationSettings {
   precision?: 0 | 1 | 2 | 3;
   kpoints?: number;
@@ -836,6 +878,8 @@ export interface CalculationSettings {
   nn_factor?: string;
   /** With it the calculation is a series of volumes with the fit of the equation of state. */
   volume_optimization?: VolumeOptimization;
+  /** With it the calculation is a series of ratios c/a at constant volume; not together with a series of volumes. */
+  shape_optimization?: ShapeOptimization;
   /** With it the atomic positions are optimized; with a series of volumes, at every volume. */
   position_optimization?: PositionOptimization;
   /** With it the shells named get an orbital potential (LDA+U). */

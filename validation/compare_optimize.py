@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Volume series and equation of state: WienX against x optimize, x eosfit and run_lapw of WIEN2k.
 
-usage: compare_optimize.py WORKDIR [structs|eos|series ...] [-cases si,...] [-keep]
+usage: compare_optimize.py WORKDIR [structs|ratios|eos|series|ratio ...] [-cases si,...] [-keep]
 
 structs  every distinct struct file below wien2k-src: the files of `x optimize` (choice 1) for eight changes
          of the volume against those of `wienx optimize`, byte for byte.
+ratios   every distinct struct file below wien2k-src: the files of `x optimize` (choice 2, c/a at constant
+         volume) for eight changes against those of `wienx optimize -coa`, byte for byte. WienX refuses
+         lattices that are not hexagonal, rhombohedral or tetragonal; the original does not.
 eos      200 sets of volumes and energies (Birch-Murnaghan curves of random parameters, 5 to 11 points, with
          and without noise): the Birch-Murnaghan fit of `x eosfit` against `wienx eosfit`. The bulk moduli
          are compared after the conversion constant of the original (14703.6 GPa per Ry/bohr^3) is put in.
@@ -12,7 +15,12 @@ series   whole series for the cases named: the original as optimize.job runs it 
          from dstart for every volume (x dstart; run_lapw), WienX with `calculate -volumes`; volumes,
          energies and the two fits.
 
--keep    series: compare the calculations that WORKDIR holds from an earlier run again, without running them.
+ratio    a series of ratios c/a of hcp magnesium (five ratios, 500 k-points, temperature broadening of 0.008 Ry:
+         with the tetrahedron method the charge distance of neither code settles below 2e-4): the original (x optimize choice
+         2; x dstart; run_lapw) against `calculate -coa`; the polynomial fit against least squares in exact
+         arithmetic. Not part of the default (it takes minutes).
+
+-keep    series, ratio: compare the calculations that WORKDIR holds from an earlier run again, without running them.
 
 The original programs optimize and eosfit are compiled into WORKDIR/bin from wien2k-src.
 """
@@ -29,7 +37,7 @@ keep = "-keep" in args
 if keep: args.remove("-keep")
 if "-cases" in args:
     i = args.index("-cases"); cases = args[i + 1].split(","); del args[i:i + 2]
-parts = args or ["structs", "eos", "series"]
+parts = args or ["structs", "ratios", "eos", "series"]
 CHANGES = [-10, -5, -2.5, 0, 3.33, 5, 10, 17.5]
 GPA = 14710.5076
 bin_ = work / "bin"; bin_.mkdir(parents=True, exist_ok=True)
@@ -41,7 +49,7 @@ for name, sources in (("optimize", ["optimize.f"]), ("eosfit", ["eosfit.f", "gtf
 def run(cmd, cwd, stdin="", env=None):
     return subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, env=env)
 
-def structs():
+def structs(choice="1", option="-volumes", tag="vol"):
     files = {}
     for p in sorted((root / "wien2k-src").rglob("*.struct")):
         files.setdefault(hashlib.md5(p.read_bytes()).digest(), p)
@@ -52,26 +60,28 @@ def structs():
         for k in ("orig", "rust"):
             (d / k).mkdir(parents=True); (d / k / "c.struct").write_bytes(path.read_bytes())
         (d / "orig/optimize.def").write_text("20,'c_initial.struct','unknown','formatted',0\n15,'optimize.opt','unknown','formatted',0\n16,'optimize.job','unknown','formatted',0\n17,'c.struct','old','formatted',0\n")
-        o = run([bin_ / "optimize", "optimize.def"], d / "orig", "1\n%d\n%s\n" % (len(CHANGES), "\n".join(str(c) for c in CHANGES)))
-        r = run([wienx, "optimize", "c", "-volumes", ",".join(str(c) for c in CHANGES)], d / "rust")
-        made = sorted(p.name for p in (d / "orig").glob("c_vol_*.struct"))
+        o = run([bin_ / "optimize", "optimize.def"], d / "orig", choice + "\n%d\n%s\n" % (len(CHANGES), "\n".join(str(c) for c in CHANGES)))
+        r = run([wienx, "optimize", "c", option, ",".join(str(c) for c in CHANGES)], d / "rust")
+        made = sorted(p.name for p in (d / "orig").glob(f"c_{tag}_*.struct"))
         if r.returncode != 0:
             # refused by WienX: the original must not have made usable files either (overflow of the format, no numbers)
             fourth = lambda m: ((d / "orig" / m).read_text(errors="replace").splitlines() + [""] * 4)[3]
             number = lambda x: float(x) if re.fullmatch(r"-?\d*\.?\d+", x) else -1.0
             bad = [m for m in made if "*" not in fourth(m) and len(fourth(m).split()) >= 3 and all(number(x) > 0 for x in fourth(m).split()[:3])]
             refused += 1
+            if tag == "coa" and "-coa:" in r.stderr:
+                continue  # a lattice whose c/a WienX does not vary
             if bad and o.returncode == 0:
                 different += 1; print(f"DIFFERENT {path}: WienX refuses ({r.stderr.strip()[-120:]}), the original writes {len(made)} files")
             continue
-        ours = sorted(p.name for p in (d / "rust").glob("c_vol_*.struct"))
+        ours = sorted(p.name for p in (d / "rust").glob(f"c_{tag}_*.struct"))
         bad = [m for m in set(made) | set(ours) if not ((d / "orig" / m).exists() and (d / "rust" / m).exists() and (d / "orig" / m).read_bytes() == (d / "rust" / m).read_bytes())]
         template = (d / "orig/c_initial.struct").read_bytes() == (d / "rust/c_initial.struct").read_bytes()
         if bad or not template or len(made) != len(CHANGES):
             different += 1; print(f"DIFFERENT {path}: {sorted(bad)[:3]} template same: {template}; files {len(made)}/{len(ours)}")
         else:
             same += 1
-    print(f"structs: {len(files)} distinct struct files, {len(CHANGES)} volumes each: {same} the same byte for byte, {different} different, {refused} refused by WienX")
+    print(f"{'structs' if tag == 'vol' else 'ratios'}: {len(files)} distinct struct files, {len(CHANGES)} changes each: {same} the same byte for byte, {different} different, {refused} refused by WienX")
     return different
 
 def original_fit(d):
@@ -200,5 +210,91 @@ def series():
         print(f"   fit of the WienX energies by wienx eosfit: V0 {fr[0]:.4f}  B {fr[1]:.4f} GPa ({fr[1] * 14703.6 / GPA:.4f} with the constant of the original)  B' {fr[2]:.4f}  E0 {fr[3]:.6f}")
     return bad
 
-failures = sum({"structs": structs, "eos": eos, "series": series}[p]() for p in parts)
+MG = """mg_hcp
+H   LATTICE,NONEQUIV.ATOMS:  1
+MODE OF CALC=RELA unit=bohr
+  6.064900  6.064900  9.846400 90.000000 90.000000120.000000
+ATOM  -1: X=0.33333333 Y=0.66666667 Z=0.25000000
+          MULT= 2          ISPLIT= 4
+      -1: X=0.66666667 Y=0.33333333 Z=0.75000000
+Mg         NPT=  781  R0=0.00010000 RMT=    2.6000   Z: 12.0
+LOCAL ROT MATRIX:    1.0000000 0.0000000 0.0000000
+                     0.0000000 1.0000000 0.0000000
+                     0.0000000 0.0000000 1.0000000
+   0      NUMBER OF SYMMETRY OPERATIONS
+"""
+
+def exact_polynomial(xs, es, degree):
+    """Least squares in exact arithmetic: the coefficients of the powers of x, from the constant on."""
+    from fractions import Fraction as Fr
+    xs, es, n = [Fr(repr(x)) for x in xs], [Fr(repr(e)) for e in es], degree + 1
+    a = [[sum(x ** (i + j) for x in xs) for j in range(n)] + [sum(x ** i * e for x, e in zip(xs, es))] for i in range(n)]
+    for col in range(n):
+        piv = next(r for r in range(col, n) if a[r][col] != 0); a[col], a[piv] = a[piv], a[col]
+        for r in range(n):
+            if r != col:
+                f = a[r][col] / a[col][col]; a[r] = [u - f * v for u, v in zip(a[r], a[col])]
+    return [float(a[i][n] / a[i][i]) for i in range(n)]
+
+def ratio():
+    """A series of ratios c/a of hcp magnesium: the original (x optimize choice 2, dstart and run_lapw for every
+    file) against `wienx calculate -coa`; then the fit of WienX against least squares in exact arithmetic."""
+    case, changes = "mg", [-6, -3, 0, 3, 6]
+    env = dict(os.environ, WIENROOT=str(wienroot), PATH=f"{wienroot}:{os.environ['PATH']}", EDITOR="cat", OMP_NUM_THREADS="4", OPENBLAS_NUM_THREADS="4", RAYON_NUM_THREADS="4", OMP_STACKSIZE="256M", SCRATCH="./")
+    d = work / "ratio" / case
+    o, r = d / "orig" / case, d / "rust" / case
+    kept = keep and (d / "rust/events.jsonl").exists()
+    if not kept:
+        shutil.rmtree(d, ignore_errors=True)
+        for k in ("orig", "rust"):
+            (d / k / case).mkdir(parents=True); (d / k / case / f"{case}.struct").write_text(MG)
+    (o / "optimize.def").write_text(f"20,'{case}_initial.struct','unknown','formatted',0\n15,'optimize.opt','unknown','formatted',0\n16,'optimize.job','unknown','formatted',0\n17,'{case}.struct','old','formatted',0\n")
+    name = lambda c: ("%s_coa_%7.2f" % (case, c)).replace(" ", "_")
+    script = (f"ulimit -s unlimited; init_lapw -b -numk 500 -fermit 0.008 > init.log 2>&1 || exit 1\n"
+              f"printf '2\\n{len(changes)}\\n" + "".join(f"{c}\\n" for c in changes) + f"' | {bin_}/optimize optimize.def > optimize.log 2>&1 || exit 3\n"
+              f"for i in {' '.join(name(c) for c in changes)}; do cp $i.struct {case}.struct; rm -f {case}.scf {case}.broyd*; x dstart > /dev/null 2>&1; "
+              f"run_lapw -ec 0.000001 -cc 0.0001 > run_$i.log 2>&1 || exit 2; cp {case}.scf $i.scf; done\n")
+    first = subprocess.Popen(["bash", "-c", "true" if kept else script], cwd=o, env=env)
+    ours = run(["true"] if kept else [wienx, "calculate", case, "-events", "../events.jsonl", "-coa", ",".join(str(c) for c in changes), "-refine", "1",
+                "-init", "-numk", "500", "-fermit", "0.008", "-scf", "-ec", "0.000001", "-cc", "0.0001"], r, env=env)
+    if first.wait() != 0 or ours.returncode != 0:
+        print(f"ratio {case}: original exit {first.returncode}, WienX exit {ours.returncode} {ours.stderr.strip()[-300:]}"); return 1
+    last = lambda path, label: float([l for l in path.read_text().splitlines() if l.startswith(label)][-1].split()[-1])
+    # the templates of the two differ where the symmetry programs write a zero with and without sign (the
+    # initialisation, not this step): the lattice parameters are compared, and the rest with each template
+    fourth = lambda path: path.read_bytes().split(b"\n")[3]
+    rest = lambda path: [l for n, l in enumerate(path.read_bytes().split(b"\n")) if n != 3]
+    rows = [(c, last(o / f"{name(c)}.scf", ":ENE"), last(r / f"{name(c)}.scf", ":ENE"), last(o / f"{name(c)}.scf", ":VOL"), last(r / f"{name(c)}.scf", ":VOL"),
+             fourth(o / f"{name(c)}.struct") == fourth(r / f"{name(c)}.struct") and all(rest(k / f"{name(c)}.struct") == rest(k / f"{case}_initial.struct") for k in (o, r))) for c in changes]
+    events = [json.loads(l) for l in (d / "rust/events.jsonl").read_text().splitlines()]
+    points = [e for e in events if e["event"] == "volume" and e["state"] == "finished"]
+    assert all(e["vary"] == "ratio" for e in points)
+    assert [(e["change_percent"], e["energy"]) for e in points[:len(changes)]] == [(float(c), er) for c, _, er, _, _, _ in rows], (points, rows)
+    de = max(abs(eo - er) for _, eo, er, _, _, _ in rows); dv = max(abs(vo - vr) for _, _, _, vo, vr, _ in rows)
+    same = all(row[5] for row in rows)
+    print(f"ratio {case}: {len(rows)} ratios; lattice parameters of the struct files the same, the rest that of each template: {same}; largest difference of :VOL {dv:.1e} bohr^3, of :ENE {de:.1e} Ry (cycles converged to 1e-6 Ry)")
+    for c, eo, er, vo, vr, _ in rows: print(f"   {c:6.2f} %  V {vo:.5f} / {vr:.5f}   E {eo:.8f} / {er:.8f}   {er - eo:+.1e}")
+    # the fits recorded: the first after the series, the last with the refinement
+    bad = not (same and dv < 1e-4 and de < 5e-6)
+    fits = [e for e in events if e["event"] == "shape"]
+    for fit in (fits[0], fits[-1]):
+        xs, es = [p["change_percent"] for p in fit["points"]], [p["energy"] for p in fit["points"]]
+        exact = exact_polynomial(xs, es, fit["degree"])
+        value = lambda coefficients, x: sum(c * x ** k for k, c in enumerate(coefficients))
+        off = max(abs(value(exact, x) - value(fit["coefficients"], x)) for x in [min(xs) + (max(xs) - min(xs)) * n / 50 for n in range(51)])
+        curve = max(abs(value(exact, x) - e) for x, e in fit["curve"])
+        # the minimum of the exact polynomial near the one recorded, by bisection of its slope
+        slope = lambda x: sum(k * c * x ** (k - 1) for k, c in enumerate(exact) if k)
+        lo, hi = fit["change_percent"] - 0.5, fit["change_percent"] + 0.5
+        for _ in range(100):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if slope(mid) < 0 else (lo, mid)
+        print(f"   fit of degree {fit['degree']} to {len(xs)} points: minimum at {fit['change_percent']:+.4f} % (c/a {fit['ratio']:.6f}), exact least squares {lo:+.4f} %; "
+              f"curves differ by at most {max(off, curve):.1e} Ry; settled: {fit['settled']}; a, c at the minimum {fit['lattice'][0]:.6f}, {fit['lattice'][2]:.6f} bohr")
+        bad = bad or abs(lo - fit["change_percent"]) > 1e-4 or max(off, curve) > 1e-9
+    refined = points[len(changes):]
+    if refined: print(f"   refinement calculated at {refined[0]['change_percent']:+.2f} %: E {refined[0]['energy']:.8f} Ry, the fit before gave {fits[0]['energy']:.8f}")
+    return int(bad)
+
+failures = sum({"structs": structs, "ratios": lambda: structs("2", "-coa", "coa"), "eos": eos, "series": series, "ratio": ratio}[p]() for p in parts)
 sys.exit(1 if failures else 0)

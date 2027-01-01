@@ -77,8 +77,8 @@ impl Fit {
 }
 
 /// Solves the normal equations of a polynomial fit of degree `degree` to the points `(t, e)`: the
-/// coefficients from the constant on. Gaussian elimination with pivoting on at most four unknowns.
-fn polynomial(t: &[f64], e: &[f64], degree: usize) -> Option<Vec<f64>> {
+/// coefficients from the constant on. Gaussian elimination with pivoting on a handful of unknowns.
+pub(crate) fn polynomial(t: &[f64], e: &[f64], degree: usize) -> Option<Vec<f64>> {
     let n = degree + 1;
     let mut a = vec![vec![0.0_f64; n + 1]; n];
     for (ti, ei) in t.iter().zip(e) {

@@ -1285,6 +1285,36 @@ without symmetry, 7 in which the original fails.
     pays only where a supercell has fewer k-points than threads; the output of the engine has the lines of
     the cells mixed; not run end to end through the application with more than one supercell cell.
     Gates (2026-12-30): 512 Rust tests, 110 frontend tests, 26 end-to-end steps, all passed. The same counts after the extension to the unit cells (run again).
+  - *Cell shape: the ratio c/a at constant volume* (2027-01-01; D-079). A new kind of calculation, "Cell
+    shape optimization: c/a at constant volume" (and one with the positions optimized at every ratio;
+    `settings.shape_optimization`, `wienx calculate -coa P1,P2,…`, `wienx optimize -coa`): a series of ratios
+    around that of the structure, with b = a and the volume kept, for hexagonal, rhombohedral and tetragonal
+    lattices; a polynomial fitted to the energies; the ratio of its minimum calculated too (`-refine`,
+    `-ctol`); the page of the job with the curve, c/a and lattice parameters at the minimum, the table of the
+    ratios and the export; `case.outputcoa`. Other lattices are refused after the initialisation, a cubic
+    struct file among them.
+    Evidence: struct files of `x optimize` choice 2, 51 of 51 byte for byte (`compare_optimize.py ratios`);
+    hcp magnesium, five ratios, against the original run ratio by ratio: `:ENE` within 3e-8 Ry, `:VOL`
+    identical; the fitted curve within 1.1e-13 Ry of least squares in exact arithmetic, minimum at -0.0458 %
+    (c/a 1.622762), the calculation at the minimum 4e-8 Ry from the energy the fit gave
+    (`compare_optimize.py ratio`). With positions: wurtzite ZnO, five ratios from -4 to +4 %, one atom held,
+    forces below 0.2 mRy/bohr: the internal coordinate falls steadily from 0.3927 to 0.3713 with growing c/a,
+    minimum at +0.066 % (c/a 1.60255), root mean square difference between curve and six energies 2.4e-6 Ry;
+    this run has no original beside it. A test of the engine (files, refusals, a series of three ratios on Mg
+    with its refinement), tests of the options and of the dialog and page, and an end-to-end step (Mg through
+    the dialog in the real engine; silicon refused as cubic).
+    Limits: the volume is not optimized by this job (volume and c/a at once, choice 8 of `x optimize`, is not
+    available, nor b/a); the k-mesh is that of the ratio given for all ratios; the minimum is a property of
+    the fit, which the original leaves to the eye, so no number of the original stands beside it; gnuplot
+    itself was not run. With no more ratios than coefficients (up to five) the curve passes through every
+    point and the page says that its differences say nothing.
+    **Found on the way, open:** the optimization of positions fails for a polar structure in which every
+    atom is free along the axis (wurtzite without a held atom): the forces do not sum to zero exactly (0.4
+    mRy/bohr here), and with a threshold below that the steps push the whole crystal along the axis, the
+    energy rising, until the geometries run out (ZnO at +4 %: 40 geometries, not converged; the four ratios
+    before it converged). Until it is repaired: hold one atom (`-fix`), or keep the threshold above the sum
+    of the forces.
+    Gates (2027-01-01): 517 Rust tests, 112 frontend tests, 27 end-to-end steps, all passed.
   - *The check of the spheres on the page of the calculation; the drawn spectra end to end* (2026-12-30).
     A calculation with radii given by hand or a factor for nn shows, on its page, what nn found for the
     spheres it ran with (radius, nearest neighbour, distance, sum of the radii, distance between the

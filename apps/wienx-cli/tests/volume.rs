@@ -319,3 +319,129 @@ fn what_cannot_be_a_series_is_refused_before_a_cycle_runs() {
     assert_eq!(all.last().unwrap()["result"], "failed");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_series_of_ratios_has_the_files_of_the_original_and_ends_at_the_minimum_of_its_fit() {
+    let dir = work("ratios");
+    let gold = golden().join("optimize_mg");
+    std::fs::copy(gold.join("mg.struct"), dir.join("mg.struct")).unwrap();
+    // the struct files of x optimize, choice 2
+    let run = wienx(&dir, &["optimize", "mg", "-coa", "-3,0,2.5"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for name in [
+        "mg_initial.struct",
+        "mg_coa___-3.00.struct",
+        "mg_coa____0.00.struct",
+        "mg_coa____2.50.struct",
+    ] {
+        assert_eq!(
+            std::fs::read(dir.join(name)).unwrap(),
+            std::fs::read(gold.join(name)).unwrap(),
+            "{name}"
+        );
+        std::fs::remove_file(dir.join(name)).unwrap();
+    }
+    // what is not a series of ratios: refused before anything is written
+    for (options, word) in [
+        (vec!["-coa", "-3,3"], "at least 3 ratios"),
+        (vec!["-coa", "-3,0,3", "-volumes", "-5,0,5,10"], "do not go together"),
+        (vec!["-coa", "-3,0,3", "-eos", "2"], "belong to -volumes"),
+        (vec!["-ctol", "0.1"], "-ctol to -coa"),
+    ] {
+        let mut args = vec!["calculate", "mg"];
+        args.extend(options);
+        let run = wienx(&dir, &args);
+        let message = String::from_utf8_lossy(&run.stderr).to_string();
+        assert!(!run.status.success() && message.contains(word), "{args:?}: {message}");
+        assert!(
+            !dir.join("mg.struct_given").exists(),
+            "{args:?} began the initialisation"
+        );
+    }
+    // a cubic lattice has no ratio to vary: said after the initialisation, before a cycle
+    let cubic = wienx(
+        &dir,
+        &[
+            "calculate",
+            "si",
+            "-events",
+            "cubic.jsonl",
+            "-coa",
+            "-2,0,2",
+            "-init",
+            "-numk",
+            "10",
+        ],
+    );
+    let message = String::from_utf8_lossy(&cubic.stderr).to_string();
+    assert!(!cubic.status.success() && message.contains("a = b = c"), "{message}");
+    // the series: three ratios, then the minimum of the parabola through them
+    let run = wienx(
+        &dir,
+        &[
+            "calculate",
+            "mg",
+            "-events",
+            "events.jsonl",
+            "-coa",
+            "-4,0,4",
+            "-init",
+            "-numk",
+            "100",
+            "-fermit",
+            "0.008",
+            "-scf",
+            "-ec",
+            "0.00001",
+        ],
+    );
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let record = events(&dir);
+    let points = of(&record, "volume", Some("finished"));
+    assert!(points.len() == 3 || points.len() == 4, "{}", points.len());
+    assert!(points.iter().all(|p| p["vary"] == "ratio"));
+    let ratio = 9.8464 / 6.0649;
+    for (point, change) in points.iter().zip([-4.0, 0.0, 4.0]) {
+        assert_eq!(point["change_percent"], change);
+        assert!((point["ratio"].as_f64().unwrap() - ratio * (1.0 + change / 100.0)).abs() < 1e-6);
+        // the volume stays that of the structure given, to the digits of the struct file
+        let volume = point["volume"].as_f64().unwrap();
+        assert!(
+            (volume / points[0]["volume"].as_f64().unwrap() - 1.0).abs() < 1e-6,
+            "{volume}"
+        );
+    }
+    // the energy at the ratio given lies below those at both ends: the minimum is between them
+    let energy = |n: usize| points[n]["energy"].as_f64().unwrap();
+    assert!(energy(1) < energy(0) && energy(1) < energy(2));
+    let fits = of(&record, "shape", None);
+    let first = fits[0];
+    assert_eq!(
+        (&first["degree"], &first["overdetermined"]),
+        (&serde_json::json!(2), &serde_json::json!(false))
+    );
+    let minimum = first["change_percent"].as_f64().unwrap();
+    assert!(first["bracketed"] == true && minimum.abs() < 2.0, "{minimum}");
+    // the lattice parameters at the minimum have its ratio and the volume of the structure
+    let lattice: Vec<f64> = serde_json::from_value(first["lattice"].clone()).unwrap();
+    assert!((lattice[2] / lattice[0] - first["ratio"].as_f64().unwrap()).abs() < 1e-9);
+    assert!((lattice[0] * lattice[1] * lattice[2] / (6.0649 * 6.0649 * 9.8464) - 1.0).abs() < 1e-6);
+    let last = fits[fits.len() - 1];
+    assert_eq!(last["final"], true);
+    if points.len() == 4 {
+        // the refinement was calculated at the minimum of the first fit, to two decimals
+        assert!(points[3]["refinement"] == true);
+        assert!((points[3]["change_percent"].as_f64().unwrap() - minimum).abs() <= 0.005 + 1e-9);
+        assert_eq!(last["points"].as_array().unwrap().len(), 4);
+    } else {
+        // the ratio calculated last already was the minimum
+        assert_eq!(first["settled"], true);
+    }
+    let report = std::fs::read_to_string(dir.join("mg.outputcoa")).unwrap();
+    assert!(report.contains("minimum within the ratios calculated"), "{report}");
+    for name in ["mg_coa___-4.00.scf", "mg_coa____4.00.clmsum", "mg_coa____0.00.struct"] {
+        assert!(dir.join(name).exists(), "{name}");
+    }
+    assert_eq!(record.last().unwrap()["result"], "converged");
+    let _ = std::fs::remove_dir_all(&dir);
+}

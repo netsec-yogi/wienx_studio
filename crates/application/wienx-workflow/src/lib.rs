@@ -226,7 +226,16 @@ const USAGE: &str = "usage:
                                     original, such as si_vol___-5.00.struct) with a, b and c scaled at
                                     constant ratios; CASE_initial.struct is the template, made from
                                     CASE.struct if it is not there. The series is run by wienx calculate
-                                    -volumes; the other choices of x optimize are not available
+                                    -volumes
+  wienx optimize CASE -coa P1,P2,...
+                                    the struct files of a series of ratios c/a at constant volume (x
+                                    optimize, choice 2): for every change P of c/a in per cent
+                                    CASE_coa_P.struct with b = a, the files of the original (which holds
+                                    a*b*c and c/a in single precision: at a change of 0 the lattice
+                                    parameters are those given to seven digits). For hexagonal,
+                                    rhombohedral and tetragonal lattices; the original does not test the
+                                    lattice. The series is run by wienx calculate -coa; the other choices
+                                    of x optimize (b/a, several parameters at once) are not available
   wienx eosfit CASE [-eos 2|3]      the Birch-Murnaghan equation of state (third order, or second with B'=4)
                                     fitted to the volumes (bohr^3) and energies (Ry) in CASE.vol; writes
                                     CASE.outputeos. The bulk modulus is in GPa with 1 Ry/bohr^3 = 14710.5 GPa
@@ -495,6 +504,7 @@ const USAGE: &str = "usage:
                                     parallel, the other options of run_lapw
   wienx calculate CASE [-events FILE] [-continue] [-sgroup | -exact T] [-setrmt] [-afm OPERATION]
                   [-volumes P1,P2,... [-eos 2|3] [-refine N] [-vtol PERCENT]]
+                  [-coa P1,P2,... [-refine N] [-ctol PERCENT]]
                   [-positions bfgs|lbfgs|cg [-fmax MRY] [-steps N] [-maxstep BOHR] [-fix A1,A2,...]
                    [-fixz Z1,Z2]]
                   [-hubbard ATOM:L:U:J;... [-dc fll|amf|hmf]]
@@ -543,6 +553,16 @@ const USAGE: &str = "usage:
                                     the volume calculated last, where -bands and -dos then apply. Spheres
                                     that would overlap at the smallest volume are refused before the first
                                     cycle; a cycle that does not converge ends the series
+                                    -coa: the ratio c/a at constant volume, run in the same way for every
+                                    change of c/a (per cent; struct files as wienx optimize -coa, kept
+                                    with CASE.scf and the densities as CASE_coa_P.*), for hexagonal,
+                                    rhombohedral and tetragonal lattices. Then a polynomial is fitted to
+                                    the energies against the change (degree 4 as eplot_lapw -t coa, or the
+                                    number of ratios less one if that is smaller) and, at most -refine
+                                    times (default 1), the ratio of its minimum is calculated too, unless
+                                    the ratio calculated last lies within -ctol per cent of it (default
+                                    0.1). Writes CASE.outputcoa; the k-mesh is that of the ratio given.
+                                    Not together with -volumes
                                     -positions: the atomic positions are optimized at fixed cell (in place
                                     of min_lapw and mini of WIEN2k, with steps of its own). Every geometry
                                     is a cycle that ends with total forces (wienx scf -fc, with half of
