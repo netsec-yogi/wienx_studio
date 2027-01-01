@@ -17,6 +17,7 @@ import { DosPlot } from "./DosPlot";
 import { OpticsPlot } from "./OpticsPlot";
 import { EosPanel } from "./EosPlot";
 import { ShapePanel } from "./ShapePlot";
+import { SurfacePanel } from "./SurfacePlot";
 import { EV_ANGSTROM_PER_MRY_BOHR, PositionsPanel } from "./ForcePlot";
 import { JobActionDialog, JobStateBadge } from "./JobsPage";
 import { PhononPanel } from "./PhononPlot";
@@ -113,7 +114,7 @@ function Convergence({ detail }: { detail: JobDetail }) {
               </th>
               {volumes && (
                 <th scope="col" className="table__num">
-                  {detail.job.volume_options?.[0] === "-coa" ? "Ratio" : "Volume"}
+                  {detail.job.volume_options?.includes("-coa") === true ? (detail.job.volume_options[0] === "-coa" ? "Ratio" : "Point") : "Volume"}
                 </th>
               )}
               {geometries && (
@@ -358,6 +359,8 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   const series = job.volume_options != null;
   // the series is one of ratios c/a at constant volume
   const shaped = job.volume_options?.[0] === "-coa";
+  // every volume at every ratio
+  const gridded = job.volume_options?.[0] === "-volumes" && job.volume_options.includes("-coa");
   const relaxed = job.position_options != null;
   const phonons = job.phonon_options != null;
   const shownTab: Tab = tab ?? (series ? "eos" : relaxed ? "positions" : phonons ? "phonons" : "convergence");
@@ -526,7 +529,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
           <div className="stack">
             <p className="muted">
               The spheres this calculation ran with, as its initialisation checked them with nn before the symmetry was set up (neighbours up to {data.spheres.factor} × the nearest
-              distance){job.volume_options == null ? "" : shaped ? "; in a series of ratios c/a, at the ratio initialised last" : "; in a series of volumes, at the volume initialised last"}. No spheres overlap: a calculation whose spheres overlap ends there.
+              distance){job.volume_options == null ? "" : gridded ? "; on a grid of volumes and ratios, at the point initialised last" : shaped ? "; in a series of ratios c/a, at the ratio initialised last" : "; in a series of volumes, at the volume initialised last"}. No spheres overlap: a calculation whose spheres overlap ends there.
             </p>
             {data.spheres.warnings.map((text) => (
               <p key={text} className="notice notice--warning">
@@ -550,12 +553,12 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               className="tabs__tab"
               onClick={() => setTab(entry.id)}
             >
-              {entry.id === "eos" && shaped ? "Cell shape (c/a)" : entry.label}
+              {entry.id === "eos" && gridded ? "Volume and c/a" : entry.id === "eos" && shaped ? "Cell shape (c/a)" : entry.label}
             </button>
           ))}
         </div>
         <div role="tabpanel" id="job-tabpanel" aria-labelledby={`job-tab-${shownTab}`} className="tabs__panel">
-          {shownTab === "eos" && (shaped ? <ShapePanel detail={data} live={live} /> : <EosPanel detail={data} live={live} />)}
+          {shownTab === "eos" && (gridded ? <SurfacePanel detail={data} live={live} /> : shaped ? <ShapePanel detail={data} live={live} /> : <EosPanel detail={data} live={live} />)}
           {shownTab === "positions" && <PositionsPanel detail={data} live={live} />}
           {shownTab === "phonons" && <PhononPanel key={job.state} detail={data} live={live} />}
           {shownTab === "convergence" && <Convergence detail={data} />}

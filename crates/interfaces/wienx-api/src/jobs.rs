@@ -177,8 +177,9 @@ pub struct CalculationSettings {
     #[serde(default)]
     pub volume_optimization: Option<VolumeOptimization>,
     /// With it the calculation is a series of ratios c/a at constant volume and the polynomial fit of its
-    /// energies (`wienx calculate -coa`), for hexagonal, rhombohedral and tetragonal lattices. Not together
-    /// with `volume_optimization`.
+    /// energies (`wienx calculate -coa`), for hexagonal, rhombohedral and tetragonal lattices. Together with
+    /// `volume_optimization`: every volume at every ratio, with a harmonic surface in a and c fitted to the
+    /// energies (`wienx calculate -volumes … -coa …`).
     #[serde(default)]
     pub shape_optimization: Option<ShapeOptimization>,
     /// With it the atomic positions are optimized until the forces are below a threshold
@@ -682,13 +683,6 @@ pub struct ShapeOptimization {
 
 /// The options `-coa …` of `wienx calculate` for a series of ratios c/a.
 fn shape_options(s: &CalculationSettings, v: &ShapeOptimization) -> Result<Vec<String>, String> {
-    if s.volume_optimization.is_some() {
-        return Err(
-            "a series of ratios c/a and a series of volumes do not go together: optimize one, then the other \
-             from the result"
-                .into(),
-        );
-    }
     if s.spin_operation.is_some() {
         return Err("a series of ratios c/a does not go with an operation between the spins yet".into());
     }
@@ -732,15 +726,95 @@ fn shape_options(s: &CalculationSettings, v: &ShapeOptimization) -> Result<Vec<S
     Ok(out)
 }
 
+/// The options `-volumes … -coa …` of `wienx calculate` for a grid: every volume at every ratio c/a, with a
+/// harmonic surface fitted to the energies.
+fn grid_options(
+    s: &CalculationSettings,
+    volumes: &VolumeOptimization,
+    ratios: &ShapeOptimization,
+) -> Result<Vec<String>, String> {
+    if s.spin_operation.is_some() {
+        return Err("a series of volumes and ratios does not go with an operation between the spins yet".into());
+    }
+    if s.position_optimization.is_some() {
+        return Err(
+            "the positions are not optimized on a grid of volumes and ratios yet: with a series of volumes or \
+             of ratios alone they are"
+                .into(),
+        );
+    }
+    if volumes.order.is_some() {
+        return Err(
+            "the order of the Birch-Murnaghan form does not apply to volumes and ratios together: their \
+             energies are fitted with a harmonic surface in a and c"
+                .into(),
+        );
+    }
+    if !(0.5..=15.0).contains(&volumes.range_percent) || !(0.5..=15.0).contains(&ratios.range_percent) {
+        return Err(format!(
+            "on a grid the ranges of the volume and of c/a must be between 0.5 and 15 per cent (the surface is \
+             harmonic), got {} and {}",
+            volumes.range_percent, ratios.range_percent
+        ));
+    }
+    if !(3..=9).contains(&volumes.points) || !(3..=9).contains(&ratios.points) {
+        return Err(format!(
+            "on a grid the numbers of volumes and of ratios must be between 3 and 9 each, got {} and {}",
+            volumes.points, ratios.points
+        ));
+    }
+    let spread = |range: f64, points: u32| -> Vec<f64> {
+        (0..points)
+            .map(|n| -range + 2.0 * range * f64::from(n) / f64::from(points - 1))
+            .map(|c| (c * 100.0).round() / 100.0 + 0.0)
+            .collect()
+    };
+    let list = |changes: Vec<f64>| changes.iter().map(f64::to_string).collect::<Vec<_>>().join(",");
+    let mut out = vec![
+        "-volumes".to_string(),
+        list(spread(volumes.range_percent, volumes.points)),
+        "-coa".to_string(),
+        list(spread(ratios.range_percent, ratios.points)),
+    ];
+    match (volumes.refinements, ratios.refinements) {
+        (Some(a), Some(b)) if a != b => {
+            return Err(format!(
+                "the refinements of the grid are given twice and differ: {a} with the volumes, {b} with the ratios"
+            ))
+        }
+        (Some(n @ 0..=5), _) | (None, Some(n @ 0..=5)) => out.extend(["-refine".to_string(), n.to_string()]),
+        (None, None) => {}
+        (Some(n), _) | (None, Some(n)) => return Err(format!("the refinements are 0 to 5, got {n}")),
+    }
+    for (option, tolerance, what) in [
+        ("-vtol", volumes.tolerance_percent, "the volume"),
+        ("-ctol", ratios.tolerance_percent, "c/a"),
+    ] {
+        match tolerance {
+            None => {}
+            Some(t) if (0.01..=5.0).contains(&t) => out.extend([option.to_string(), t.to_string()]),
+            Some(t) => {
+                return Err(format!(
+                    "the tolerance of {what} must be between 0.01 and 5 per cent, got {t}"
+                ))
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The options of `wienx calculate` for a series: `-volumes …` for one of volumes, `-coa …` for one of
-/// ratios c/a.
+/// ratios c/a, both for a grid of every volume at every ratio.
 ///
 /// # Errors
 /// A message for the first value out of range, if both series are asked for, or if the calculation is an
 /// antiferromagnetic one with an operation between the spins (the series is not validated for it).
 pub fn volume_options(settings: Option<&CalculationSettings>) -> Result<Option<Vec<String>>, String> {
     if let Some((s, v)) = settings.and_then(|s| s.shape_optimization.as_ref().map(|v| (s, v))) {
-        return shape_options(s, v).map(Some);
+        return match &s.volume_optimization {
+            Some(volumes) => grid_options(s, volumes, v).map(Some),
+            None => shape_options(s, v).map(Some),
+        };
     }
     let Some((s, v)) = settings.and_then(|s| s.volume_optimization.as_ref().map(|v| (s, v))) else {
         return Ok(None);
@@ -1967,9 +2041,62 @@ mod tests {
             let refused = of(json!({ "shape_optimization": body })).unwrap_err();
             assert!(refused.contains(word), "{refused}");
         }
-        let both = of(json!({ "shape_optimization": { "range_percent": 4, "points": 5 },
-            "volume_optimization": { "range_percent": 6, "points": 5 } }));
-        assert!(both.unwrap_err().contains("do not go together"));
+        // with a series of volumes: a grid, every volume at every ratio
+        let both = of(
+            json!({ "shape_optimization": { "range_percent": 4, "points": 3, "tolerance_percent": 0.2 },
+            "volume_optimization": { "range_percent": 6, "points": 5, "refinements": 2 } }),
+        );
+        assert_eq!(
+            both.unwrap().unwrap(),
+            [
+                "-volumes",
+                "-6,-3,0,3,6",
+                "-coa",
+                "-4,0,4",
+                "-refine",
+                "2",
+                "-ctol",
+                "0.2"
+            ]
+        );
+        for (volumes, ratios, extra, word) in [
+            (
+                json!({ "range_percent": 6, "points": 5, "order": 2 }),
+                json!({ "range_percent": 4, "points": 3 }),
+                json!({}),
+                "harmonic surface",
+            ),
+            (
+                json!({ "range_percent": 20, "points": 5 }),
+                json!({ "range_percent": 4, "points": 3 }),
+                json!({}),
+                "between 0.5 and 15",
+            ),
+            (
+                json!({ "range_percent": 6, "points": 10 }),
+                json!({ "range_percent": 4, "points": 3 }),
+                json!({}),
+                "between 3 and 9",
+            ),
+            (
+                json!({ "range_percent": 6, "points": 5, "refinements": 1 }),
+                json!({ "range_percent": 4, "points": 3, "refinements": 2 }),
+                json!({}),
+                "differ",
+            ),
+            (
+                json!({ "range_percent": 6, "points": 5 }),
+                json!({ "range_percent": 4, "points": 3 }),
+                json!({ "position_optimization": {} }),
+                "positions are not optimized on a grid",
+            ),
+        ] {
+            let mut body = extra;
+            body["volume_optimization"] = volumes;
+            body["shape_optimization"] = ratios;
+            let refused = of(body).unwrap_err();
+            assert!(refused.contains(word), "{refused}");
+        }
     }
 
     #[test]

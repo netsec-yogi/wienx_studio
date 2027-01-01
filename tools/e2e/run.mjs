@@ -1068,6 +1068,80 @@ try {
     await page.getByLabel("Content of case.outputcoa").getByText(/Energy against c\/a at constant volume/).waitFor();
   });
 
+  await step("volume and c/a together: the real engine runs three volumes at three ratios of hcp magnesium, fits the harmonic surface and ends at its minimum", async () => {
+    await api("POST", "/projects", { name: "Volume and shape" });
+    await page.goto(`${base}/#/jobs`);
+    await page.reload();
+    await page.getByRole("heading", { level: 1, name: "Job Manager" }).waitFor();
+    await page.getByRole("button", { name: "New calculation" }).first().click();
+    await dialog.getByLabel("Project").selectOption({ label: "Volume and shape" });
+    await dialog.locator("input[type=file]").setInputFiles(join(here, "../../validation/golden/optimize_mg/mg.struct"));
+    await dialog.getByText(/\.struct \(/).waitFor();
+    await dialog.getByLabel("Name").fill("mg grid");
+    await dialog.getByLabel("Kind of calculation").selectOption({ label: "Volume and cell shape optimization: every volume at every c/a" });
+    assert.equal(await dialog.getByLabel("Birch–Murnaghan form").count(), 0);
+    await dialog.getByLabel("Range of the volume (± %)").fill("4");
+    await dialog.getByLabel("Number of volumes").fill("3");
+    await dialog.getByLabel("Range of c/a (± %)").fill("4");
+    await dialog.getByLabel("Number of ratios").fill("3");
+    await dialog.getByText(/^9 whole cycles/).waitFor();
+    await dialog.getByLabel("Energy convergence (Ry)").fill("0.00001");
+    await dialog.getByLabel("k-points in the whole Brillouin zone").fill("100");
+    await dialog.getByLabel("Broadening (Ry)").fill("0.008");
+    await dialog.getByRole("button", { name: "Start calculation" }).click();
+    await page.getByRole("heading", { level: 1, name: "mg grid" }).waitFor();
+    const job = (await api("GET", "/jobs")).body.find((j) => j.job.name === "mg grid");
+    let done = null;
+    for (let n = 0; n < 2400 && done === null; n += 1) {
+      const now = (await api("GET", `/jobs/${job.job.id}`)).body;
+      if (now.job.state !== "running" && now.job.state !== "queued") done = now;
+      else await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.ok(done !== null, "the grid does not end");
+    assert.deepEqual([done.job.state, done.result], ["completed", "converged"]);
+    assert.deepEqual(done.job.volume_options, ["-volumes", "-4,0,4", "-coa", "-4,0,4", "-refine", "1", "-vtol", "0.1", "-ctol", "0.1"]);
+    assert.deepEqual([done.eos, done.shape], [null, null]);
+    const records = done.volume_records;
+    assert.equal(records.length, 10);
+    assert.ok(records.every((r) => r.vary === "both" && r.state === "finished"));
+    // volume outer, ratio inner; the ratio changes at constant volume and the volume at constant ratio
+    assert.deepEqual(records.slice(0, 9).map((r) => [r.change_percent, r.ratio_change_percent]), [-4, 0, 4].flatMap((v) => [-4, 0, 4].map((c) => [v, c])));
+    assert.ok(Math.abs(records[0].volume / records[2].volume - 1) < 1e-6 && Math.abs(records[0].ratio / records[6].ratio - 1) < 1e-6);
+    assert.ok(Math.abs(records[8].volume / records[4].volume - 1.04) < 1e-5 && Math.abs(records[8].ratio / records[4].ratio - 1.04) < 1e-6);
+    const fit = done.surface;
+    assert.deepEqual([fit.final, fit.minimum, fit.bracketed, fit.overdetermined, fit.points.length, fit.grid.energies.length, fit.grid.energies[0].length], [true, true, true, true, 10, 25, 25]);
+    assert.ok(fit.eigenvalues[0] > 0 && fit.eigenvalues[1] >= fit.eigenvalues[0]);
+    // what the surface says, from its own parameters: the energy at every point less the calculated one
+    const [x2, x4, x6] = fit.curvatures;
+    for (const point of fit.points) {
+      const [da, dc] = [point.lattice[0] - fit.stationary_lattice[0], point.lattice[2] - fit.stationary_lattice[2]];
+      const energy = fit.stationary_energy + x2 * da * da + x4 * dc * dc + x6 * da * dc;
+      assert.ok(Math.abs(energy - point.energy - point.difference) < 1e-9, `${energy - point.energy} ${point.difference}`);
+    }
+    assert.ok(Math.abs(fit.lattice[2] / fit.lattice[0] - fit.ratio) < 1e-9 && Math.abs(fit.lattice[0] - 6.05) < 0.05);
+    // the refinement was calculated at the minimum of the surface of the grid
+    assert.equal(records[9].refinement, true);
+    assert.ok(Math.abs(records[9].change_percent - fit.change_percent) < 0.5 && Math.abs(records[9].ratio_change_percent - fit.ratio_change_percent) < 0.5);
+    // the page opens on the surface
+    await page.reload();
+    await page.getByRole("tab", { name: "Volume and c/a", selected: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Equation of state" }).count(), 0);
+    await page.getByRole("img", { name: new RegExp(`10 calculated points and the fitted harmonic surface with its minimum at ${fit.volume.toFixed(3).replace(".", "\\.")} cubic bohr and c/a ${fit.ratio.toFixed(5).replace(".", "\\.")}`) }).waitFor();
+    await page.getByText(`${fit.energy.toFixed(6)} Ry`).waitFor();
+    assert.equal(await page.locator(".eos__point").count(), 10);
+    assert.equal(await page.locator(".surface__cell").count(), 625);
+    const rows = page.getByRole("table", { name: "Points of the grid" }).getByRole("row");
+    assert.equal(await rows.count(), 11);
+    await rows.nth(1).getByText(records[0].lattice[2].toFixed(6)).waitFor();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export points and fit (CSV)" }).click()]);
+    const csv = readFileSync(await download.path(), "utf8").split("\n");
+    assert.equal(csv[5], "volume_change_percent,ratio_change_percent,a_bohr,c_bohr,c_over_a,volume_bohr3,energy_Ry,surface_minus_energy_Ry");
+    assert.equal(csv[6].split(",")[6], String(fit.points[0].energy));
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "case.outputvc", exact: true }).click();
+    await page.getByLabel("Content of case.outputvc").getByText(/harmonic surface/).waitFor();
+  });
+
   await step("a position optimization: the real engine moves two atoms until the forces are below the threshold, and the page shows every geometry", async () => {
     await api("POST", "/projects", { name: "SiGe positions" });
     await page.goto(`${base}/#/jobs`);

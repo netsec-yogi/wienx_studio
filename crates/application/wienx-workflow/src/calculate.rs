@@ -280,10 +280,17 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         }
     }
     let series = match (volumes, ratios) {
+        (Some(volumes), Some(ratios)) if eos_order.is_none() => Some(Series::of_both(
+            volumes,
+            ratios,
+            refinements,
+            volume_tolerance,
+            ratio_tolerance,
+        )?),
         (Some(_), Some(_)) => {
             return Err(Error::Invalid(
-                "-volumes and -coa do not go together: volume and c/a at once (x optimize, choice 8) are not \
-                 available; optimize one, then the other from the result"
+                "-eos does not go with -volumes and -coa together: the energies of the grid are fitted with a \
+                 harmonic surface in a and c, not with an equation of state"
                     .into(),
             ));
         }
@@ -322,6 +329,13 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         }
         None => None,
     };
+    if relaxation.is_some() && series.as_ref().is_some_and(|s| s.vary == Vary::Both) {
+        return Err(Error::Invalid(
+            "-positions does not go with -volumes and -coa together yet (the grid with optimized positions is not \
+             validated); it goes with either alone"
+                .into(),
+        ));
+    }
     if relaxation.is_some() && (post || between.is_some() || for_scf.contains(&"-fsm")) {
         return Err(Error::Invalid(
             "-positions does not go with -post, and not yet with -afm or a fixed spin moment (the forces are not \
@@ -734,7 +748,7 @@ fn stages(
     let template = match &series {
         Some((series, _)) => {
             let template = volume::template(case, !done)?.0;
-            if series.vary == Vary::Ratio {
+            if series.vary != Vary::Volume {
                 volume::ratio_allowed(&template)?;
             }
             Some(template)
@@ -745,7 +759,7 @@ fn stages(
     // For a series of volumes: at its largest volume, where the basis is largest
     let largest = series
         .as_ref()
-        .filter(|(s, _)| s.vary == Vary::Volume)
+        .filter(|(s, _)| s.vary != Vary::Ratio)
         .and_then(|(s, _)| s.changes.iter().copied().max_by(f64::total_cmp))
         .filter(|change| *change > 0.0);
     let estimate = match (&template, largest) {
@@ -2148,12 +2162,21 @@ fn volumes_in(record: &str, vary: Vary) -> Vec<Point> {
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|e| e["event"] == "volume" && e["state"] == "finished")
         // a series of the other kind in the record is not this one
-        .filter(|e| (e["vary"] == "ratio") == (vary == Vary::Ratio))
+        .filter(|e| e["vary"].as_str().unwrap_or("volume") == vary.word())
         .filter_map(|e| {
+            let plane = match vary {
+                Vary::Both => Some([
+                    e["ratio_change_percent"].as_f64()?,
+                    e["lattice"][0].as_f64()?,
+                    e["lattice"][2].as_f64()?,
+                ]),
+                _ => None,
+            };
             Some(Point {
                 change: e["change_percent"].as_f64()?,
                 volume: e["volume"].as_f64()?,
                 energy: e["energy"].as_f64()?,
+                plane,
             })
         })
         .collect()
@@ -2188,6 +2211,60 @@ fn eos_event(points: &[Point], fit: &Fit, series: &Series, initial: [f64; 3], la
         "lattice": lattice, "lattice_angstrom": lattice.map(|a| a * BOHR), "volume_angstrom3": fit.volume * BOHR.powi(3),
         "settled": series.settled(points, fit), "tolerance_percent": series.tolerance, "final": last,
         "points": table, "curve": curve })
+}
+
+/// The event of the surface fitted to a grid of volumes and ratios: its parameters, the minimum in the terms
+/// of the series with the lattice parameters there, the points with their distance from the surface, and the
+/// surface itself on 25 by 25 changes of volume and ratio, from a tenth of the width below the smallest of
+/// each to a tenth above the largest, so that whoever draws it needs no formula.
+fn surface_event(points: &[Point], fit: &wienx_scf::surface::Fit, series: &Series, last: bool) -> Value {
+    let minimum = volume::Minimum::of(points, fit);
+    let reference = volume::grid_reference(points).unwrap_or([1.0; 3]);
+    let axis = |of: &dyn Fn(&Point) -> f64| -> Vec<f64> {
+        let (low, high) = points
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(of(p)), h.max(of(p))));
+        let (from, width) = (low - 0.1 * (high - low), 1.2 * (high - low));
+        (0..25).map(|n| from + width * f64::from(n) / 24.0).collect()
+    };
+    let (volumes, ratios) = (axis(&|p| p.change), axis(&|p| p.plane.map_or(0.0, |x| x[0])));
+    // one row for every change of c/a, along it the changes of the volume
+    let energies: Vec<Vec<f64>> = ratios
+        .iter()
+        .map(|r| {
+            volumes
+                .iter()
+                .map(|v| {
+                    let (a, c) = volume::grid_lattice(reference, *v, *r);
+                    fit.energy_at(a, c)
+                })
+                .collect()
+        })
+        .collect();
+    let table: Vec<Value> = points
+        .iter()
+        .filter_map(|p| p.plane.map(|x| (p, x)))
+        .map(|(p, [r, a, c])| {
+            json!({ "change_percent": p.change, "ratio_change_percent": r, "lattice": [a, a, c], "ratio": c / a,
+                "volume": p.volume, "energy": p.energy, "difference": fit.energy_at(a, c) - p.energy })
+        })
+        .collect();
+    let found = minimum.is_some();
+    json!({ "event": "surface", "stationary_energy": fit.energy, "stationary_lattice": [fit.a, fit.a, fit.c],
+        "curvatures": fit.curvatures, "eigenvalues": fit.eigenvalues,
+        "sigma": fit.sigma, "largest_difference": fit.largest, "overdetermined": fit.overdetermined,
+        "minimum": found,
+        "energy": found.then_some(fit.energy),
+        "lattice": found.then_some([fit.a, fit.a, fit.c]),
+        "lattice_angstrom": found.then_some([fit.a * BOHR, fit.a * BOHR, fit.c * BOHR]),
+        "volume": minimum.map(|m| m.volume), "volume_angstrom3": minimum.map(|m| m.volume * BOHR.powi(3)),
+        "ratio": minimum.map(|m| m.ratio),
+        "change_percent": minimum.map(|m| m.volume_change), "ratio_change_percent": minimum.map(|m| m.ratio_change),
+        "bracketed": minimum.is_some_and(|m| Series::surface_bracketed(points, &m)),
+        "settled": minimum.is_some_and(|m| series.surface_settled(points, &m)),
+        "tolerance_percent": series.tolerance, "ratio_tolerance_percent": series.ratio_tolerance, "final": last,
+        "points": table,
+        "grid": { "changes_percent": volumes, "ratio_changes_percent": ratios, "energies": energies } })
 }
 
 /// The event of the fit of a series of ratios: the polynomial, its minimum with the lattice parameters there,
@@ -2254,20 +2331,24 @@ fn volumes(
     let filled = |ending: &str| std::fs::metadata(format!("{case}.{ending}")).is_ok_and(|m| m.len() > 0);
     let spin_polarized = filled("clmup") && filled("clmdn");
     let ratio = series.vary == Vary::Ratio;
-    let (what, all) = if ratio {
-        ("ratio c/a", "ratios")
-    } else {
-        ("volume", "volumes")
-    };
-    let place = |change: f64| -> Result<String> {
-        let name = series.name(case, change);
+    let grid = series.vary == Vary::Both;
+    let place = |point: (f64, f64)| -> Result<String> {
+        let name = series.name_of(case, point);
         programs::replace(
             &format!("{name}.struct"),
-            &volume::bytewise(&series.changed(initial, change)?),
+            &volume::bytewise(&series.changed(initial, point)?),
         )?;
         if let Some((i, j, d)) = programs::overlaps(&format!("{name}.struct"))?.first() {
+            let (what, all) = match series.vary {
+                Vary::Volume => (format!("the volume changed by {} per cent", point.0), "volumes"),
+                Vary::Ratio => (format!("the ratio c/a changed by {} per cent", point.0), "ratios"),
+                Vary::Both => (
+                    format!("the volume changed by {} and c/a by {} per cent", point.0, point.1),
+                    "volumes and ratios",
+                ),
+            };
             return Err(Error::Invalid(format!(
-                "with the {what} changed by {change} per cent the spheres of atoms {} and {} overlap (distance {d:.5} \
+                "with {what} the spheres of atoms {} and {} overlap (distance {d:.5} \
                  bohr): the series needs smaller spheres from the start (initialisation with -red), the same for \
                  all {all}",
                 i + 1,
@@ -2277,27 +2358,55 @@ fn volumes(
         Ok(name)
     };
     // the smallest volume is tested before anything runs; of a series of ratios both ends, where the cell
-    // is shortest along c and shortest in the plane
-    if let Some(smallest) = series.changes.iter().copied().min_by(f64::total_cmp) {
-        place(smallest)?;
-    }
-    if let Some(largest) = series.changes.iter().copied().max_by(f64::total_cmp).filter(|_| ratio) {
-        place(largest)?;
+    // is shortest along c and shortest in the plane; of a grid the smallest volume at both ends of the ratios
+    let ends = |all: &[f64]| {
+        (
+            all.iter().copied().fold(f64::MAX, f64::min),
+            all.iter().copied().fold(f64::MIN, f64::max),
+        )
+    };
+    let (smallest, largest) = ends(&series.changes);
+    match series.vary {
+        Vary::Volume => {
+            place((smallest, 0.0))?;
+        }
+        Vary::Ratio => {
+            place((smallest, 0.0))?;
+            place((largest, 0.0))?;
+        }
+        Vary::Both => {
+            let (low, high) = ends(&series.ratios);
+            place((smallest, low))?;
+            place((smallest, high))?;
+        }
     }
     let initial_ratio = if ratio { Some(volume::ratio(initial)?) } else { None };
     let ratio_of = |change: f64| initial_ratio.map(|r| r * (1.0 + change / 100.0));
-    let vary = if ratio { "ratio" } else { "volume" };
+    let vary = series.vary.word();
+    let size = series.size();
     let mut points = finished;
     let mut iterations = before;
     let mut for_scf = for_scf.to_vec();
     for_scf.retain(|o| *o != "-NI");
-    while let Some(change) = series.next(&points)? {
-        let (number, refinement) = (points.len() + 1, points.len() >= series.changes.len());
-        let name = place(change)?;
-        record.add(
-            json!({ "event": "volume", "state": "started", "number": number, "of": series.changes.len(),
-            "change_percent": change, "refinement": refinement, "vary": vary, "ratio": ratio_of(change) }),
-        );
+    while let Some((change, ratio_change)) = series.next_point(&points)? {
+        let (number, refinement) = (points.len() + 1, points.len() >= size);
+        let name = place((change, ratio_change))?;
+        // of a grid: the lattice parameters of the struct file of the point, which the surface is fitted in
+        let plane = if grid {
+            let [a, _, c] = volume::lattice(&volume::read_bytewise(&format!("{name}.struct"))?)?;
+            Some([ratio_change, a, c])
+        } else {
+            None
+        };
+        let on_grid = plane.map(|[r, a, c]| (r, [a, a, c], c / a));
+        let mut started = json!({ "event": "volume", "state": "started", "number": number, "of": size,
+            "change_percent": change, "refinement": refinement, "vary": vary, "ratio": ratio_of(change) });
+        if let Some((r, lattice, ratio)) = on_grid {
+            started["ratio_change_percent"] = json!(r);
+            started["lattice"] = json!(lattice);
+            started["ratio"] = json!(ratio);
+        }
+        record.add(started);
         wienx_core::files::copy(format!("{name}.struct"), &structure)?;
         // the starting density of this volume, and a file of the cycle that holds this volume only
         programs::dstart(case, &[])?;
@@ -2329,6 +2438,7 @@ fn volumes(
             change,
             volume: number_of(":VOL")?,
             energy: number_of(":ENE")?,
+            plane,
         };
         for ending in ["scf", "clmsum", "clmup", "clmdn"] {
             if filled(ending) {
@@ -2336,11 +2446,31 @@ fn volumes(
             }
         }
         points.push(point);
-        record.add(
-            json!({ "event": "volume", "state": "finished", "number": number, "of": series.changes.len(),
+        let mut ended = json!({ "event": "volume", "state": "finished", "number": number, "of": size,
             "change_percent": change, "refinement": refinement, "volume": point.volume, "energy": point.energy,
-            "energy_text": last(case, ":ENE"), "vary": vary, "ratio": ratio_of(change) }),
-        );
+            "energy_text": last(case, ":ENE"), "vary": vary, "ratio": ratio_of(change) });
+        if let Some((r, lattice, ratio)) = on_grid {
+            ended["ratio_change_percent"] = json!(r);
+            ended["lattice"] = json!(lattice);
+            ended["ratio"] = json!(ratio);
+        }
+        record.add(ended);
+        if grid {
+            // the input of eosfit6, and the surface as soon as the grid is through
+            let (energies, parameters) = volume::surface_files(&points);
+            programs::replace(&format!("{case}.ene"), energies.as_bytes())?;
+            programs::replace(&format!("{case}.latparam"), parameters.as_bytes())?;
+            if points.len() >= size {
+                let fit = volume::surface_fit(&points)?;
+                let more = series.next_point(&points)?.is_some();
+                record.add(surface_event(&points, &fit, series, !more));
+                programs::replace(
+                    &format!("{case}.outputvc"),
+                    volume::surface_report(&points, &fit).as_bytes(),
+                )?;
+            }
+            continue;
+        }
         if let Some(initial_ratio) = initial_ratio {
             // the fit so far, as soon as the series is through
             if points.len() >= series.changes.len() {
@@ -2362,7 +2492,7 @@ fn volumes(
             programs::replace(&format!("{case}.outputeos"), text.as_bytes())?;
         }
     }
-    if points.len() < series.changes.len() {
+    if points.len() < size {
         return Err(Error::Invalid("the series ended before its last point".into()));
     }
     Ok(End::Converged)

@@ -474,10 +474,13 @@ export interface VolumeRecord {
   of: number;
   change_percent: number;
   refinement: boolean;
-  /** "ratio": a point of a series of ratios c/a at constant volume; the change is then that of c/a. */
-  vary?: "volume" | "ratio";
-  /** Of a series of ratios: c/a of this point. */
+  /** "ratio": a point of a series of ratios c/a at constant volume; the change is then that of c/a. "both": a point of a grid of volumes and ratios. */
+  vary?: "volume" | "ratio" | "both";
+  /** Of a series of ratios or a grid: c/a of this point. */
   ratio?: number | null;
+  /** Of a grid: the change of c/a in per cent (change_percent is that of the volume), and a, b, c of the point in bohr. */
+  ratio_change_percent?: number;
+  lattice?: [number, number, number];
   /** bohr³, from the :VOL line; only when finished. */
   volume?: number;
   energy?: number;
@@ -540,6 +543,41 @@ export interface ShapeFit {
   curve: [number, number][];
 }
 
+/** The harmonic surface fitted to the energies of a grid of volumes and ratios, as the engine made it: E = x1 + x2(a-x3)² + x4(c-x5)² + x6(a-x3)(c-x5), Ry and bohr. */
+export interface SurfaceFit {
+  /** x1, and a (= b) and c at the stationary point (x3, x3, x5). */
+  stationary_energy: number;
+  stationary_lattice: [number, number, number];
+  /** x2, x4, x6. */
+  curvatures: [number, number, number];
+  /** Of [[x2, x6/2], [x6/2, x4]], the smaller first; both positive for a minimum. */
+  eigenvalues: [number, number];
+  /** Root of the sum of squared differences over the number of points less one, as eosfit6 prints it. */
+  sigma: number;
+  largest_difference: number;
+  /** false: six points for six parameters. */
+  overdetermined: boolean;
+  /** Whether the stationary point is a minimum; the fields below are null if it is not. */
+  minimum: boolean;
+  energy: number | null;
+  lattice: [number, number, number] | null;
+  lattice_angstrom: [number, number, number] | null;
+  volume: number | null;
+  volume_angstrom3: number | null;
+  ratio: number | null;
+  /** The minimum from the structure given: change of the volume and of c/a, per cent. */
+  change_percent: number | null;
+  ratio_change_percent: number | null;
+  bracketed: boolean;
+  settled: boolean;
+  tolerance_percent: number;
+  ratio_tolerance_percent: number;
+  final: boolean;
+  points: { change_percent: number; ratio_change_percent: number; lattice: [number, number, number]; ratio: number; volume: number; energy: number; difference: number }[];
+  /** The surface on a grid: energies[row][column] at ratio_changes_percent[row] and changes_percent[column]. */
+  grid: { changes_percent: number[]; ratio_changes_percent: number[]; energies: number[][] };
+}
+
 export interface JobEnd {
   result: JobResult;
   energy?: string | null;
@@ -558,6 +596,8 @@ export interface JobDetail extends JobSummary {
   eos?: EquationOfState | null;
   /** Of a series of ratios c/a: the last fit. */
   shape?: ShapeFit | null;
+  /** Of a grid of volumes and ratios: the last fitted surface. */
+  surface?: SurfaceFit | null;
   /** Of an optimization of the atomic positions: every geometry begun, in the order of the calculation. */
   geometry_records?: GeometryRecord[];
   relaxation?: RelaxationRecord | null;
@@ -882,7 +922,7 @@ export interface CalculationSettings {
   nn_factor?: string;
   /** With it the calculation is a series of volumes with the fit of the equation of state. */
   volume_optimization?: VolumeOptimization;
-  /** With it the calculation is a series of ratios c/a at constant volume; not together with a series of volumes. */
+  /** With it the calculation is a series of ratios c/a at constant volume; together with volume_optimization, every volume at every ratio. */
   shape_optimization?: ShapeOptimization;
   /** With it the atomic positions are optimized; with a series of volumes, at every volume. */
   position_optimization?: PositionOptimization;

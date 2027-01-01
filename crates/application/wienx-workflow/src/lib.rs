@@ -236,6 +236,14 @@ const USAGE: &str = "usage:
                                     rhombohedral and tetragonal lattices; the original does not test the
                                     lattice. The series is run by wienx calculate -coa; the other choices
                                     of x optimize (b/a, several parameters at once) are not available
+  wienx optimize CASE -volumes P1,P2,... -coa Q1,Q2,...
+                                    the struct files of every volume at every ratio (x optimize, choice
+                                    8): CASE_v+c_P_Q.struct, such as mg_v+c___-3.00___2.00.struct
+  wienx parabolfit CASE             the harmonic surface in two lattice parameters (parabolfit_lapw -t 2
+                                    with eosfit6) fitted to the energies in CASE.ene (one per line, Ry)
+                                    and the lattice parameters a and c in CASE.latparam (bohr): found
+                                    directly as the least-squares solution, where eosfit6 iterates within
+                                    4 % of the lowest point. Three and four parameters are not available
   wienx eosfit CASE [-eos 2|3]      the Birch-Murnaghan equation of state (third order, or second with B'=4)
                                     fitted to the volumes (bohr^3) and energies (Ry) in CASE.vol; writes
                                     CASE.outputeos. The bulk modulus is in GPa with 1 Ry/bohr^3 = 14710.5 GPa
@@ -562,7 +570,16 @@ const USAGE: &str = "usage:
                                     times (default 1), the ratio of its minimum is calculated too, unless
                                     the ratio calculated last lies within -ctol per cent of it (default
                                     0.1). Writes CASE.outputcoa; the k-mesh is that of the ratio given.
-                                    Not together with -volumes
+                                    -volumes and -coa together: every volume at every ratio (x optimize,
+                                    choice 8; at least 3 of each, at most 81 calculations; files
+                                    CASE_v+c_P_Q.*). The harmonic surface of parabolfit_lapw -t 2 and
+                                    eosfit6, E = x1 + x2(a-x3)^2 + x4(c-x5)^2 + x6(a-x3)(c-x5), is fitted
+                                    to the energies and, at most -refine times, its minimum is calculated
+                                    too, unless the point calculated last lies within -vtol of its volume
+                                    and -ctol of its ratio. Writes CASE.ene and CASE.latparam (the input
+                                    of eosfit6) and CASE.outputvc. The surface has no odd or higher
+                                    terms: it holds in a narrow range around the minimum. Not with -eos,
+                                    not with -positions
                                     -positions: the atomic positions are optimized at fixed cell (in place
                                     of min_lapw and mini of WIEN2k, with steps of its own). Every geometry
                                     is a cycle that ends with total forces (wienx scf -fc, with half of
@@ -739,6 +756,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ["spheres", case, ref options @ ..] => spheres::spheres(case, options),
         ["optimize", case, ref options @ ..] => volume::optimize(case, options),
         ["eosfit", case, ref options @ ..] => volume::eosfit(case, options),
+        ["parabolfit", case, ref options @ ..] => volume::parabolfit(case, options),
         ["lapw2", case, ref options @ ..] => programs::lapw2(case, options),
         ["lapwso", case, ref options @ ..] => programs::lapwso(case, options),
         ["spaghetti", case, ref options @ ..] => programs::spaghetti(case, options),

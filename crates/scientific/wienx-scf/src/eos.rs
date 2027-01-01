@@ -76,23 +76,26 @@ impl Fit {
     }
 }
 
-/// Solves the normal equations of a polynomial fit of degree `degree` to the points `(t, e)`: the
-/// coefficients from the constant on. Gaussian elimination with pivoting on a handful of unknowns.
-pub(crate) fn polynomial(t: &[f64], e: &[f64], degree: usize) -> Option<Vec<f64>> {
-    let n = degree + 1;
+/// Linear least squares: the coefficients `c` that make `sum_k c_k rows[i][k]` closest to `e[i]`, from the
+/// normal equations by Gaussian elimination with pivoting. For a handful of unknowns in scaled variables.
+pub(crate) fn least_squares(rows: &[Vec<f64>], e: &[f64]) -> Option<Vec<f64>> {
+    let n = rows.first()?.len();
     let mut a = vec![vec![0.0_f64; n + 1]; n];
-    for (ti, ei) in t.iter().zip(e) {
-        let powers: Vec<f64> = (0..n).map(|k| ti.powi(k as i32)).collect();
+    for (row, ei) in rows.iter().zip(e) {
         for i in 0..n {
             for j in 0..n {
-                a[i][j] += powers[i] * powers[j];
+                a[i][j] += row[i] * row[j];
             }
-            a[i][n] += powers[i] * ei;
+            a[i][n] += row[i] * ei;
         }
     }
+    let scale = a
+        .iter()
+        .map(|row| row[..n].iter().fold(0.0_f64, |m, v| m.max(v.abs())))
+        .fold(0.0, f64::max);
     for column in 0..n {
         let pivot = (column..n).max_by(|i, j| a[*i][column].abs().total_cmp(&a[*j][column].abs()))?;
-        if a[pivot][column].abs() < 1e-300 {
+        if a[pivot][column].abs() <= 1e-12 * scale {
             return None;
         }
         a.swap(column, pivot);
@@ -107,6 +110,15 @@ pub(crate) fn polynomial(t: &[f64], e: &[f64], degree: usize) -> Option<Vec<f64>
         }
     }
     Some((0..n).map(|i| a[i][n] / a[i][i]).collect())
+}
+
+/// A polynomial fit of degree `degree` to the points `(t, e)`: the coefficients from the constant on.
+pub(crate) fn polynomial(t: &[f64], e: &[f64], degree: usize) -> Option<Vec<f64>> {
+    let rows: Vec<Vec<f64>> = t
+        .iter()
+        .map(|ti| (0..=degree).map(|k| ti.powi(k as i32)).collect())
+        .collect();
+    least_squares(&rows, e)
 }
 
 /// Fits the Birch-Murnaghan form to points `(volume in bohr³, energy in Ry)`.

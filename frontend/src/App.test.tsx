@@ -5,7 +5,7 @@ import { App } from "./App";
 import { formatBytes } from "./lib/format";
 import { cornerName } from "./pages/jobs/BandPlot";
 import { JOB, PHONONS, PROJECT, SETTINGS, installFakeBackend } from "./test/fakeBackend";
-import type { BandStructure, CalculationSettings, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra, PlasmaFrequencyMesh, ShapeFit } from "./types/api";
+import type { BandStructure, CalculationSettings, DensityOfStates, EquationOfState, GeometryRecord, JobDetail, OpticalComponent, OpticalSpectra, PlasmaFrequencyMesh, ShapeFit, SurfaceFit } from "./types/api";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -1002,6 +1002,140 @@ describe("calculations", () => {
     window.location.hash = "#/jobs/j-flat";
     render(<App />);
     expect(await screen.findByText(/The fitted curve has no minimum between the ratios calculated/)).toBeTruthy();
+    expect(screen.queryByText("c/a at the minimum")).toBeNull();
+  });
+
+  it("sends a volume and cell shape optimization as a grid, within the bounds of the harmonic surface", async () => {
+    const backend = installFakeBackend();
+    window.localStorage.setItem("wienx.currentProject", PROJECT.id);
+    window.location.hash = "#/jobs";
+    render(<App />);
+    expect(await screen.findByText("No calculations yet")).toBeTruthy();
+    const [open] = screen.getAllByRole("button", { name: "New calculation" });
+    if (open === undefined) throw new Error("the button is missing");
+    fireEvent.click(open);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "grid" } });
+    fireEvent.change(dialog.getByLabelText("Kind of calculation"), { target: { value: "volume_shape" } });
+    // both series, no form of the equation of state, and the number of cycles said
+    expect(dialog.queryByLabelText("Birch–Murnaghan form")).toBeNull();
+    expect(dialog.getByText(/^25 whole cycles, each from a new starting density/)).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("Number of volumes"), { target: { value: "11" } });
+    fireEvent.change(dialog.getByLabelText("Range of the volume (± %)"), { target: { value: "20" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    expect(await dialog.findByText("The number of volumes must be a whole number from 3 to 9.")).toBeTruthy();
+    expect(dialog.getByText("On a grid the range must be between 0.5 and 15 per cent.")).toBeTruthy();
+    expect(backend.requests("POST", "/jobs")).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Number of volumes"), { target: { value: "3" } });
+    fireEvent.change(dialog.getByLabelText("Range of the volume (± %)"), { target: { value: "4" } });
+    fireEvent.change(dialog.getByLabelText("Number of ratios"), { target: { value: "3" } });
+    expect(dialog.getByText(/^9 whole cycles/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Start calculation" }));
+    await waitFor(() => expect(backend.requests("POST", "/jobs")).toHaveLength(1));
+    const sent = backend.requests("POST", "/jobs")[0]?.body as { settings: Record<string, unknown> };
+    expect(sent.settings.volume_optimization).toEqual({ range_percent: 4, points: 3, refinements: 1, tolerance_percent: 0.1 });
+    expect(sent.settings.shape_optimization).toEqual({ range_percent: 4, points: 3, refinements: 1, tolerance_percent: 0.1 });
+    expect(sent.settings.position_optimization).toBeUndefined();
+  });
+
+  it("shows the harmonic surface the engine fitted to a grid of volumes and ratios, and says when it has no minimum", async () => {
+    const calculated: [number, number, number, number, number][] = [
+      [-4, -4, 6.0649, 9.452544, -801.3358647],
+      [-4, 0, 5.982932, 9.713324, -801.33660093],
+      [-4, 4, 5.905223, 9.970649, -801.33569958],
+      [0, -4, 6.147991, 9.582047, -801.33609178],
+      [0, 0, 6.0649, 9.8464, -801.33680768],
+      [0, 4, 5.986126, 10.10725, -801.33596186],
+      [4, -4, 6.228895, 9.708141, -801.33527482],
+      [4, 0, 6.14471, 9.975973, -801.33580027],
+      [4, 4, 6.0649, 10.240256, -801.33503202],
+    ];
+    const points = calculated.map(([change, ratioChange, a, c, energy]) => ({
+      change_percent: change,
+      ratio_change_percent: ratioChange,
+      lattice: [a, a, c] as [number, number, number],
+      ratio: c / a,
+      volume: 0.8660254 * a * a * c,
+      energy,
+      difference: 2.3e-5,
+    }));
+    const axis = [-4.8, -2.4, 0, 2.4, 4.8];
+    const surface: SurfaceFit = {
+      stationary_energy: -801.33683575,
+      stationary_lattice: [6.047166, 6.047166, 9.790128],
+      curvatures: [0.051178, 0.008636, 0.008808],
+      eigenvalues: [0.0081845, 0.0516287],
+      sigma: 5.29e-5,
+      largest_difference: 9.06e-5,
+      overdetermined: true,
+      minimum: true,
+      energy: -801.33683575,
+      lattice: [6.047166, 6.047166, 9.790128],
+      lattice_angstrom: [3.200023, 3.200023, 5.180712],
+      volume: 310.043628,
+      volume_angstrom3: 45.943725,
+      ratio: 1.618961,
+      change_percent: -1.1521,
+      ratio_change_percent: -0.2799,
+      bracketed: true,
+      settled: false,
+      tolerance_percent: 0.1,
+      ratio_tolerance_percent: 0.1,
+      final: true,
+      points,
+      grid: { changes_percent: axis, ratio_changes_percent: axis, energies: axis.map((ratio) => axis.map((volume) => -801.3368 + 1e-5 * (volume * volume + ratio * ratio))) },
+    };
+    const grid: JobDetail = {
+      ...JOB,
+      job: { ...JOB.job, id: "j-grid", name: "grid", volume_options: ["-volumes", "-4,0,4", "-coa", "-4,0,4"] },
+      volumes: 9,
+      volume_records: points.map((point, index) => ({
+        state: "finished" as const,
+        number: index + 1,
+        of: 9,
+        change_percent: point.change_percent,
+        ratio_change_percent: point.ratio_change_percent,
+        lattice: point.lattice,
+        refinement: false,
+        vary: "both" as const,
+        ratio: point.ratio,
+        volume: point.volume,
+        energy: point.energy,
+        energy_text: point.energy.toFixed(8),
+      })),
+      surface,
+      iteration_records: JOB.iteration_records.map((record) => ({ ...record, volume: 1 })),
+    };
+    const saddle: JobDetail = {
+      ...grid,
+      job: { ...grid.job, id: "j-saddle", name: "saddle" },
+      surface: { ...surface, minimum: false, eigenvalues: [-0.002, 0.05], energy: null, lattice: null, lattice_angstrom: null, volume: null, volume_angstrom3: null, ratio: null, change_percent: null, ratio_change_percent: null, bracketed: false },
+    };
+    installFakeBackend({ jobs: [grid, saddle, JOB] });
+    window.location.hash = "#/jobs/j-grid";
+    render(<App />);
+    const tab = await screen.findByRole("tab", { name: "Volume and c/a" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("tab", { name: "Equation of state" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Cell shape (c/a)" })).toBeNull();
+    expect(screen.getByRole("img", { name: /9 calculated points and the fitted harmonic surface with its minimum at 310\.044 cubic bohr and c\/a 1\.61896/ })).toBeTruthy();
+    expect(screen.getByText("310.0436 bohr³ (45.9437 Å³), -1.15 % from the volume given")).toBeTruthy();
+    expect(screen.getByText("1.618961, -0.28 % from c/a given")).toBeTruthy();
+    expect(screen.getByText(/Sigma 5\.3e-5 Ry, largest difference 9\.1e-5 Ry, 9 points/)).toBeTruthy();
+    // left at the last point of the grid, not at the minimum: said
+    expect(screen.getByText(/The point calculated last is not the minimum of the surface within 0\.1 % of the volume and 0\.1 % of c\/a/)).toBeTruthy();
+    const rows = within(screen.getByRole("table", { name: "Points of the grid" })).getAllByRole("row");
+    expect(rows).toHaveLength(10);
+    expect(rows[1]?.textContent).toContain("9.452544");
+    expect(rows[1]?.textContent).toContain("-801.33586470");
+    expect(screen.getByRole("button", { name: "Export points and fit (CSV)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Convergence" }));
+    expect(within(screen.getByRole("table", { name: "SCF iterations" })).getByRole("columnheader", { name: "Point" })).toBeTruthy();
+    cleanup();
+    // a saddle: no numbers of a minimum are shown
+    window.location.hash = "#/jobs/j-saddle";
+    render(<App />);
+    expect(await screen.findByText(/The stationary point of the fitted surface is not a minimum/)).toBeTruthy();
     expect(screen.queryByText("c/a at the minimum")).toBeNull();
   });
 

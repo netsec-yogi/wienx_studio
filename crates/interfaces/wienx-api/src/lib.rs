@@ -560,6 +560,7 @@ impl App {
                 answer["volume_records"] = to_json(&progress.volumes)?;
                 answer["eos"] = to_json(&progress.eos)?;
                 answer["shape"] = to_json(&progress.shape)?;
+                answer["surface"] = to_json(&progress.surface)?;
                 answer["geometry_records"] = to_json(&progress.geometries)?;
                 answer["relaxation"] = to_json(&progress.relaxation)?;
                 answer["phonopy"] = to_json(&progress.phonopy)?;

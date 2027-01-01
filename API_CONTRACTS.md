@@ -199,7 +199,8 @@ CalculationSettings   all optional; unknown entries are refused
                         tolerance_percent?: number 0.01..5 (default 0.1) }
                                    with it the calculation is a series of ratios c/a at constant volume and
                                    the polynomial fit of its energies (see "Cell shape optimization"); not
-                                   with volume_optimization, spin_operation or phonons
+                                   with spin_operation or phonons. Together with volume_optimization: a grid,
+                                   every volume at every ratio (see "Volume and cell shape together")
   volume_optimization: VolumeOptimization
                                    with it the calculation is a series of volumes and the fit of the equation
                                    of state, not one cycle (see "Volume optimization"); not with spin_operation
@@ -461,6 +462,39 @@ every ratio, each time from the positions given. Refinement, continuation, bands
 as for a series of volumes. The files `case.outputcoa` (the fit in words) and, for every ratio,
 `case_coa_<change>.struct`, `.scf` and `.clmsum` are among the files of the job. The volume is not optimized by
 this job.
+
+### Volume and cell shape together
+
+`settings.volume_optimization` and `settings.shape_optimization` together make the job a grid: every volume at
+every ratio c/a (choice 8 of `x optimize`), for the lattices of a series of ratios. Bounds on a grid: both
+`range_percent` 0.5..15, both `points` 3..9; `order` is refused (no equation of state is fitted); `refinements`
+may be given with either and must agree if given with both; `tolerance_percent` of each is its own;
+`position_optimization` is refused. The engine is started with
+`calculate case -volumes P1,… -coa Q1,… [-refine N] [-vtol T] [-ctol T] -init … -scf …`, which is
+`job.volume_options` (first word `-volumes`, and `-coa` among them). The points are `volume_records` with
+`vary: "both"`, `change_percent` (of the volume), `ratio_change_percent`, `lattice: [a, b, c]` (bohr), `ratio`
+and `volume`, in the order of the original: volumes outside, ratios inside. When the grid is through, and after
+every refinement, the record gets `{ event: "surface", … }`, which `JobDetail.surface` returns:
+
+```
+SurfaceFit { stationary_energy: number (x1, Ry), stationary_lattice: [number; 3] (x3, x3, x5; bohr),
+             curvatures: [x2, x4, x6] (Ry/bohr²), eigenvalues: [number; 2] (of [[x2, x6/2], [x6/2, x4]], the
+             smaller first), sigma: number (root of the sum of squared differences over the number of points
+             less one, as eosfit6 prints it), largest_difference: number, overdetermined: bool (false: six
+             points), minimum: bool (both eigenvalues positive),
+             energy, lattice, lattice_angstrom, volume, volume_angstrom3, ratio, change_percent,
+             ratio_change_percent: of the minimum, all null if the stationary point is not one,
+             bracketed: bool (the minimum lies within the volumes and ratios calculated),
+             settled: bool, tolerance_percent: number, ratio_tolerance_percent: number, final: bool,
+             points: [{ change_percent, ratio_change_percent, lattice, ratio, volume, energy, difference }],
+             grid: { changes_percent: [number; 25], ratio_changes_percent: [number; 25],
+                     energies: [[number; 25]; 25] (rows: ratios; the surface, for drawing) } }
+```
+
+The surface is E = x1 + x2(a-x3)² + x4(c-x5)² + x6(a-x3)(c-x5), the form of `parabolfit_lapw -t 2`; it has no
+odd or higher terms and gives no bulk modulus. `JobDetail.eos` and `.shape` are null for such a job. The files
+`case.ene` and `case.latparam` (the input of `parabolfit_lapw`), `case.outputvc` (the fit in words) and, for
+every point, `case_v+c_<volume><ratio>.struct`, `.scf` and `.clmsum` are among the files of the job.
 
 ### Hubbard U
 

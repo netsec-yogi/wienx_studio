@@ -10,7 +10,7 @@
 use wienx_core::fortran::{fixed, fixed_or_stars};
 use wienx_core::{Error, Result};
 use wienx_scf::eos::{self, Fit, Order};
-use wienx_scf::shape;
+use wienx_scf::{shape, surface};
 
 /// What a series changes from point to point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +19,19 @@ pub(crate) enum Vary {
     Volume,
     /// The ratio c/a at constant volume, with b = a (`x optimize`, choice 2).
     Ratio,
+    /// Volume and ratio c/a on a grid, with b = a (`x optimize`, choice 8).
+    Both,
+}
+
+impl Vary {
+    /// The word of the record of events.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Vary::Volume => "volume",
+            Vary::Ratio => "ratio",
+            Vary::Both => "both",
+        }
+    }
 }
 
 /// What `calculate -volumes` was asked for.
@@ -35,6 +48,10 @@ pub(crate) struct Series {
     pub refinements: u32,
     /// The minimum counts as found when it lies within this many per cent of a calculated volume.
     pub tolerance: f64,
+    /// Of a grid of volumes and ratios: the changes of c/a in per cent, and the tolerance of c/a.
+    pub ratios: Vec<f64>,
+    /// See `ratios`.
+    pub ratio_tolerance: f64,
 }
 
 /// A volume that was calculated.
@@ -46,6 +63,9 @@ pub(crate) struct Point {
     pub volume: f64,
     /// Total energy in Ry, from the `:ENE` line.
     pub energy: f64,
+    /// Of a series of volumes and ratios: the change of c/a in per cent, and the lattice parameters a and c
+    /// of the struct file of the point, bohr.
+    pub plane: Option<[f64; 3]>,
 }
 
 /// The largest change of the volume accepted, per cent.
@@ -121,6 +141,8 @@ impl Series {
             order,
             refinements,
             tolerance,
+            ratios: Vec::new(),
+            ratio_tolerance: 0.0,
         })
     }
 
@@ -174,7 +196,118 @@ impl Series {
             order: Order::Third,
             refinements,
             tolerance,
+            ratios: Vec::new(),
+            ratio_tolerance: 0.0,
         })
+    }
+
+    /// A grid of volumes and ratios: `-volumes P1,P2,… -coa Q1,Q2,…` with `-refine N`, `-vtol` and `-ctol`.
+    /// Every volume is calculated at every ratio, so at least three of each (the harmonic surface has six
+    /// parameters) and at most 81 points.
+    pub(crate) fn of_both(
+        volumes: &str,
+        ratios: &str,
+        refinements: Option<&str>,
+        tolerance: Option<&str>,
+        ratio_tolerance: Option<&str>,
+    ) -> Result<Self> {
+        let invalid = |message: String| Error::Invalid(message);
+        // the checks of the two lists are those of the series of one kind, but for the number of volumes
+        let volumes_alone = Self::new(volumes, Some("2"), refinements, tolerance)?;
+        let ratios_alone = Self::of_ratio(ratios, refinements, ratio_tolerance)?;
+        let points = volumes_alone.changes.len() * ratios_alone.changes.len();
+        if points > 81 {
+            return Err(invalid(format!(
+                "-volumes with -coa: every volume is calculated at every ratio, {points} calculations; at most 81"
+            )));
+        }
+        Ok(Self {
+            vary: Vary::Both,
+            changes: volumes_alone.changes,
+            order: Order::Third,
+            refinements: volumes_alone.refinements,
+            tolerance: volumes_alone.tolerance,
+            ratios: ratios_alone.changes,
+            ratio_tolerance: ratios_alone.tolerance,
+        })
+    }
+
+    /// How many points the series proper has.
+    pub(crate) fn size(&self) -> usize {
+        match self.vary {
+            Vary::Both => self.changes.len() * self.ratios.len(),
+            _ => self.changes.len(),
+        }
+    }
+
+    /// The point to calculate next, or none: the change of the series (of the volume, or of c/a for a series
+    /// of ratios) and, for a grid, the change of c/a (else zero). A grid goes volume by volume, every ratio
+    /// in turn, as `x optimize` numbers its files; then come the refinements at the minimum of the surface.
+    pub(crate) fn next_point(&self, points: &[Point]) -> Result<Option<(f64, f64)>> {
+        if self.vary != Vary::Both {
+            return Ok(self.next(points)?.map(|change| (change, 0.0)));
+        }
+        let done = |v: f64, r: f64| {
+            points
+                .iter()
+                .any(|p| same(p.change, v) && p.plane.is_some_and(|plane| same(plane[0], r)))
+        };
+        for v in &self.changes {
+            for r in &self.ratios {
+                if !done(*v, *r) {
+                    return Ok(Some((*v, *r)));
+                }
+            }
+        }
+        if points.len() - self.size() >= self.refinements as usize {
+            return Ok(None);
+        }
+        let fit = surface_fit(points)?;
+        let Some(minimum) = Minimum::of(points, &fit) else {
+            return Ok(None);
+        };
+        if self.surface_settled(points, &minimum) {
+            return Ok(None);
+        }
+        // as for one parameter: a minimum outside the grid is followed by half its width beyond the edge
+        let clamp = |wanted: f64, all: &[f64]| {
+            let (low, high) = all
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(*c), h.max(*c)));
+            let reach = 0.5 * (high - low);
+            (wanted.clamp(low - reach, high + reach) * 100.0).round() / 100.0
+        };
+        let wanted = (
+            clamp(minimum.volume_change, &self.changes),
+            clamp(minimum.ratio_change, &self.ratios),
+        );
+        if done(wanted.0, wanted.1) || wanted.0.abs() > LARGEST || wanted.1.abs() > LARGEST {
+            return Ok(None);
+        }
+        Ok(Some(wanted))
+    }
+
+    /// Whether the point calculated last is the minimum of the surface within both tolerances.
+    pub(crate) fn surface_settled(&self, points: &[Point], minimum: &Minimum) -> bool {
+        points
+            .last()
+            .and_then(|p| p.plane.map(|plane| (p.change, plane[0])))
+            .is_some_and(|(v, r)| {
+                ((1.0 + v / 100.0) / (1.0 + minimum.volume_change / 100.0) - 1.0).abs() * 100.0 <= self.tolerance
+                    && ((1.0 + r / 100.0) / (1.0 + minimum.ratio_change / 100.0) - 1.0).abs() * 100.0
+                        <= self.ratio_tolerance
+            })
+    }
+
+    /// Whether the minimum lies within the volumes and the ratios calculated.
+    pub(crate) fn surface_bracketed(points: &[Point], minimum: &Minimum) -> bool {
+        let inside = |wanted: f64, of: fn(&Point) -> f64| {
+            let (low, high) = points
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(of(p)), h.max(of(p))));
+            wanted >= low && wanted <= high
+        };
+        inside(minimum.volume_change, |p| p.change) && inside(minimum.ratio_change, |p| p.plane.map_or(0.0, |x| x[0]))
     }
 
     /// The name of the struct file of a change, without its ending.
@@ -182,14 +315,24 @@ impl Series {
         match self.vary {
             Vary::Volume => name(case, change),
             Vary::Ratio => ratio_name(case, change),
+            Vary::Both => unreachable!("a grid names its files by two changes"),
         }
     }
 
-    /// The struct file of a change, from the template.
-    pub(crate) fn changed(&self, initial: &str, change: f64) -> Result<String> {
+    /// The name of the struct file of a point, without its ending.
+    pub(crate) fn name_of(&self, case: &str, (change, ratio): (f64, f64)) -> String {
+        match self.vary {
+            Vary::Both => grid_name(case, change, ratio),
+            _ => self.name(case, change),
+        }
+    }
+
+    /// The struct file of a point, from the template.
+    pub(crate) fn changed(&self, initial: &str, (change, ratio): (f64, f64)) -> Result<String> {
         match self.vary {
             Vary::Volume => scaled(initial, change),
             Vary::Ratio => shaped(initial, change),
+            Vary::Both => on_grid(initial, change, ratio),
         }
     }
 
@@ -262,6 +405,154 @@ impl Series {
             _ => false,
         }
     }
+}
+
+/// The minimum of a harmonic surface, in the terms of the series.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Minimum {
+    /// Change of the volume from the structure given, per cent.
+    pub volume_change: f64,
+    /// Change of c/a from the structure given, per cent.
+    pub ratio_change: f64,
+    /// Volume, bohr³.
+    pub volume: f64,
+    /// c/a.
+    pub ratio: f64,
+}
+
+/// What of the structure given the points of a grid imply: the product a²c at no change of the volume, c/a
+/// at no change of the ratio, and the volume of the cell over a²c (all the mean over the points, which
+/// agree to the digits of the struct files).
+pub(crate) fn grid_reference(points: &[Point]) -> Option<[f64; 3]> {
+    let planes: Vec<(&Point, [f64; 3])> = points.iter().filter_map(|p| p.plane.map(|x| (p, x))).collect();
+    if planes.is_empty() {
+        return None;
+    }
+    let n = planes.len() as f64;
+    let mean = |f: &dyn Fn(&Point, [f64; 3]) -> f64| planes.iter().map(|(p, x)| f(p, *x)).sum::<f64>() / n;
+    Some([
+        mean(&|p, [_, a, c]| a * a * c / (1.0 + p.change / 100.0)),
+        mean(&|_, [r, a, c]| c / a / (1.0 + r / 100.0)),
+        mean(&|p, [_, a, c]| p.volume / (a * a * c)),
+    ])
+}
+
+/// The lattice parameters a and c at a change of the volume and of c/a in per cent, in double precision
+/// (the files themselves are made by [`on_grid`], as the original makes them).
+pub(crate) fn grid_lattice(reference: [f64; 3], volume_change: f64, ratio_change: f64) -> (f64, f64) {
+    let ratio = reference[1] * (1.0 + ratio_change / 100.0);
+    let a = (reference[0] * (1.0 + volume_change / 100.0) / ratio).cbrt();
+    (a, a * ratio)
+}
+
+impl Minimum {
+    /// Of a fitted surface, if its stationary point is a minimum with positive lattice parameters.
+    pub(crate) fn of(points: &[Point], fit: &surface::Fit) -> Option<Self> {
+        let [product, ratio, factor] = grid_reference(points)?;
+        if !(fit.is_minimum() && fit.a > 0.0 && fit.c > 0.0) {
+            return None;
+        }
+        Some(Self {
+            volume_change: (fit.a * fit.a * fit.c / product - 1.0) * 100.0,
+            ratio_change: (fit.c / fit.a / ratio - 1.0) * 100.0,
+            volume: fit.a * fit.a * fit.c * factor,
+            ratio: fit.c / fit.a,
+        })
+    }
+}
+
+/// The harmonic surface fitted to the energies of a grid against the lattice parameters a and c.
+pub(crate) fn surface_fit(points: &[Point]) -> Result<surface::Fit> {
+    let triples: Vec<(f64, f64, f64)> = points
+        .iter()
+        .filter_map(|p| p.plane.map(|[_, a, c]| (a, c, p.energy)))
+        .collect();
+    surface::fit(&triples)
+}
+
+/// The name of a struct file of a grid without its ending, as `x optimize` forms it: the case, `_v+c_`, and
+/// the changes of volume and c/a, each as `F7.2` with underscores for blanks (`mg_v+c___-3.00___2.00`).
+pub(crate) fn grid_name(case: &str, change: f64, ratio: f64) -> String {
+    let number = |x: f64| fixed(x, 7, 2).unwrap_or_default().replace(' ', "_");
+    format!("{case}_v+c_{}{}", number(change), number(ratio))
+}
+
+/// The struct file with its volume changed by `change` per cent and its ratio c/a by `ratio` per cent, with
+/// b = a, as `x optimize` (choice 8) writes it. The original holds the product a*b*c, before and after the
+/// change of the volume, and c/a in single precision; that is kept, so the files are the same.
+pub(crate) fn on_grid(structure: &str, change: f64, ratio: f64) -> Result<String> {
+    let numbers = fourth_line(structure)?;
+    let [a, b, c] = lattice(structure)?;
+    let product = f64::from((a * b * c) as f32);
+    let product = f64::from((product * (1.0 + change / 100.0)) as f32);
+    let old = f64::from((c / a) as f32);
+    let a = (product / ((1.0 + ratio / 100.0) * old)).powf(1.0 / 3.0);
+    let c = product / a / a;
+    with_fourth_line(structure, [a, a, c, numbers[3], numbers[4], numbers[5]])
+}
+
+/// `case.ene` and `case.latparam`, the input of `eosfit6` as `parabolfit_lapw -t 2` prepares it: the energy
+/// of every point, and its lattice parameters a and c.
+pub(crate) fn surface_files(points: &[Point]) -> (String, String) {
+    let mut out = (String::new(), String::new());
+    for (p, [_, a, c]) in points.iter().filter_map(|p| p.plane.map(|x| (p, x))) {
+        out.0.push_str(&format!("{:20.8}\n", p.energy));
+        out.1.push_str(&format!("{a:12.6}{c:12.6}\n"));
+    }
+    out
+}
+
+/// `case.outputvc`: the harmonic surface in words, with the table of the points.
+pub(crate) fn surface_report(points: &[Point], fit: &surface::Fit) -> String {
+    let mut text = format!(
+        "Energy against the lattice parameters a (= b) and c: harmonic surface (parabolfit_lapw -t 2, eosfit6 of WIEN2k)\n\
+         E = x1 + x2(a-x3)^2 + x4(c-x5)^2 + x6(a-x3)(c-x5)\n\
+         no odd or higher terms: good only in a narrow range around the minimum\n\n\
+         x1 (Ry), x3, x5 (bohr)            {:18.6}{:15.6}{:15.6}\n\
+         x2, x4, x6 (Ry/bohr**2)           {:18.6}{:15.6}{:15.6}\n\
+         eigenvalues (both positive for a minimum) {:12.3e}{:12.3e}\n",
+        fit.energy, fit.a, fit.c, fit.curvatures[0], fit.curvatures[1], fit.curvatures[2], fit.eigenvalues[0],
+        fit.eigenvalues[1]
+    );
+    match Minimum::of(points, fit) {
+        Some(m) => text.push_str(&format!(
+            "\nminimum: V (bohr**3), c/a           {:18.4}{:15.6}\n\
+             change of V and of c/a (%)        {:18.4}{:15.4}\n\
+             minimum {} the volumes and ratios calculated\n",
+            m.volume,
+            m.ratio,
+            m.volume_change,
+            m.ratio_change,
+            if Series::surface_bracketed(points, &m) {
+                "within"
+            } else {
+                "OUTSIDE"
+            }
+        )),
+        None => text
+            .push_str("\nNO MINIMUM: the stationary point of the surface is not one (an eigenvalue is not positive)\n"),
+    }
+    text.push_str(&format!(
+        "\n{:>10} {:>10} {:>12} {:>12} {:>13} {:>16} {:>14}\n",
+        "dV(%)", "dc/a(%)", "a", "c", "vol", "energy", "de(fit)"
+    ));
+    for (p, [r, a, c]) in points.iter().filter_map(|p| p.plane.map(|x| (p, x))) {
+        text.push_str(&format!(
+            "{:10.2} {:10.2} {:12.6} {:12.6} {:13.4} {:16.6} {:14.6}\n",
+            p.change,
+            r,
+            a,
+            c,
+            p.volume,
+            p.energy,
+            fit.energy_at(a, c) - p.energy
+        ));
+    }
+    text.push_str(&format!("{:>77} {:14.8}\n", "Sigma:", fit.sigma));
+    if !fit.overdetermined {
+        text.push_str("six points for six parameters: the surface passes through every point\n");
+    }
+    text
 }
 
 /// The polynomial fit of the energies against the changes of the ratio.
@@ -513,11 +804,29 @@ pub fn optimize(case: &str, options: &[&str]) -> Result<bool> {
     let (vary, changes) = match options {
         ["-volumes", list] => (Vary::Volume, numbers("-volumes", list)?),
         ["-coa", list] => (Vary::Ratio, numbers("-coa", list)?),
+        ["-volumes", volumes, "-coa", ratios] | ["-coa", ratios, "-volumes", volumes] => {
+            let (volumes, ratios) = (numbers("-volumes", volumes)?, numbers("-coa", ratios)?);
+            let (initial, made) = template(case, false)?;
+            if made {
+                println!("{case}_initial.struct made from {case}.struct; it is the template from now on, unless it is removed");
+            } else {
+                println!("using {case}_initial.struct as template");
+            }
+            ratio_allowed(&initial)?;
+            for v in &volumes {
+                for r in &ratios {
+                    let file = format!("{}.struct", grid_name(case, *v, *r));
+                    wienx_core::files::write(&file, bytewise(&on_grid(&initial, *v, *r)?))?;
+                    println!("{file}");
+                }
+            }
+            return Ok(true);
+        }
         _ => {
             return Err(Error::Invalid(
-                "optimize needs -volumes P1,P2,... (changes of the volume in per cent) or -coa P1,P2,... (changes \
-                 of c/a at constant volume); the other choices of x optimize (b/a, several parameters) are not \
-                 available"
+                "optimize needs -volumes P1,P2,... (changes of the volume in per cent), -coa Q1,Q2,... (changes \
+                 of c/a at constant volume) or both (every volume at every ratio); the other choices of x \
+                 optimize (b/a, a and c, three and four parameters) are not available"
                     .into(),
             ))
         }
@@ -535,6 +844,7 @@ pub fn optimize(case: &str, options: &[&str]) -> Result<bool> {
         let (file, text) = match vary {
             Vary::Volume => (name(case, change), scaled(&initial, change)?),
             Vary::Ratio => (ratio_name(case, change), shaped(&initial, change)?),
+            Vary::Both => unreachable!("written above"),
         };
         let file = format!("{file}.struct");
         wienx_core::files::write(&file, bytewise(&text))?;
@@ -567,6 +877,7 @@ pub fn eosfit(case: &str, options: &[&str]) -> Result<bool> {
             change: 0.0,
             volume,
             energy,
+            plane: None,
         });
     }
     // the changes are those from the volume of CASE_initial.struct if the series was made here, else from
@@ -582,6 +893,72 @@ pub fn eosfit(case: &str, options: &[&str]) -> Result<bool> {
         .and_then(|s| lattice(&s).ok());
     let text = report(&points, &fit, lattice.map(|l| (l, middle)));
     wienx_core::files::write(format!("{case}.outputeos"), &text)?;
+    print!("{text}");
+    Ok(true)
+}
+
+/// `wienx parabolfit CASE`: the harmonic surface of `eosfit6` (as `parabolfit_lapw -t 2` runs it) fitted to
+/// the energies in `CASE.ene` (one per line, Ry) and the lattice parameters a and c in `CASE.latparam` (two
+/// per line, bohr); printed and written to `CASE.outputvc`.
+pub fn parabolfit(case: &str, options: &[&str]) -> Result<bool> {
+    if !options.is_empty() {
+        return Err(Error::Invalid(
+            "parabolfit takes no options: it fits two lattice parameters (parabolfit_lapw -t 2); three and \
+             four are not available"
+                .into(),
+        ));
+    }
+    let column = |file: &str| -> Result<Vec<Vec<f64>>> {
+        wienx_core::files::read_to_string(file)?
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|line| {
+                line.split_whitespace()
+                    .map(|w| {
+                        w.parse::<f64>()
+                            .map_err(|_| Error::Invalid(format!("{file}: {line:?} is not numbers")))
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    let (energies, lattice) = (column(&format!("{case}.ene"))?, column(&format!("{case}.latparam"))?);
+    if energies.len() != lattice.len() || energies.iter().any(|e| e.len() != 1) || lattice.iter().any(|l| l.len() != 2)
+    {
+        return Err(Error::Invalid(format!(
+            "{case}.ene holds one energy per line and {case}.latparam the lattice parameters a and c of the same \
+             line: {} and {} lines",
+            energies.len(),
+            lattice.len()
+        )));
+    }
+    // without a struct file beside them the points have no changes: the volume is a²c here
+    let points: Vec<Point> = energies
+        .iter()
+        .zip(&lattice)
+        .map(|(e, l)| Point {
+            change: 0.0,
+            volume: l[0] * l[0] * l[1],
+            energy: e[0],
+            plane: Some([0.0, l[0], l[1]]),
+        })
+        .collect();
+    let fit = surface_fit(&points)?;
+    let text = format!(
+        "Parabolic equation of state: E = x1 + x2(a-x3)^2 + x4(c-x5)^2 + x6(a-x3)(c-x5)\n\
+         Fitparameter are\n{:18.6}{:18.6}{:18.6}{:18.6}\n{:18.6}{:18.6}\n\
+         eigenvalues{:12.3e}{:12.3e}\n                  Sigma:    {:14.8}\n",
+        fit.energy,
+        fit.curvatures[0],
+        fit.a,
+        fit.curvatures[1],
+        fit.c,
+        fit.curvatures[2],
+        fit.eigenvalues[0],
+        fit.eigenvalues[1],
+        fit.sigma
+    );
+    wienx_core::files::write(format!("{case}.outputvc"), &text)?;
     print!("{text}");
     Ok(true)
 }
@@ -726,6 +1103,7 @@ mod tests {
                     change: *c,
                     volume,
                     energy: exact.energy_at(volume),
+                    plane: None,
                 }
             })
             .collect()
@@ -771,6 +1149,7 @@ mod tests {
                 change: expected,
                 volume: 313.8,
                 energy: energy(expected),
+                plane: None,
             });
         }
         assert_eq!(series.next(&done).unwrap(), None);

@@ -108,6 +108,7 @@ const KINDS = [
   { value: "volume_positions", label: "Volume optimization with the positions optimized at every volume" },
   { value: "shape", label: "Cell shape optimization: c/a at constant volume" },
   { value: "shape_positions", label: "Cell shape optimization with the positions optimized at every ratio" },
+  { value: "volume_shape", label: "Volume and cell shape optimization: every volume at every c/a" },
   { value: "phonons", label: "Phonons: finite displacements in a supercell (needs Phonopy)" },
 ] as const;
 
@@ -257,6 +258,9 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const series = kind === "volume" || kind === "volume_positions";
   // a series of ratios c/a at constant volume
   const shaping = kind === "shape" || kind === "shape_positions";
+  // every volume at every ratio, with a harmonic surface
+  const gridding = kind === "volume_shape";
+  const gridPoints = gridding && /^\d+$/.test(volumePoints.trim()) && /^\d+$/.test(shapePoints.trim()) ? Number(volumePoints) * Number(shapePoints) : null;
   const relaxing = kind === "positions" || kind === "volume_positions" || kind === "shape_positions";
   const layerGiven = layerLow.trim() !== "" || layerHigh.trim() !== "";
   const vibrating = kind === "phonons";
@@ -278,21 +282,29 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   }, [vibrating, phonopy]);
   const errors = {
     name: name.trim() === "" ? "A calculation needs a name." : null,
-    volumeRange: series ? (required(volumeRange, "The range") ?? decimalError(volumeRange, "The range") ?? within(volumeRange, 0.5, 30, "The range must be between 0.5 and 30 per cent.")) : null,
-    volumePoints: series ? (required(volumePoints, "The number of volumes") ?? integerError(volumePoints, "The number of volumes", eosOrder === "3" ? 4 : 3, 21)) : null,
-    shapeRange: shaping ? (required(shapeRange, "The range") ?? decimalError(shapeRange, "The range") ?? within(shapeRange, 0.5, 15, "The range must be between 0.5 and 15 per cent.")) : null,
-    shapePoints: shaping ? (required(shapePoints, "The number of ratios") ?? integerError(shapePoints, "The number of ratios", 3, 21)) : null,
-    shapeTolerance: shaping
+    volumeRange: series
+      ? (required(volumeRange, "The range") ?? decimalError(volumeRange, "The range") ?? within(volumeRange, 0.5, 30, "The range must be between 0.5 and 30 per cent."))
+      : gridding
+        ? (required(volumeRange, "The range") ?? decimalError(volumeRange, "The range") ?? within(volumeRange, 0.5, 15, "On a grid the range must be between 0.5 and 15 per cent."))
+        : null,
+    volumePoints: series
+      ? (required(volumePoints, "The number of volumes") ?? integerError(volumePoints, "The number of volumes", eosOrder === "3" ? 4 : 3, 21))
+      : gridding
+        ? (required(volumePoints, "The number of volumes") ?? integerError(volumePoints, "The number of volumes", 3, 9))
+        : null,
+    shapeRange: shaping || gridding ? (required(shapeRange, "The range") ?? decimalError(shapeRange, "The range") ?? within(shapeRange, 0.5, 15, "The range must be between 0.5 and 15 per cent.")) : null,
+    shapePoints: shaping || gridding ? (required(shapePoints, "The number of ratios") ?? integerError(shapePoints, "The number of ratios", 3, gridding ? 9 : 21)) : null,
+    shapeTolerance: shaping || gridding
       ? (required(shapeTolerance, "The tolerance") ?? decimalError(shapeTolerance, "The tolerance") ?? within(shapeTolerance, 0.01, 5, "The tolerance must be between 0.01 and 5 per cent."))
       : null,
-    refinements: series || shaping ? (required(refinements, "The number of refinements") ?? integerError(refinements, "The number of refinements", 0, 5)) : null,
-    volumeTolerance: series
+    refinements: series || shaping || gridding ? (required(refinements, "The number of refinements") ?? integerError(refinements, "The number of refinements", 0, 5)) : null,
+    volumeTolerance: series || gridding
       ? (required(volumeTolerance, "The tolerance") ?? decimalError(volumeTolerance, "The tolerance") ?? within(volumeTolerance, 0.01, 5, "The tolerance must be between 0.01 and 5 per cent."))
       : null,
     reduction: decimalError(reduction, "The reduction") ?? within(reduction, 0, 50, "The reduction must be between 0 and 50 per cent."),
     series:
-      (series || shaping) && spin === "yes" && spinOperation.trim() !== ""
-        ? `${series ? "A volume optimization" : "A cell shape optimization"} is not available yet with an operation between the spins.`
+      (series || shaping || gridding) && spin === "yes" && spinOperation.trim() !== ""
+        ? `${series ? "A volume optimization" : gridding ? "A volume and cell shape optimization" : "A cell shape optimization"} is not available yet with an operation between the spins.`
         : null,
     forceLimit: relaxing
       ? (required(forceLimit, "The force threshold") ?? decimalError(forceLimit, "The force threshold") ?? within(forceLimit, 0.001, 1, "The force threshold must be between 0.001 and 1 eV/Å."))
@@ -502,6 +514,10 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         refinements: Number(refinements),
         tolerance_percent: Number(volumeTolerance),
       };
+    }
+    if (gridding) {
+      settings.volume_optimization = { range_percent: Number(volumeRange), points: Number(volumePoints), refinements: Number(refinements), tolerance_percent: Number(volumeTolerance) };
+      settings.shape_optimization = { range_percent: Number(shapeRange), points: Number(shapePoints), refinements: Number(refinements), tolerance_percent: Number(shapeTolerance) };
     }
     if (shaping) {
       settings.shape_optimization = {
@@ -924,7 +940,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                 <p className="muted">Empty: none. Every atom whose coordinate z in the cell (0 to 1) lies between the two is held, such as the bottom layers of a slab: 0 to 0.25.</p>
               </fieldset>
             </div>
-            {!series && !shaping && (
+            {!series && !shaping && !gridding && (
               <TextField
                 label="Reduction of the sphere radii"
                 value={reduction}
@@ -1007,6 +1023,100 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
             <p className="muted">
               Energies of different volumes are compared, so the cycles need a tight energy convergence (0.00001 Ry or below); k-mesh, RKmax and the other choices below hold for
               every volume. A band structure or densities of states asked for below are made at the volume calculated last.
+            </p>
+          </fieldset>
+        )}
+        {gridding && (
+          <fieldset className="stack">
+            <legend>Volume and cell shape optimization</legend>
+            <div className="grid grid--2">
+              <TextField
+                label="Range of the volume"
+                value={volumeRange}
+                onChange={setVolumeRange}
+                error={shown(errors.volumeRange)}
+                unit="± %"
+                hint="The volumes are spread evenly from this much below the volume given to as much above. The fitted surface is harmonic, so a narrow range around the minimum (a few per cent) serves best."
+                numeric
+                required
+              />
+              <TextField
+                label="Number of volumes"
+                value={volumePoints}
+                onChange={setVolumePoints}
+                error={shown(errors.volumePoints)}
+                hint="3 to 9. Every volume is calculated at every ratio."
+                numeric
+                required
+              />
+              <TextField
+                label="Range of c/a"
+                value={shapeRange}
+                onChange={setShapeRange}
+                error={shown(errors.shapeRange)}
+                unit="± %"
+                hint="The ratios are spread evenly from this much below c/a of the structure given to as much above; a and b stay equal."
+                numeric
+                required
+              />
+              <TextField
+                label="Number of ratios"
+                value={shapePoints}
+                onChange={setShapePoints}
+                error={shown(errors.shapePoints)}
+                hint="3 to 9."
+                numeric
+                required
+              />
+              <TextField
+                label="Refinement runs at the fitted minimum"
+                value={refinements}
+                onChange={setRefinements}
+                error={shown(errors.refinements)}
+                hint="After the grid the volume and ratio of the fitted minimum are calculated too and the fit repeated, at most this many times. With 0 the calculation is left at the last point of the grid."
+                numeric
+                required
+              />
+              <TextField
+                label="Tolerance of the volume"
+                value={volumeTolerance}
+                onChange={setVolumeTolerance}
+                error={shown(errors.volumeTolerance)}
+                unit="%"
+                hint="The minimum counts as found when it lies within this of the volume calculated last, and within the tolerance of c/a of its ratio."
+                numeric
+                required
+              />
+              <TextField
+                label="Tolerance of c/a"
+                value={shapeTolerance}
+                onChange={setShapeTolerance}
+                error={shown(errors.shapeTolerance)}
+                unit="%"
+                hint="See the tolerance of the volume."
+                numeric
+                required
+              />
+              <TextField
+                label="Reduction of the sphere radii"
+                value={reduction}
+                onChange={setReduction}
+                error={shown(errors.reduction)}
+                unit="%"
+                hint="Empty: the radii as they are. The spheres stay the same at all points and must not overlap at the smallest volume at either end of the ratios, or the engine refuses the grid. The radii are then set as setrmt does, this much below touching spheres (init_lapw -red)."
+                numeric
+              />
+            </div>
+            {shown(errors.series) !== null && (
+              <p className="field__error" role="alert">
+                {errors.series}
+              </p>
+            )}
+            <p className="muted">
+              {gridPoints !== null ? `${gridPoints} whole cycles, each from a new starting density, before the refinements. ` : ""}
+              For hexagonal, rhombohedral and tetragonal lattices; the engine refuses others after the initialisation. The energies are fitted with the harmonic surface of
+              parabolfit_lapw (six parameters in a and c), which gives the volume and c/a of the minimum but no bulk modulus. The cycles need a tight energy convergence (0.000001
+              Ry) and a dense k-mesh. The positions of the atoms are not optimized on a grid yet.
             </p>
           </fieldset>
         )}

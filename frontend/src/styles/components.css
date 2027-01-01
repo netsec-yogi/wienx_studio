@@ -1157,6 +1157,11 @@ fieldset.stack > legend {
 }
 
 /* a calculated point of the equation of state, over the plot */
+.surface__cell {
+  fill: var(--chart-line);
+  stroke: none;
+}
+
 .eos__point {
   position: absolute;
   width: 9px;

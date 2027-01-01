@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Volume series and equation of state: WienX against x optimize, x eosfit and run_lapw of WIEN2k.
 
-usage: compare_optimize.py WORKDIR [structs|ratios|eos|series|ratio ...] [-cases si,...] [-keep]
+usage: compare_optimize.py WORKDIR [structs|ratios|grids|eos|surfaces|series|ratio|plane ...] [-cases si,...] [-keep]
 
 structs  every distinct struct file below wien2k-src: the files of `x optimize` (choice 1) for eight changes
          of the volume against those of `wienx optimize`, byte for byte.
@@ -19,8 +19,14 @@ ratio    a series of ratios c/a of hcp magnesium (five ratios, 500 k-points, tem
          with the tetrahedron method the charge distance of neither code settles below 2e-4): the original (x optimize choice
          2; x dstart; run_lapw) against `calculate -coa`; the polynomial fit against least squares in exact
          arithmetic. Not part of the default (it takes minutes).
+grids    every distinct struct file: the files of `x optimize` (choice 8, three volumes at three ratios) against
+         those of `wienx optimize -volumes ... -coa ...`, byte for byte.
+surfaces 200 sets of energies on grids of a and c (harmonic surfaces of random parameters; exact, with noise,
+         with a cubic term): `eosfit6` as `parabolfit_lapw -t 2` runs it against `wienx parabolfit`.
+plane    a grid of hcp magnesium, three volumes at three ratios: the original against `calculate -volumes
+         -coa`, and the surfaces fitted by eosfit6 and by WienX. Not part of the default (it takes minutes).
 
--keep    series, ratio: compare the calculations that WORKDIR holds from an earlier run again, without running them.
+-keep    series, ratio, plane: compare the calculations that WORKDIR holds from an earlier run again, without running them.
 
 The original programs optimize and eosfit are compiled into WORKDIR/bin from wien2k-src.
 """
@@ -28,7 +34,7 @@ import hashlib, json, pathlib, random, re, subprocess, sys, os, shutil
 
 here = pathlib.Path(__file__).resolve().parent
 root = here.parent.parent
-wienx = here.parent / "target/release/wienx"
+wienx = pathlib.Path(os.environ.get("WIENX_BINARY", here.parent / "target/release/wienx"))
 wienroot = here.parent / ".reference/wienroot"
 work = pathlib.Path(sys.argv[1]).resolve()
 args = sys.argv[2:]
@@ -37,14 +43,15 @@ keep = "-keep" in args
 if keep: args.remove("-keep")
 if "-cases" in args:
     i = args.index("-cases"); cases = args[i + 1].split(","); del args[i:i + 2]
-parts = args or ["structs", "ratios", "eos", "series"]
+parts = args or ["structs", "ratios", "grids", "eos", "surfaces", "series"]
 CHANGES = [-10, -5, -2.5, 0, 3.33, 5, 10, 17.5]
 GPA = 14710.5076
 bin_ = work / "bin"; bin_.mkdir(parents=True, exist_ok=True)
 F = "-ffree-form -O2 -ffree-line-length-none -ffpe-summary=none -fallow-argument-mismatch -w".split()
-for name, sources in (("optimize", ["optimize.f"]), ("eosfit", ["eosfit.f", "gtfnam.f", "lmdif.f"])):
+for name, sources, libs in (("optimize", ["optimize.f"], []), ("eosfit", ["eosfit.f", "gtfnam.f", "lmdif.f"], []),
+                            ("eosfit6", ["eosfit6.f", "gtfnam.f", "all.f", "eigvs.f", "stderr.f"], ["-lopenblas"])):
     if not (bin_ / name).exists():
-        subprocess.run(["gfortran", *F, "-o", bin_ / name, *[root / f"wien2k-src/SRC_{name}" / s for s in sources]], check=True, cwd=bin_)
+        subprocess.run(["gfortran", *F, "-o", bin_ / name, *[root / f"wien2k-src/SRC_{name}" / s for s in sources], *libs], check=True, cwd=bin_)
 
 def run(cmd, cwd, stdin="", env=None):
     return subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, env=env)
@@ -83,6 +90,146 @@ def structs(choice="1", option="-volumes", tag="vol"):
             same += 1
     print(f"{'structs' if tag == 'vol' else 'ratios'}: {len(files)} distinct struct files, {len(CHANGES)} changes each: {same} the same byte for byte, {different} different, {refused} refused by WienX")
     return different
+
+GRID = ([-5, 0, 6.5], [-3, 0, 4])
+
+def grids():
+    """Choice 8 of x optimize: every volume at every ratio."""
+    files = {}
+    for p in sorted((root / "wien2k-src").rglob("*.struct")):
+        files.setdefault(hashlib.md5(p.read_bytes()).digest(), p)
+    same = different = refused = 0
+    for n, path in enumerate(sorted(files.values())):
+        d = work / "grids" / f"{n:03}"
+        shutil.rmtree(d, ignore_errors=True)
+        for k in ("orig", "rust"):
+            (d / k).mkdir(parents=True); (d / k / "c.struct").write_bytes(path.read_bytes())
+        (d / "orig/optimize.def").write_text("20,'c_initial.struct','unknown','formatted',0\n15,'optimize.opt','unknown','formatted',0\n16,'optimize.job','unknown','formatted',0\n17,'c.struct','old','formatted',0\n")
+        stdin = "8\n" + "".join(f"{len(l)}\n" + "".join(f"{c}\n" for c in l) for l in GRID)
+        run([bin_ / "optimize", "optimize.def"], d / "orig", stdin)
+        r = run([wienx, "optimize", "c", "-volumes", ",".join(map(str, GRID[0])), "-coa", ",".join(map(str, GRID[1]))], d / "rust")
+        if r.returncode != 0:
+            refused += 1
+            if "-coa:" not in r.stderr and "lattice parameter" not in r.stderr and "do not fit" not in r.stderr:
+                different += 1; print(f"DIFFERENT {path}: WienX refuses ({r.stderr.strip()[-160:]})")
+            continue
+        made, ours = sorted(p.name for p in (d / "orig").glob("c_v+c_*.struct")), sorted(p.name for p in (d / "rust").glob("c_v+c_*.struct"))
+        bad = [m for m in set(made) | set(ours) if not ((d / "orig" / m).exists() and (d / "rust" / m).exists() and (d / "orig" / m).read_bytes() == (d / "rust" / m).read_bytes())]
+        if bad or len(made) != 9:
+            different += 1; print(f"DIFFERENT {path}: {sorted(bad)[:3]}; files {len(made)}/{len(ours)}")
+        else:
+            same += 1
+    print(f"grids: {len(files)} distinct struct files, 3 volumes at 3 ratios each: {same} the same byte for byte, {different} different, {refused} refused by WienX (lattices without a ratio to vary)")
+    return different
+
+def original_surface(d):
+    (d / "eosfit6.def").write_text("10,'c.ene','old','formatted',0\n11,'c.latparam','old','formatted',0\n12,'c.enefit','unknown','formatted',0\n66,'c.outputeos6','unknown','formatted',0\n")
+    o = run([bin_ / "eosfit6", "eosfit6.def"], d, "2\n0 0\n")
+    m = re.search(r"Fitparameter are\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", o.stdout)
+    sigma = re.search(r"Sigma:\s+(\S+)", o.stdout)
+    return ([float(x) for x in m.groups()], float(sigma.group(1))) if m and sigma and "*" not in "".join(m.groups()) else None
+
+def our_surface(d):
+    r = run([wienx, "parabolfit", "c"], d)
+    m = re.search(r"Fitparameter are\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", r.stdout)
+    sigma = re.search(r"Sigma:\s+(\S+)", r.stdout)
+    return ([float(x) for x in m.groups()], float(sigma.group(1))) if m and sigma else None
+
+def surfaces():
+    """200 sets of energies on grids of a and c: harmonic surfaces of random parameters, exact, with noise and with
+    a cubic term; eosfit6 (as parabolfit_lapw -t 2 runs it) against `wienx parabolfit`: the six parameters as
+    printed (six decimals) and Sigma. Where the two differ, the sums of squares say which is the minimum."""
+    rng = random.Random(20270101)
+    agree = total = failed = better = worse = 0; worst = [0.0] * 6
+    for n in range(200):
+        d = work / "surfaces" / f"{n:03}"
+        shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
+        a0, c0, e0 = rng.uniform(4, 12), rng.uniform(5, 25), -rng.uniform(10, 50000)
+        x2, x4 = rng.uniform(0.01, 0.3), rng.uniform(0.005, 0.1)
+        x6 = rng.uniform(-0.9, 0.9) * 2 * (x2 * x4) ** 0.5
+        na, nc, width = rng.randint(3, 5), rng.randint(3, 5), rng.uniform(0.01, 0.03)
+        noise, cubic = rng.choice([0.0, 0.0, 1e-6, 1e-5]), rng.choice([0.0, 0.0, 0.3])
+        shift = (rng.uniform(-0.3, 0.3) * width, rng.uniform(-0.3, 0.3) * width)
+        ene, lat = [], []
+        for i in range(na):
+            for j in range(nc):
+                a = a0 * (1 + shift[0] - width + 2 * width * i / (na - 1)); c = c0 * (1 + shift[1] - width + 2 * width * j / (nc - 1))
+                e = e0 + x2 * (a - a0) ** 2 + x4 * (c - c0) ** 2 + x6 * (a - a0) * (c - c0) + cubic * x2 * (a - a0) ** 3 + rng.uniform(-noise, noise)
+                ene.append(f"{e:20.8f}\n"); lat.append(f"{a:12.6f}{c:12.6f}\n")
+        (d / "c.ene").write_text("".join(ene)); (d / "c.latparam").write_text("".join(lat))
+        o, r = original_surface(d), our_surface(d)
+        total += 1
+        if o is None or r is None:
+            failed += 1; print(f"NO FIT set {n}: original {o}, WienX {r}"); continue
+        diff = [abs(x - y) / 1e-6 for x, y in zip(o[0], r[0])]
+        if max(diff) <= 1.0001:
+            agree += 1; worst = [max(x, y) for x, y in zip(worst, diff)]
+        else:
+            # the sum of squares of each, from its printed parameters, in exact arithmetic of the printed numbers
+            def sigma(x):
+                rows = [(float(l.split()[0]), float(l.split()[1]), float(e)) for l, e in zip(lat, ene)]
+                return (sum((x[0] + x[1] * (a - x[2]) ** 2 + x[3] * (c - x[4]) ** 2 + x[5] * (a - x[2]) * (c - x[4]) - e) ** 2 for a, c, e in rows) / (len(rows) - 1)) ** 0.5
+            if r[1] <= o[1] + 1e-8: better += 1
+            else: worse += 1
+            print(f"set {n} ({na}x{nc} points, noise {noise}, cubic {cubic}): original {o[0]} Sigma {o[1]:.8f}; WienX {r[0]} Sigma {r[1]:.8f}")
+    print(f"surfaces: {total} sets, {agree} agree with eosfit6 in every printed digit of the six parameters (one unit of the sixth decimal allowed; largest differences in those units: {', '.join(f'{w:.1f}' for w in worst)}), "
+          f"{better} where eosfit6 ended at a larger or equal Sigma than WienX, {worse} where WienX has the larger Sigma, {failed} without a fit")
+    return worse + failed
+
+def plane():
+    """A grid of hcp magnesium, three volumes at three ratios: the original (x optimize choice 8; x dstart; run_lapw
+    for every file; parabolfit_lapw -t 2 as its lines do it, eosfit6) against `calculate -volumes -coa`."""
+    case, grid = "mg", ([-4, 0, 4], [-4, 0, 4])
+    env = dict(os.environ, WIENROOT=str(wienroot), PATH=f"{wienroot}:{os.environ['PATH']}", EDITOR="cat", OMP_NUM_THREADS="4", OPENBLAS_NUM_THREADS="4", RAYON_NUM_THREADS="4", OMP_STACKSIZE="256M", SCRATCH="./")
+    d = work / "plane" / case
+    o, r = d / "orig" / case, d / "rust" / case
+    kept = keep and (d / "rust/events.jsonl").exists()
+    if not kept:
+        shutil.rmtree(d, ignore_errors=True)
+        for k in ("orig", "rust"):
+            (d / k / case).mkdir(parents=True); (d / k / case / f"{case}.struct").write_text(MG)
+    (o / "optimize.def").write_text(f"20,'{case}_initial.struct','unknown','formatted',0\n15,'optimize.opt','unknown','formatted',0\n16,'optimize.job','unknown','formatted',0\n17,'{case}.struct','old','formatted',0\n")
+    name = lambda v, c: ("%s_v+c_%7.2f%7.2f" % (case, v, c)).replace(" ", "_")
+    names = [name(v, c) for v in grid[0] for c in grid[1]]
+    stdin = "8\\n" + "".join(f"{len(l)}\\n" + "".join(f"{c}\\n" for c in l) for l in grid)
+    script = (f"ulimit -s unlimited; init_lapw -b -numk 500 -fermit 0.008 > init.log 2>&1 || exit 1\n"
+              f"printf '{stdin}' | {bin_}/optimize optimize.def > optimize.log 2>&1 || exit 3\n"
+              f"for i in {' '.join(names)}; do cp $i.struct {case}.struct; rm -f {case}.scf {case}.broyd*; x dstart > /dev/null 2>&1; "
+              f"run_lapw -ec 0.000001 -cc 0.0001 > run_$i.log 2>&1 || exit 2; cp {case}.scf $i.scf; done\n")
+    first = subprocess.Popen(["bash", "-c", "true" if kept else script], cwd=o, env=env)
+    ours = run(["true"] if kept else [wienx, "calculate", case, "-events", "../events.jsonl", "-volumes", ",".join(map(str, grid[0])), "-coa", ",".join(map(str, grid[1])), "-refine", "1",
+                "-init", "-numk", "500", "-fermit", "0.008", "-scf", "-ec", "0.000001", "-cc", "0.0001"], r, env=env)
+    if first.wait() != 0 or ours.returncode != 0:
+        print(f"plane {case}: original exit {first.returncode}, WienX exit {ours.returncode} {ours.stderr.strip()[-300:]}"); return 1
+    last = lambda path, label: [l for l in path.read_text().splitlines() if l.startswith(label)][-1]
+    fourth = lambda path: path.read_bytes().split(b"\n")[3]
+    rows = [(n, float(last(o / f"{n}.scf", ":ENE").split()[-1]), float(last(r / f"{n}.scf", ":ENE").split()[-1]), fourth(o / f"{n}.struct") == fourth(r / f"{n}.struct")) for n in names]
+    de = max(abs(eo - er) for _, eo, er, _ in rows); same = all(row[3] for row in rows)
+    events = [json.loads(l) for l in (d / "rust/events.jsonl").read_text().splitlines()]
+    points = [e for e in events if e["event"] == "volume" and e["state"] == "finished"]
+    assert all(e["vary"] == "both" for e in points) and [e["energy"] for e in points[:9]] == [er for _, _, er, _ in rows]
+    print(f"plane {case}: {len(rows)} points; lattice parameters of the struct files the same: {same}; largest difference of :ENE {de:.1e} Ry (cycles converged to 1e-6 Ry)")
+    for n, eo, er, _ in rows: print(f"   {n}  E {eo:.8f} / {er:.8f}   {er - eo:+.1e}")
+    # the fit of the original on its own energies, with the lattice parameters as parabolfit_lapw cuts them from :LAT
+    f = d / "fit_orig"; shutil.rmtree(f, ignore_errors=True); f.mkdir()
+    (f / "c.ene").write_text("".join(last(o / f"{n}.scf", ":ENE").split("=")[1] + "\n" for n in names))
+    (f / "c.latparam").write_text("".join(last(o / f"{n}.scf", ":LAT").split("=")[1][9:] + "\n" for n in names))
+    fo = original_surface(f)
+    # the same input through WienX, and what the series itself recorded (lattice parameters with six decimals, from the struct files)
+    g = d / "fit_rust"; shutil.rmtree(g, ignore_errors=True); g.mkdir()
+    for k in ("c.ene", "c.latparam"): shutil.copy(f / k, g / k)
+    fr = our_surface(g)
+    fits = [e for e in events if e["event"] == "surface"]
+    s0, s1 = fits[0], fits[-1]
+    print(f"   eosfit6 on the energies of the original:       E {fo[0][0]:.6f}  a {fo[0][2]:.6f}  c {fo[0][4]:.6f}  x2 {fo[0][1]:.6f}  x4 {fo[0][3]:.6f}  x6 {fo[0][5]:.6f}  Sigma {fo[1]:.8f}")
+    print(f"   wienx parabolfit on the same input:            E {fr[0][0]:.6f}  a {fr[0][2]:.6f}  c {fr[0][4]:.6f}  x2 {fr[0][1]:.6f}  x4 {fr[0][3]:.6f}  x6 {fr[0][5]:.6f}  Sigma {fr[1]:.8f}")
+    print(f"   the series of WienX (struct-file lattice):     E {s0['energy']:.6f}  a {s0['lattice'][0]:.6f}  c {s0['lattice'][2]:.6f}  x2 {s0['curvatures'][0]:.6f}  x4 {s0['curvatures'][1]:.6f}  x6 {s0['curvatures'][2]:.6f}  Sigma {s0['sigma']:.8f}")
+    print(f"   minimum of the series: V {s0['volume']:.4f} bohr^3 ({s0['change_percent']:+.3f} %), c/a {s0['ratio']:.6f} ({s0['ratio_change_percent']:+.3f} %), bracketed {s0['bracketed']}")
+    refined = points[9:]
+    if refined: print(f"   refinement calculated at {refined[0]['change_percent']:+.2f} % / {refined[0]['ratio_change_percent']:+.2f} %: E {refined[0]['energy']:.8f} Ry, the surface gave {s0['energy']:.8f}; after it: a {s1['lattice'][0]:.6f} c {s1['lattice'][2]:.6f} settled {s1['settled']}")
+    fit_same = max(abs(x - y) for x, y in zip(fo[0], fr[0])) <= 2e-6
+    near = abs(s0["lattice"][0] - fo[0][2]) < 2e-4 and abs(s0["lattice"][2] - fo[0][4]) < 5e-4
+    return int(not (same and de < 5e-6 and fit_same and near))
 
 def original_fit(d):
     (d / "eosfit.def").write_text("20,'c.struct','old','formatted',0\n55,'c.vol','old','formatted',0\n66,'c.outputeos','unknown','formatted',0\n9,'c.eosfit','unknown','formatted',0\n11,'c.eosfitb','unknown','formatted',0\n13,'c.eosfitv','unknown','formatted',0\n15,'c.eosfitp','unknown','formatted',0\n")
@@ -296,5 +443,5 @@ def ratio():
     if refined: print(f"   refinement calculated at {refined[0]['change_percent']:+.2f} %: E {refined[0]['energy']:.8f} Ry, the fit before gave {fits[0]['energy']:.8f}")
     return int(bad)
 
-failures = sum({"structs": structs, "ratios": lambda: structs("2", "-coa", "coa"), "eos": eos, "series": series, "ratio": ratio}[p]() for p in parts)
+failures = sum({"structs": structs, "ratios": lambda: structs("2", "-coa", "coa"), "eos": eos, "series": series, "ratio": ratio, "grids": grids, "surfaces": surfaces, "plane": plane}[p]() for p in parts)
 sys.exit(1 if failures else 0)

@@ -8,6 +8,7 @@
 //! [`cycle::Programs`], so it does not depend on how they are run. [`in1`] is the one change of an input file that
 //! the scripts make between iterations. [`eos`] fits the equation of state to the energies of a series of volumes.
 //! [`shape`] fits a polynomial to the energies of a series of ratios c/a.
+//! [`surface`] fits a harmonic surface to the energies of a grid of volumes and ratios.
 
 pub mod convergence;
 pub mod cycle;
@@ -15,3 +16,4 @@ pub mod eos;
 pub mod in1;
 pub mod relax;
 pub mod shape;
+pub mod surface;

@@ -1299,6 +1299,28 @@ without symmetry, 7 in which the original fails.
     Limits: no original to compare with (the optimizer is WienX's own); no warning yet when the mean force
     is large compared with the threshold.
     Gates (2027-01-01): 518 Rust tests, 112 frontend tests, 27 end-to-end steps, all passed.
+  - *Volume and c/a together* (2027-01-01; D-081). A new kind of calculation, "Volume and cell shape
+    optimization: every volume at every c/a" (`volume_optimization` and `shape_optimization` together,
+    `wienx calculate -volumes P1,… -coa Q1,…`, `wienx optimize -volumes … -coa …`, `wienx parabolfit`): the
+    grid of choice 8 of `x optimize`, the harmonic surface of `parabolfit_lapw -t 2` in a and c fitted to
+    its energies, the point at the minimum of the surface calculated too; the page of the job with the
+    surface drawn over the changes of volume and c/a, the calculated points, volume, c/a and lattice
+    parameters at the minimum, the differences point by point and the export; `case.ene`, `case.latparam`,
+    `case.outputvc`.
+    Evidence: struct files of `x optimize` choice 8, 51 of 51 byte for byte, nine files each
+    (`compare_optimize.py grids`); the surface against `eosfit6` on 200 sets of energies: 137 the same in
+    every printed digit, 63 where `eosfit6` stopped at a Sigma not smaller than that of WienX, none the other
+    way (`surfaces`); hcp magnesium, three volumes at three ratios (±4 %), against the original point by
+    point: `:ENE` within 1.2e-7 Ry, and `eosfit6` and `wienx parabolfit` on the energies of the original give
+    the same six parameters in every printed digit (a 6.047165, c 9.790125 bohr; `plane`). A test of the
+    engine (files of the original, refusals, a 3×3 grid on Mg with its refinement and the files), tests of
+    the options, dialog and page, and an end-to-end step (Mg through the dialog in the real engine).
+    Limits: the surface is harmonic: on that Mg grid it differs from the energies by up to 9e-5 Ry (Sigma
+    5e-5), and the point calculated at its minimum lies 2e-5 Ry below what it gave, so the minimum is as good
+    as the grid is narrow; no bulk modulus; positions are not optimized on a grid; b/a and the other choices
+    of `x optimize` are not available; the 63 sets that differ from `eosfit6` differ because its iteration
+    stops early or at its bounds, which was judged by the sums of squares only.
+    Gates (2027-01-01): 521 Rust tests, 114 frontend tests, 28 end-to-end steps, all passed.
   - *Cell shape: the ratio c/a at constant volume* (2027-01-01; D-079). A new kind of calculation, "Cell
     shape optimization: c/a at constant volume" (and one with the positions optimized at every ratio;
     `settings.shape_optimization`, `wienx calculate -coa P1,P2,…`, `wienx optimize -coa`): a series of ratios
@@ -1317,8 +1339,8 @@ without symmetry, 7 in which the original fails.
     this run has no original beside it. A test of the engine (files, refusals, a series of three ratios on Mg
     with its refinement), tests of the options and of the dialog and page, and an end-to-end step (Mg through
     the dialog in the real engine; silicon refused as cubic).
-    Limits: the volume is not optimized by this job (volume and c/a at once, choice 8 of `x optimize`, is not
-    available, nor b/a); the k-mesh is that of the ratio given for all ratios; the minimum is a property of
+    Limits: the volume is not optimized by this job (volume and c/a at once is a kind of its own, D-081;
+    b/a is not available); the k-mesh is that of the ratio given for all ratios; the minimum is a property of
     the fit, which the original leaves to the eye, so no number of the original stands beside it; gnuplot
     itself was not run. With no more ratios than coefficients (up to five) the curve passes through every
     point and the page says that its differences say nothing.

@@ -16,7 +16,7 @@ export interface CalculationTemplate {
 
 type Triple = [string, string, string];
 export type SymmetryChoice = "find" | "find4" | "find3" | "given";
-export type KindChoice = "scf" | "positions" | "volume" | "volume_positions" | "shape" | "shape_positions" | "phonons";
+export type KindChoice = "scf" | "positions" | "volume" | "volume_positions" | "shape" | "shape_positions" | "volume_shape" | "phonons";
 
 /** What every field of the dialog for a new calculation starts with. */
 export interface Fields {
@@ -160,7 +160,7 @@ export function fieldsOf(settings: CalculationSettings): Fields {
   const phonons = s.phonons;
   const shape = s.shape_optimization;
   const born = phonons?.born_charges;
-  const kind: KindChoice = phonons !== undefined ? "phonons" : shape !== undefined ? (positions !== undefined ? "shape_positions" : "shape") : volumes !== undefined ? (positions !== undefined ? "volume_positions" : "volume") : positions !== undefined ? "positions" : "scf";
+  const kind: KindChoice = phonons !== undefined ? "phonons" : shape !== undefined && volumes !== undefined ? "volume_shape" : shape !== undefined ? (positions !== undefined ? "shape_positions" : "shape") : volumes !== undefined ? (positions !== undefined ? "volume_positions" : "volume") : positions !== undefined ? "positions" : "scf";
   const symmetry: SymmetryChoice | null =
     s.find_symmetry === undefined ? null : !s.find_symmetry ? "given" : s.symmetry_tolerance === "0.0002" ? "find4" : s.symmetry_tolerance === "0.002" ? "find3" : "find";
   const spheres: SpheresChoice = {

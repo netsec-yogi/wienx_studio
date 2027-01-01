@@ -440,6 +440,9 @@ pub struct Progress {
     /// Of a series of ratios c/a (its points are in `volumes`, each with `vary: "ratio"`): the last fit of
     /// the polynomial, as the engine recorded it.
     pub shape: Option<Value>,
+    /// Of a grid of volumes and ratios (its points are in `volumes`, each with `vary: "both"`): the last
+    /// harmonic surface, as the engine recorded it.
+    pub surface: Option<Value>,
     /// Of an optimization of the atomic positions: every geometry that was begun, as the engine recorded it
     /// last (`started`, or `finished` with energy, positions and forces), in the order of the calculation; in
     /// a series of volumes each with the number of its volume.
@@ -1059,6 +1062,7 @@ fn progress_of(dir: &Path) -> Progress {
             }
             Some("eos") => progress.eos = Some(event),
             Some("shape") => progress.shape = Some(event),
+            Some("surface") => progress.surface = Some(event),
             Some("geometry") => {
                 // as for a volume: the geometry that was begun again replaces its earlier record
                 let same = |g: &Value| g.get("number") == event.get("number") && g.get("volume") == event.get("volume");

@@ -344,7 +344,6 @@ fn a_series_of_ratios_has_the_files_of_the_original_and_ends_at_the_minimum_of_i
     // what is not a series of ratios: refused before anything is written
     for (options, word) in [
         (vec!["-coa", "-3,3"], "at least 3 ratios"),
-        (vec!["-coa", "-3,0,3", "-volumes", "-5,0,5,10"], "do not go together"),
         (vec!["-coa", "-3,0,3", "-eos", "2"], "belong to -volumes"),
         (vec!["-ctol", "0.1"], "-ctol to -coa"),
     ] {
@@ -444,4 +443,175 @@ fn a_series_of_ratios_has_the_files_of_the_original_and_ends_at_the_minimum_of_i
     }
     assert_eq!(record.last().unwrap()["result"], "converged");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn volumes_and_ratios_together_have_the_files_of_the_original_and_a_harmonic_surface() {
+    let dir = work("grid");
+    let gold = golden().join("optimize_mg");
+    std::fs::copy(gold.join("mg.struct"), dir.join("mg.struct")).unwrap();
+    // the struct files of x optimize, choice 8: every volume at every ratio
+    let run = wienx(&dir, &["optimize", "mg", "-volumes", "-5,0,6.5", "-coa", "-3,0,4"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let mut names = vec!["mg_initial.struct".to_string()];
+    for volume in ["__-5.00", "___0.00", "___6.50"] {
+        for ratio in ["__-3.00", "___0.00", "___4.00"] {
+            names.push(format!("mg_v+c_{volume}{ratio}.struct"));
+        }
+    }
+    for name in &names {
+        assert_eq!(
+            std::fs::read(dir.join(name)).unwrap(),
+            std::fs::read(gold.join(name)).unwrap(),
+            "{name}"
+        );
+        std::fs::remove_file(dir.join(name)).unwrap();
+    }
+    // what is not a grid: refused before anything is written
+    for (options, word) in [
+        (vec!["-volumes", "-4,0,4", "-coa", "-3,3"], "at least 3 ratios"),
+        (vec!["-volumes", "-4,4", "-coa", "-3,0,3"], "at least 3 volumes"),
+        (vec!["-volumes", "-4,0,4", "-coa", "-3,0,3", "-eos", "2"], "-eos"),
+        (
+            vec!["-volumes", "-4,0,4", "-coa", "-3,0,3", "-positions", "bfgs"],
+            "not validated",
+        ),
+    ] {
+        let mut args = vec!["calculate", "mg"];
+        args.extend(options);
+        let run = wienx(&dir, &args);
+        let message = String::from_utf8_lossy(&run.stderr).to_string();
+        assert!(!run.status.success() && message.contains(word), "{args:?}: {message}");
+        assert!(
+            !dir.join("mg.struct_given").exists(),
+            "{args:?} began the initialisation"
+        );
+    }
+    // the grid: three volumes at three ratios, then the minimum of the surface
+    let run = wienx(
+        &dir,
+        &[
+            "calculate",
+            "mg",
+            "-events",
+            "events.jsonl",
+            "-volumes",
+            "-4,0,4",
+            "-coa",
+            "-4,0,4",
+            "-init",
+            "-numk",
+            "100",
+            "-fermit",
+            "0.008",
+            "-scf",
+            "-ec",
+            "0.00001",
+        ],
+    );
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let record = events(&dir);
+    let points = of(&record, "volume", Some("finished"));
+    assert_eq!(points.len(), 10, "nine points of the grid and one refinement");
+    assert!(points.iter().all(|p| p["vary"] == "both"));
+    // volume outer, ratio inner, as the original writes its job
+    let order: Vec<(f64, f64)> = points[..9]
+        .iter()
+        .map(|p| {
+            (
+                p["change_percent"].as_f64().unwrap(),
+                p["ratio_change_percent"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(order[..4], [(-4.0, -4.0), (-4.0, 0.0), (-4.0, 4.0), (0.0, -4.0)]);
+    // the ratio is changed at constant volume, the volume at constant ratio
+    let volume = |p: &Value| p["volume"].as_f64().unwrap();
+    let ratio = |p: &Value| p["ratio"].as_f64().unwrap();
+    assert!((volume(points[0]) / volume(points[2]) - 1.0).abs() < 1e-6);
+    assert!((ratio(points[0]) / ratio(points[3]) - 1.0).abs() < 1e-6);
+    assert!((volume(points[8]) / volume(points[4]) - 1.04).abs() < 1e-5);
+    assert!((ratio(points[8]) / ratio(points[4]) - 1.04).abs() < 1e-6);
+    let surfaces = of(&record, "surface", None);
+    assert_eq!(
+        surfaces.len(),
+        2,
+        "one surface after the grid, one after the refinement"
+    );
+    let (first, last) = (surfaces[0], surfaces[1]);
+    assert_eq!(first["final"], false);
+    assert_eq!(last["final"], true);
+    assert_eq!(first["minimum"], true);
+    assert_eq!(first["bracketed"], true);
+    assert_eq!(first["overdetermined"], true);
+    assert_eq!(first["points"].as_array().unwrap().len(), 9);
+    assert_eq!(last["points"].as_array().unwrap().len(), 10);
+    assert_eq!(first["grid"]["energies"].as_array().unwrap().len(), 25);
+    // hcp magnesium: the minimum is near the structure given (a 6.0649, c 9.8464 bohr)
+    let lattice: Vec<f64> = first["lattice"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap())
+        .collect();
+    assert!(
+        (lattice[0] - 6.05).abs() < 0.05 && (lattice[2] - 9.80).abs() < 0.12,
+        "{lattice:?}"
+    );
+    // the surface of the event is the least-squares one: its gradient of the squared differences vanishes, which
+    // here is checked by the sum of the differences (the constant term) and their moments in a and c
+    let differences: Vec<(f64, f64, f64)> = first["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["lattice"][0].as_f64().unwrap() - lattice[0],
+                p["lattice"][2].as_f64().unwrap() - lattice[2],
+                p["difference"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    let sigma = (differences.iter().map(|d| d.2 * d.2).sum::<f64>() / 8.0).sqrt();
+    assert!((sigma - first["sigma"].as_f64().unwrap()).abs() < 1e-12);
+    for moment in [
+        differences.iter().map(|d| d.2).sum::<f64>(),
+        differences.iter().map(|d| d.2 * d.0 * d.0).sum::<f64>(),
+        differences.iter().map(|d| d.2 * d.1 * d.1).sum::<f64>(),
+        differences.iter().map(|d| d.2 * d.0 * d.1).sum::<f64>(),
+    ] {
+        assert!(moment.abs() < 1e-9, "{moment:e}");
+    }
+    // the refinement is calculated at the minimum of the first surface, to two decimals of the changes
+    let refined = points[9];
+    assert_eq!(refined["refinement"], true);
+    assert!(
+        (refined["change_percent"].as_f64().unwrap() - first["change_percent"].as_f64().unwrap()).abs() <= 0.005001
+    );
+    assert!(
+        (refined["ratio_change_percent"].as_f64().unwrap() - first["ratio_change_percent"].as_f64().unwrap()).abs()
+            <= 0.005001
+    );
+    // the files of parabolfit_lapw, and the surface again from them
+    let energies = std::fs::read_to_string(dir.join("mg.ene")).unwrap();
+    let parameters = std::fs::read_to_string(dir.join("mg.latparam")).unwrap();
+    assert_eq!(energies.lines().count(), 10);
+    assert_eq!(parameters.lines().next().unwrap(), "    6.064900    9.452544");
+    let report = std::fs::read_to_string(dir.join("mg.outputvc")).unwrap();
+    assert!(
+        report.contains("E = x1 + x2(a-x3)^2 + x4(c-x5)^2 + x6(a-x3)(c-x5)"),
+        "{report}"
+    );
+    let again = wienx(&dir, &["parabolfit", "mg"]);
+    assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
+    let printed = String::from_utf8_lossy(&again.stdout).to_string();
+    assert!(
+        printed.contains("Fitparameter are") && printed.contains("Sigma:"),
+        "{printed}"
+    );
+    // the calculation is left at the point calculated last, the refinement
+    let left = std::fs::read_to_string(dir.join("mg.struct")).unwrap();
+    let fourth = left.lines().nth(3).unwrap();
+    let a: f64 = fourth[..10].trim().parse().unwrap();
+    assert!((a - refined["lattice"][0].as_f64().unwrap()).abs() < 1e-6, "{fourth}");
 }
