@@ -206,7 +206,7 @@ export function PositionsPanel({ detail, live }: { detail: JobDetail; live: bool
   const reached = summary?.converged ?? last?.converged === true;
   // what the series varies: the volume, the ratio c/a, or both on a grid
   const options = detail.job.volume_options ?? [];
-  const point = options[0] === "-coa" ? "Ratio" : options.includes("-coa") ? "Point" : "Volume";
+  const point = options[0] === "-coa" || options[0] === "-boa" ? "Ratio" : options.includes("-coa") ? "Point" : "Volume";
   return (
     <div className="stack">
       {volumes.length > 1 && (

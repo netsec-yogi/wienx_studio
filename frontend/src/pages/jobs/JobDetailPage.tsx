@@ -114,7 +114,7 @@ function Convergence({ detail }: { detail: JobDetail }) {
               </th>
               {volumes && (
                 <th scope="col" className="table__num">
-                  {detail.job.volume_options?.includes("-coa") === true ? (detail.job.volume_options[0] === "-coa" ? "Ratio" : "Point") : "Volume"}
+                  {detail.job.volume_options?.[0] === "-coa" || detail.job.volume_options?.[0] === "-boa" ? "Ratio" : detail.job.volume_options?.includes("-coa") === true ? "Point" : "Volume"}
                 </th>
               )}
               {geometries && (
@@ -358,7 +358,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
   // a series of volumes opens on its equation of state
   const series = job.volume_options != null;
   // the series is one of ratios c/a at constant volume
-  const shaped = job.volume_options?.[0] === "-coa";
+  const shaped = job.volume_options?.[0] === "-coa" || job.volume_options?.[0] === "-boa";
   // every volume at every ratio
   const gridded = job.volume_options?.[0] === "-volumes" && job.volume_options.includes("-coa");
   const relaxed = job.position_options != null;
@@ -553,7 +553,7 @@ export function JobDetailPage({ jobId }: { jobId: string }) {
               className="tabs__tab"
               onClick={() => setTab(entry.id)}
             >
-              {entry.id === "eos" && gridded ? "Volume and c/a" : entry.id === "eos" && shaped ? "Cell shape (c/a)" : entry.label}
+              {entry.id === "eos" && gridded ? "Volume and c/a" : entry.id === "eos" && shaped ? `Cell shape (${job.volume_options?.[0] === "-boa" ? "b/a" : "c/a"})` : entry.label}
             </button>
           ))}
         </div>

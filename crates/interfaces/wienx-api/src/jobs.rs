@@ -679,16 +679,25 @@ pub struct ShapeOptimization {
     /// 0.01 to 5 (default 0.1).
     #[serde(default)]
     pub tolerance_percent: Option<f64>,
+    /// Which ratio is varied: "c/a" (default; with b = a where a and b are the same, at the b/a given
+    /// where they differ) or "b/a" (at the c/a given, for lattices with a and b different).
+    #[serde(default)]
+    pub ratio: Option<String>,
 }
 
-/// The options `-coa …` of `wienx calculate` for a series of ratios c/a.
+/// The options `-coa …` or `-boa …` of `wienx calculate` for a series of ratios.
 fn shape_options(s: &CalculationSettings, v: &ShapeOptimization) -> Result<Vec<String>, String> {
     if s.spin_operation.is_some() {
-        return Err("a series of ratios c/a does not go with an operation between the spins yet".into());
+        return Err("a series of ratios does not go with an operation between the spins yet".into());
     }
+    let (option, label) = match v.ratio.as_deref() {
+        None | Some("c/a") => ("-coa", "c/a"),
+        Some("b/a") => ("-boa", "b/a"),
+        Some(other) => return Err(format!("the ratio to vary is c/a or b/a, got {other}")),
+    };
     if !(0.5..=15.0).contains(&v.range_percent) {
         return Err(format!(
-            "the range of c/a must be between 0.5 and 15 per cent, got {}",
+            "the range of {label} must be between 0.5 and 15 per cent, got {}",
             v.range_percent
         ));
     }
@@ -706,7 +715,7 @@ fn shape_options(s: &CalculationSettings, v: &ShapeOptimization) -> Result<Vec<S
         return Err("the ratios lie closer than 0.01 per cent: fewer ratios or a wider range".into());
     }
     let mut out = vec![
-        "-coa".to_string(),
+        option.to_string(),
         changes.iter().map(f64::to_string).collect::<Vec<_>>().join(","),
     ];
     match v.refinements {
@@ -719,7 +728,7 @@ fn shape_options(s: &CalculationSettings, v: &ShapeOptimization) -> Result<Vec<S
         Some(t) if (0.01..=5.0).contains(&t) => out.extend(["-ctol".to_string(), t.to_string()]),
         Some(t) => {
             return Err(format!(
-                "the tolerance of c/a must be between 0.01 and 5 per cent, got {t}"
+                "the tolerance of {label} must be between 0.01 and 5 per cent, got {t}"
             ))
         }
     }
@@ -740,6 +749,13 @@ fn grid_options(
         return Err(
             "the order of the Birch-Murnaghan form does not apply to volumes and ratios together: their \
              energies are fitted with a harmonic surface in a and c"
+                .into(),
+        );
+    }
+    if !matches!(ratios.ratio.as_deref(), None | Some("c/a")) {
+        return Err(
+            "every volume at every ratio is available for c/a only (with b = a): b/a is varied in a series of \
+             its own"
                 .into(),
         );
     }
@@ -2034,6 +2050,18 @@ mod tests {
             let refused = of(json!({ "shape_optimization": body })).unwrap_err();
             assert!(refused.contains(word), "{refused}");
         }
+        // b/a instead of c/a: its own option; not on a grid, and nothing else is a ratio
+        let other = of(json!({ "shape_optimization": { "range_percent": 4, "points": 3, "ratio": "b/a" } }));
+        assert_eq!(other.unwrap().unwrap(), ["-boa", "-4,0,4"]);
+        let named = of(json!({ "shape_optimization": { "range_percent": 4, "points": 3, "ratio": "c/a" } }));
+        assert_eq!(named.unwrap().unwrap(), ["-coa", "-4,0,4"]);
+        let wrong = of(json!({ "shape_optimization": { "range_percent": 4, "points": 3, "ratio": "c/b" } }));
+        assert!(wrong.unwrap_err().contains("c/a or b/a"));
+        let on_grid = of(
+            json!({ "shape_optimization": { "range_percent": 4, "points": 3, "ratio": "b/a" },
+            "volume_optimization": { "range_percent": 4, "points": 3 } }),
+        );
+        assert!(on_grid.unwrap_err().contains("for c/a only"));
         // the positions may be optimized at every point of a grid: the options of the grid are the same
         let relaxed = of(json!({ "shape_optimization": { "range_percent": 4, "points": 3 },
             "volume_optimization": { "range_percent": 4, "points": 3 }, "position_optimization": {} }));

@@ -481,6 +481,8 @@ export interface VolumeRecord {
   refinement: boolean;
   /** "ratio": a point of a series of ratios c/a at constant volume; the change is then that of c/a. "both": a point of a grid of volumes and ratios. */
   vary?: "volume" | "ratio" | "both";
+  /** Of a series of ratios: which ratio, c/a or b/a. */
+  axis?: "c/a" | "b/a" | null;
   /** Of a series of ratios or a grid: c/a of this point. */
   ratio?: number | null;
   /** Of a grid: the change of c/a in per cent (change_percent is that of the volume), and a, b, c of the point in bohr. */
@@ -523,6 +525,10 @@ export interface EquationOfState {
 
 /** The polynomial fitted to the energies of a series of ratios c/a, as the engine made it. Energies in Ry, changes in per cent of c/a. */
 export interface ShapeFit {
+  /** The ratio the series varies; absent in records from before b/a could be varied: c/a. */
+  axis?: "c/a" | "b/a";
+  /** What stays beside the volume: "b = a", or the other ratio as given if a and b differ. */
+  constant?: "b = a" | "b/a" | "c/a";
   degree: number;
   /** Coefficients of the powers of the change, from the constant on. */
   coefficients: number[];
@@ -910,6 +916,8 @@ export interface ShapeOptimization {
   points: number;
   refinements?: number;
   tolerance_percent?: number;
+  /** The ratio to vary: c/a (default) or b/a (lattices with a and b different; not together with a series of volumes). */
+  ratio?: "c/a" | "b/a";
 }
 
 export interface CalculationSettings {

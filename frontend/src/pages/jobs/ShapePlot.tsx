@@ -9,23 +9,30 @@ import { curveLine } from "./EosPlot";
 const WIDTH = 600;
 const HEIGHT = 320;
 
+/** The other ratio, if the series kept it as given (a and b different); null if it kept b = a. */
+function kept(fit: ShapeFit): string | null {
+  return fit.constant === undefined || fit.constant === "b = a" ? null : fit.constant;
+}
+
 /** The points and the fit as a table for other programs: comment lines with the fit, then one row per ratio. */
 export function shapeCsv(fit: ShapeFit): string {
+  const ratio = fit.axis ?? "c/a";
   const lines = [
-    `# Total energy against c/a at constant volume: polynomial of degree ${fit.degree} in the change x of c/a in per cent`,
+    `# Total energy against ${ratio} at constant volume${kept(fit) === null ? "" : ` and ${kept(fit)}`}: polynomial of degree ${fit.degree} in the change x of ${ratio} in per cent`,
     `# coefficients of x^0, x^1, ... = ${fit.coefficients.join(", ")} Ry`,
-    `# c/a of the structure given = ${fit.initial_ratio}`,
+    `# ${ratio} of the structure given = ${fit.initial_ratio}`,
     fit.change_percent === null || fit.ratio === null
       ? "# no minimum within reach of the ratios calculated"
-      : `# minimum at ${fit.change_percent} %, c/a = ${fit.ratio}, E = ${fit.energy} Ry, a, b, c = ${(fit.lattice ?? []).join(", ")} bohr`,
+      : `# minimum at ${fit.change_percent} %, ${ratio} = ${fit.ratio}, E = ${fit.energy} Ry, a, b, c = ${(fit.lattice ?? []).join(", ")} bohr`,
     `# root mean square difference between the energies and the curve = ${fit.residual} Ry`,
-    "change_percent,c_over_a,volume_bohr3,energy_Ry,curve_minus_energy_Ry",
+    `change_percent,${ratio === "b/a" ? "b_over_a" : "c_over_a"},volume_bohr3,energy_Ry,curve_minus_energy_Ry`,
     ...fit.points.map((point) => [point.change_percent, point.ratio, point.volume, point.energy, point.difference].join(",")),
   ];
   return `${lines.join("\n")}\n`;
 }
 
 function Plot({ fit }: { fit: ShapeFit }) {
+  const ratio = fit.axis ?? "c/a";
   // energies in mRy above the lowest of curve and points: the differences are what the picture is about
   const lowest = fit.energy ?? Math.min(...fit.points.map((point) => point.energy));
   const relative = (energy: number) => (energy - lowest) * 1000;
@@ -58,7 +65,7 @@ function Plot({ fit }: { fit: ShapeFit }) {
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             preserveAspectRatio="none"
             role="img"
-            aria-label={`Total energy against the change of c/a: ${fit.points.length} calculated ratios and the fitted polynomial${fit.ratio === null ? ", which has no minimum here" : ` with its minimum at c/a ${fit.ratio.toFixed(5)}`}`}
+            aria-label={`Total energy against the change of ${ratio}: ${fit.points.length} calculated ratios and the fitted polynomial${fit.ratio === null ? ", which has no minimum here" : ` with its minimum at ${ratio} ${fit.ratio.toFixed(5)}`}`}
           >
             {energies.map((tick) => (
               <line key={tick} className="chart__grid" x1={0} x2={WIDTH} y1={y(tick)} y2={y(tick)} />
@@ -83,15 +90,15 @@ function Plot({ fit }: { fit: ShapeFit }) {
       </div>
       <figcaption className="chart__caption">
         <span className="muted">
-          Total energy in mRy above {fit.energy === null ? "the lowest calculated" : "the fitted minimum"}, against the change of c/a in per cent from the structure given, at constant
-          volume. Dots: the calculated ratios; line: the polynomial of degree {fit.degree} fitted to them by the engine{inside ? "; thin line: its minimum" : ""}.
+          Total energy in mRy above {fit.energy === null ? "the lowest calculated" : "the fitted minimum"}, against the change of {ratio} in per cent from the structure given, at constant
+          volume{kept(fit) === null ? "" : ` and ${kept(fit)}`}. Dots: the calculated ratios; line: the polynomial of degree {fit.degree} fitted to them by the engine{inside ? "; thin line: its minimum" : ""}.
         </span>
       </figcaption>
     </figure>
   );
 }
 
-function Ratios({ records, fit }: { records: readonly VolumeRecord[]; fit: ShapeFit | null }) {
+function Ratios({ records, fit, ratio }: { records: readonly VolumeRecord[]; fit: ShapeFit | null; ratio: string }) {
   const fitted = (record: VolumeRecord) => fit?.points.find((point) => Math.abs(point.change_percent - record.change_percent) < 0.005);
   return (
     <div className="table-wrap table-wrap--scroll">
@@ -103,10 +110,10 @@ function Ratios({ records, fit }: { records: readonly VolumeRecord[]; fit: Shape
               Ratio
             </th>
             <th scope="col" className="table__num">
-              Change of c/a (%)
+              Change of {ratio} (%)
             </th>
             <th scope="col" className="table__num">
-              c/a
+              {ratio}
             </th>
             <th scope="col" className="table__num">
               Volume (bohr³)
@@ -147,6 +154,7 @@ function Ratios({ records, fit }: { records: readonly VolumeRecord[]; fit: Shape
 export function ShapePanel({ detail, live }: { detail: JobDetail; live: boolean }) {
   const records = detail.volume_records ?? [];
   const fit = detail.shape ?? null;
+  const ratio = fit?.axis ?? records[0]?.axis ?? (detail.job.volume_options?.[0] === "-boa" ? "b/a" : "c/a");
   if (records.length === 0) {
     return <p className="muted">{live ? "No ratio has been begun yet: the series follows the initialisation." : "The calculation ended before its first ratio."}</p>;
   }
@@ -161,15 +169,15 @@ export function ShapePanel({ detail, live }: { detail: JobDetail; live: boolean 
             <div className="notice notice--warning" role="note">
               <div>
                 The fitted curve has no minimum between the ratios calculated or within half their width beyond: the energies do not curve upwards there. A wider range, or one that
-                lies elsewhere, is needed; c/a of the structure given is {fit.initial_ratio.toFixed(6)}.
+                lies elsewhere, is needed; {ratio} of the structure given is {fit.initial_ratio.toFixed(6)}.
               </div>
             </div>
           ) : (
             <Facts
               items={[
                 {
-                  label: "c/a at the minimum",
-                  value: `${fit.ratio.toFixed(6)}, ${fit.change_percent >= 0 ? "+" : ""}${fit.change_percent.toFixed(3)} % from c/a given (${fit.initial_ratio.toFixed(6)})`,
+                  label: `${ratio} at the minimum`,
+                  value: `${fit.ratio.toFixed(6)}, ${fit.change_percent >= 0 ? "+" : ""}${fit.change_percent.toFixed(3)} % from ${ratio} given (${fit.initial_ratio.toFixed(6)})`,
                 },
                 {
                   label: "Lattice parameters at the minimum",
@@ -187,7 +195,7 @@ export function ShapePanel({ detail, live }: { detail: JobDetail; live: boolean 
           )}
           {fit.ratio !== null && !fit.bracketed && (
             <div className="notice notice--warning" role="note">
-              <div>The minimum of the curve lies outside the ratios calculated: it is extrapolated. A series around c/a {fit.ratio.toFixed(4)} gives a minimum that can be relied on.</div>
+              <div>The minimum of the curve lies outside the ratios calculated: it is extrapolated. A series around {ratio} {fit.ratio.toFixed(4)} gives a minimum that can be relied on.</div>
             </div>
           )}
           {fit.final && fit.ratio !== null && !fit.settled && (
@@ -200,17 +208,17 @@ export function ShapePanel({ detail, live }: { detail: JobDetail; live: boolean 
           )}
           <p className="muted">
             {fit.final ? "" : "A fit of the ratios so far; a calculation at its minimum follows. "}
-            The volume is that of the structure given at every ratio (to seven digits, as x optimize of WIEN2k writes the files), with a = b. Sphere radii, k-mesh and plane-wave
-            limits are those of the initialisation at all ratios. The polynomial is the one eplot_lapw -t coa of WIEN2k fits (degree 4, or the number of ratios less one).
+            The volume is that of the structure given at every ratio (to seven digits, as x optimize of WIEN2k writes the files), {kept(fit) === null ? "with a = b" : `and so is ${kept(fit)}`}. Sphere radii, k-mesh and plane-wave
+            limits are those of the initialisation at all ratios. The polynomial is the one eplot_lapw -t {ratio === "b/a" ? "boa" : "coa"} of WIEN2k fits (degree 4, or the number of ratios less one).
           </p>
           <div>
-            <Button variant="secondary" icon={<Download size={15} aria-hidden />} onClick={() => downloadText(`${fileStem(detail.job.name, "calculation")}-coa.csv`, shapeCsv(fit), "text/csv")}>
+            <Button variant="secondary" icon={<Download size={15} aria-hidden />} onClick={() => downloadText(`${fileStem(detail.job.name, "calculation")}-${ratio === "b/a" ? "boa" : "coa"}.csv`, shapeCsv(fit), "text/csv")}>
               Export ratios and fit (CSV)
             </Button>
           </div>
         </>
       )}
-      <Ratios records={records} fit={fit} />
+      <Ratios records={records} fit={fit} ratio={ratio} />
     </div>
   );
 }

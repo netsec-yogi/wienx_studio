@@ -60,6 +60,7 @@ export interface Fields {
   refinements: string;
   volumeTolerance: string;
   shapeRange: string;
+  shapeRatio: "c/a" | "b/a";
   shapePoints: string;
   shapeTolerance: string;
   reduction: string;
@@ -123,6 +124,7 @@ export const BLANK: Fields = {
   refinements: "1",
   volumeTolerance: "0.1",
   shapeRange: "4",
+  shapeRatio: "c/a",
   shapePoints: "5",
   shapeTolerance: "0.1",
   reduction: "",
@@ -232,6 +234,7 @@ export function fieldsOf(settings: CalculationSettings): Fields {
       ? {}
       : {
           shapeRange: String(shape.range_percent),
+          shapeRatio: shape.ratio === "b/a" && volumes === undefined ? ("b/a" as const) : ("c/a" as const),
           shapePoints: String(shape.points),
           refinements: text(shape.refinements, BLANK.refinements),
           shapeTolerance: text(shape.tolerance_percent, BLANK.shapeTolerance),

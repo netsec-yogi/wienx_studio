@@ -134,6 +134,11 @@ const SUPERCELL_PRESETS: readonly { label: string; title: string; cells: [string
   { label: "2 × 2 × 1", title: "A layer or slab with the vacuum along c", cells: ["2", "2", "1"] },
 ];
 
+const SHAPE_RATIOS: readonly { value: "c/a" | "b/a"; label: string }[] = [
+  { value: "c/a", label: "c/a" },
+  { value: "b/a", label: "b/a (a and b different)" },
+];
+
 const EOS_ORDERS = [
   { value: "3", label: "Third order: V0, E0, B0 and B0′ fitted" },
   { value: "2", label: "Second order: B0′ fixed at 4" },
@@ -227,6 +232,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
   const [refinements, setRefinements] = useState(start.refinements);
   const [volumeTolerance, setVolumeTolerance] = useState(start.volumeTolerance);
   const [shapeRange, setShapeRange] = useState(start.shapeRange);
+  const [shapeRatio, setShapeRatio] = useState(start.shapeRatio);
   const [shapePoints, setShapePoints] = useState(start.shapePoints);
   const [shapeTolerance, setShapeTolerance] = useState(start.shapeTolerance);
   const [reduction, setReduction] = useState(start.reduction);
@@ -526,6 +532,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
         points: Number(shapePoints),
         refinements: Number(refinements),
         tolerance_percent: Number(shapeTolerance),
+        ...(shapeRatio === "b/a" ? { ratio: "b/a" as const } : {}),
       };
     }
     if (vibrating) {
@@ -1130,13 +1137,20 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
           <fieldset className="stack">
             <legend>Cell shape optimization</legend>
             <div className="grid grid--2">
+              <SelectField
+                label="Ratio varied"
+                value={shapeRatio}
+                options={SHAPE_RATIOS}
+                onChange={setShapeRatio}
+                hint="c/a: with b = a for hexagonal, rhombohedral and tetragonal lattices; at the b/a given where a and b differ (orthorhombic and lower). b/a: at the c/a given, where a and b differ."
+              />
               <TextField
-                label="Range of c/a"
+                label={`Range of ${shapeRatio}`}
                 value={shapeRange}
                 onChange={setShapeRange}
                 error={shown(errors.shapeRange)}
                 unit="± %"
-                hint="The ratios are spread evenly from this much below c/a of the structure given to as much above; a and b stay equal and the volume stays the same."
+                hint={`The ratios are spread evenly from this much below ${shapeRatio} of the structure given to as much above; the volume stays the same, and so does ${shapeRatio === "b/a" ? "c/a" : "b/a (a = b stays a = b)"}.`}
                 numeric
                 required
               />
@@ -1159,7 +1173,7 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
                 required
               />
               <TextField
-                label="Tolerance of c/a"
+                label={`Tolerance of ${shapeRatio}`}
                 value={shapeTolerance}
                 onChange={setShapeTolerance}
                 error={shown(errors.shapeTolerance)}
@@ -1184,7 +1198,8 @@ export function NewCalculationDialog({ projects, projectId, onClose, onSubmitted
               </p>
             )}
             <p className="muted">
-              For hexagonal, rhombohedral and tetragonal lattices; the engine refuses others after the initialisation. The energy differences between ratios are small (tenths of a
+              The engine tests after the initialisation whether the lattice has this ratio to vary and refuses the series if not: a cubic cell, b/a where a = b, or two lattice
+              parameters that are equal and would differ afterwards. The energy differences between ratios are small (tenths of a
               mRy), so the cycles need a tight energy convergence (0.000001 Ry) and a dense k-mesh, which is that of the ratio given for all of them. The volume is not optimized
               here: optimize it first or afterwards, from the result.
             </p>

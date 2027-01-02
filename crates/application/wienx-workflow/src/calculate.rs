@@ -4,7 +4,7 @@
 use crate::hubbard::Hubbard;
 use crate::phonons::{self, Phonons, Unit};
 use crate::positions::{self, Frame, Geometry, Relaxation};
-use crate::volume::{self, Point, Series, Vary};
+use crate::volume::{self, Axis, Point, Series, Vary};
 use crate::{init, polarization, programs};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -135,6 +135,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     let mut for_optics: Option<Vec<&str>> = None;
     let (mut volumes, mut eos_order, mut refinements, mut volume_tolerance) = (None, None, None, None);
     let (mut ratios, mut ratio_tolerance) = (None, None);
+    let mut axis = Axis::C;
     let (mut method, mut threshold, mut steps, mut largest_step, mut fixed) = (None, None, None, None, None);
     let mut layer = None;
     let (mut shells, mut double_counting) = (None, None);
@@ -170,7 +171,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     Error::Invalid("-afm needs the operation between the spins, such as 0.5,0.5,0.5".into())
                 })?);
             }
-            ("-volumes" | "-eos" | "-refine" | "-vtol" | "-coa" | "-ctol", 0) => {
+            ("-volumes" | "-eos" | "-refine" | "-vtol" | "-coa" | "-boa" | "-ctol", 0) => {
                 let value = words
                     .next()
                     .ok_or_else(|| Error::Invalid(format!("{word} needs a value")))?;
@@ -178,7 +179,15 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
                     "-volumes" => volumes = Some(*value),
                     "-eos" => eos_order = Some(*value),
                     "-refine" => refinements = Some(*value),
-                    "-coa" => ratios = Some(*value),
+                    "-coa" | "-boa" => {
+                        if ratios.is_some() {
+                            return Err(Error::Invalid(
+                                "-coa and -boa: one ratio is varied in a series, the other stays".into(),
+                            ));
+                        }
+                        ratios = Some(*value);
+                        axis = if *word == "-boa" { Axis::B } else { Axis::C };
+                    }
                     "-ctol" => ratio_tolerance = Some(*value),
                     _ => volume_tolerance = Some(*value),
                 }
@@ -279,6 +288,13 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             ));
         }
     }
+    if volumes.is_some() && ratios.is_some() && axis == Axis::B {
+        return Err(Error::Invalid(
+            "-volumes does not go with -boa: every volume at every ratio is available for c/a with b = a only \
+             (x optimize, choice 8)"
+                .into(),
+        ));
+    }
     let series = match (volumes, ratios) {
         (Some(volumes), Some(ratios)) if eos_order.is_none() => Some(Series::of_both(
             volumes,
@@ -298,7 +314,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
             Some(Series::new(changes, eos_order, refinements, volume_tolerance)?)
         }
         (None, Some(changes)) if eos_order.or(volume_tolerance).is_none() => {
-            Some(Series::of_ratio(changes, refinements, ratio_tolerance)?)
+            Some(Series::of_ratio(axis, changes, refinements, ratio_tolerance)?)
         }
         (None, None)
             if eos_order
@@ -311,7 +327,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
         }
         _ => {
             return Err(Error::Invalid(
-                "-eos and -vtol belong to -volumes, -ctol to -coa, -refine to either".into(),
+                "-eos and -vtol belong to -volumes, -ctol to -coa and -boa, -refine to either".into(),
             ));
         }
     };
@@ -476,7 +492,7 @@ pub fn calculate(case: &str, options: &[&str]) -> Result<bool> {
     }
     // the volumes an earlier run of the series finished, and the geometries of an optimization of positions
     let finished: Vec<Point> = match &series {
-        Some(series) if go_on => volumes_in(&before, series.vary),
+        Some(series) if go_on => volumes_in(&before, series.vary, series.axis),
         _ => Vec::new(),
     };
     let geometries = if go_on { before.clone() } else { String::new() };
@@ -742,7 +758,7 @@ fn stages(
         Some((series, _)) => {
             let template = volume::template(case, !done)?.0;
             if series.vary != Vary::Volume {
-                volume::ratio_allowed(&template)?;
+                volume::ratio_allowed(&template, series.axis, series.vary == Vary::Both)?;
             }
             Some(template)
         }
@@ -2151,13 +2167,15 @@ fn displaced_cells(
     Ok(End::Converged)
 }
 
-fn volumes_in(record: &str, vary: Vary) -> Vec<Point> {
+fn volumes_in(record: &str, vary: Vary, axis: Axis) -> Vec<Point> {
     record
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|e| e["event"] == "volume" && e["state"] == "finished")
         // a series of the other kind in the record is not this one
         .filter(|e| e["vary"].as_str().unwrap_or("volume") == vary.word())
+        // nor is a series of the other ratio (a record from before b/a names none: c/a)
+        .filter(|e| vary != Vary::Ratio || e["axis"].as_str().unwrap_or("c/a") == axis.label())
         .filter_map(|e| {
             let plane = match vary {
                 Vary::Both => Some([
@@ -2288,8 +2306,12 @@ fn shape_event(
                 "energy": p.energy, "difference": fit.energy_at(p.change) - p.energy })
         })
         .collect();
-    let at_minimum = fit.minimum.map(|(change, _)| volume::ratio_lattice(lattice, change));
-    json!({ "event": "shape", "degree": fit.degree, "coefficients": fit.plain_coefficients(),
+    let at_minimum = fit
+        .minimum
+        .map(|(change, _)| volume::ratio_lattice(lattice, series.axis, change));
+    // what stays beside the volume: b = a (choice 2 of x optimize) or the other ratio (choices 3 and 4)
+    let constant = volume::kept(lattice, series.axis);
+    json!({ "event": "shape", "axis": series.axis.label(), "constant": constant, "degree": fit.degree, "coefficients": fit.plain_coefficients(),
         "change_percent": fit.minimum.map(|m| m.0), "energy": fit.minimum.map(|m| m.1),
         "ratio": fit.minimum.map(|m| ratio * (1.0 + m.0 / 100.0)), "initial_ratio": ratio,
         "residual": fit.residual, "largest_difference": fit.largest, "overdetermined": fit.overdetermined,
@@ -2336,7 +2358,10 @@ fn volumes(
         if let Some((i, j, d)) = programs::overlaps(&format!("{name}.struct"))?.first() {
             let (what, all) = match series.vary {
                 Vary::Volume => (format!("the volume changed by {} per cent", point.0), "volumes"),
-                Vary::Ratio => (format!("the ratio c/a changed by {} per cent", point.0), "ratios"),
+                Vary::Ratio => (
+                    format!("the ratio {} changed by {} per cent", series.axis.label(), point.0),
+                    "ratios",
+                ),
                 Vary::Both => (
                     format!("the volume changed by {} and c/a by {} per cent", point.0, point.1),
                     "volumes and ratios",
@@ -2375,7 +2400,12 @@ fn volumes(
             place((smallest, high))?;
         }
     }
-    let initial_ratio = if ratio { Some(volume::ratio(initial)?) } else { None };
+    let initial_ratio = if ratio {
+        Some(volume::ratio(initial, series.axis)?)
+    } else {
+        None
+    };
+    let axis = ratio.then(|| series.axis.label());
     let ratio_of = |change: f64| initial_ratio.map(|r| r * (1.0 + change / 100.0));
     let vary = series.vary.word();
     let size = series.size();
@@ -2395,7 +2425,8 @@ fn volumes(
         };
         let on_grid = plane.map(|[r, a, c]| (r, [a, a, c], c / a));
         let mut started = json!({ "event": "volume", "state": "started", "number": number, "of": size,
-            "change_percent": change, "refinement": refinement, "vary": vary, "ratio": ratio_of(change) });
+            "change_percent": change, "refinement": refinement, "vary": vary, "ratio": ratio_of(change),
+            "axis": axis });
         if let Some((r, lattice, ratio)) = on_grid {
             started["ratio_change_percent"] = json!(r);
             started["lattice"] = json!(lattice);
@@ -2447,7 +2478,7 @@ fn volumes(
         points.push(point);
         let mut ended = json!({ "event": "volume", "state": "finished", "number": number, "of": size,
             "change_percent": change, "refinement": refinement, "volume": point.volume, "energy": point.energy,
-            "energy_text": last(case, ":ENE"), "vary": vary, "ratio": ratio_of(change) });
+            "energy_text": last(case, ":ENE"), "vary": vary, "ratio": ratio_of(change), "axis": axis });
         if let Some((r, lattice, ratio)) = on_grid {
             ended["ratio_change_percent"] = json!(r);
             ended["lattice"] = json!(lattice);
@@ -2476,8 +2507,8 @@ fn volumes(
                 let fit = volume::ratio_fit(&points)?;
                 let more = series.next(&points)?.is_some();
                 record.add(shape_event(&points, &fit, series, (lattice, initial_ratio), !more));
-                let text = volume::ratio_report(&points, &fit, (lattice, initial_ratio));
-                programs::replace(&format!("{case}.outputcoa"), text.as_bytes())?;
+                let text = volume::ratio_report(&points, &fit, series.axis, (lattice, initial_ratio));
+                programs::replace(&format!("{case}.output{}", series.axis.tag()), text.as_bytes())?;
             }
             continue;
         }
